@@ -1,0 +1,85 @@
+# Research Work Item Data Model
+
+Alembic migrations own physical schema changes. Runtime repositories use
+SQLAlchemy ORM mappings. Work Item tables keep workflow state and lineage
+identities. They do not copy Research result payloads or Agent runtime data.
+
+## `research_work_items`
+
+| Column | Type | Nullable | Meaning |
+| --- | --- | --- | --- |
+| `work_item_id` | varchar(64) | no | Stable Work Item identity |
+| `workspace_id` | varchar(64) | no | Owning Workspace |
+| `kind` | varchar(32) | no | `workspace_analysis` or `objective_research` |
+| `title` | text | no | Workbench title |
+| `status` | varchar(32) | no | `active`, `waiting_for_review`, `blocked`, `completed`, `failed`, or `cancelled` |
+| `current_stage` | varchar(64) | no | Current Research stage |
+| `objective_id` | varchar(128) | yes | Confirmed Objective identity |
+| `parent_work_item_id` | varchar(64) | yes | Parent Work Item for a derived objective |
+| `document_ids` | jsonb | no | Intake-time document scope snapshot |
+| `input_revision_ids` | jsonb | no | Current stage input identities |
+| `output_revision_ids` | jsonb | no | Accepted stage output identities |
+| `requires_user_confirmation` | boolean | no | Explicit user gate |
+| `blocked_reason` | text | yes | Research blockage or evidence gap |
+| `revision` | integer | no | Optimistic stage version, starting at `0` |
+| `created_at`, `updated_at` | timestamptz | no | Record timestamps |
+
+Required constraints are a primary key on `work_item_id`, a Workspace foreign
+key with cascade deletion, a self-reference for `parent_work_item_id`, checks
+for `kind`, `status`, and non-negative `revision`, and an index on
+`(workspace_id, status, updated_at)`.
+
+## `research_work_item_tasks`
+
+This is an immutable association between a Work Item and an Agent Task.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `work_item_id` | varchar(64) | Work Item identity |
+| `task_id` | varchar(128) | Agent Task identity |
+| `stage` | varchar(64) | Stage when the Task was created |
+| `action` | varchar(128) | Requested stage action |
+| `created_at` | timestamptz | Association timestamp |
+
+`stage` and `action` describe the association context. They do not duplicate
+the Agent Task status.
+
+## `research_work_item_revisions`
+
+This table records stage lineage without copying Research objects.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `work_item_id` | varchar(64) | Work Item identity |
+| `stage` | varchar(64) | Stage that consumed or produced the revision |
+| `revision_kind` | varchar(64) | `paper_experiment`, `evidence`, `finding`, or `research_plan` |
+| `revision_id` | varchar(128) | Identity owned by a Research repository |
+| `role` | varchar(16) | `input` or `output` |
+
+PaperExperiment, Evidence, Finding, and Research Plan remain in their owning
+Research tables. The association table stores only identity, stage, and role.
+
+## Agent Task ownership
+
+`agent_tasks` gains nullable `work_item_id` and `work_item_revision` fields.
+Conversation Tasks continue to use `session_id` and `trigger_message_id`.
+Research Tasks use Work Item identity and revision. The two identities are
+mutually exclusive. A uniqueness rule on `(work_item_id, work_item_revision)`
+prevents two active actions from claiming the same stage revision.
+
+ModelCall records may have a null `session_id` and a `work_item_id`. Operation,
+checkpoint, and tool-result records remain Agent Runtime records.
+
+## Transaction boundaries
+
+Work Item admission locks the Workspace, authorizes the user, normalizes and
+validates document IDs, checks the active same-scope item, and inserts or
+returns it in one transaction.
+
+Stage commit locks the Work Item, checks `expected_revision` and stage, verifies
+the Task and Research output, writes the Research revision association, and
+advances the Work Item revision in one transaction.
+
+There is no new PipelineRun association table in this target model. Legacy
+PipelineRun rows are migration inputs from the previous preparation and
+discovery implementation.

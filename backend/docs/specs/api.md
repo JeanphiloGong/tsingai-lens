@@ -225,6 +225,12 @@ permission-setting endpoints have been retired. Answer ratings are saved in
 surfaces were retired with the legacy Chat storage.
 [Chat retirement](../runbooks/chat-retirement.md)
 
+### Research Work Items
+
+The long-lived Research Work Item and its stage handoffs are defined in the
+[Research Work Item contract](research-work-item/README.md). It is the target
+contract for direct Research Tasks and does not add a PipelineRun lifecycle.
+
 ### Research Objectives
 
 - `POST /api/v1/workspaces/{workspace_id}/objective-discovery`

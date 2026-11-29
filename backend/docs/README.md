@@ -23,6 +23,9 @@ not in a parallel plan-doc tree.
   [data model](specs/model-connections/data-model.md).
 - Research: [Objective HTTP API](specs/research/objective-api.md) and
   [data model](specs/research/data-model.md).
+- Research Work Item: [contract index](specs/research-work-item/README.md),
+  including the Work Item API, stage-lineage data model, and direct Agent Task
+  execution contract.
 - Conversation and Agent: [contract index](specs/conversation-agent/README.md),
   including API, durable Task, tree, Feedback, and persistence contracts.
 - Document V2: [contract index](specs/document/README.md), including storage, API, and preparation boundaries.

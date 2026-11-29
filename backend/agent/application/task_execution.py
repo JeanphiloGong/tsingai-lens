@@ -15,7 +15,7 @@ from agent.tools.registry import CapabilityRegistry
 from agent.capabilities.research_tools import registry
 from agent.domain.models import AgentTask, Operation, TaskStep
 from agent.repositories.task_repository import TaskExecutionContext, TaskRepository
-from agent.context.builder import ChatModelContext
+from agent.context.builder import ChatContextBuilder, ChatModelContext
 from agent.application.answer_citations import bind_answer_citations
 from agent.application.execution_events import EventSink, operation_activity
 from agent.application.model import ModelResponseError, ModelTurn
@@ -303,6 +303,7 @@ class TaskExecution:
     async def respond(
         self, context: TaskExecutionContext, operations: tuple[Operation, ...],
         *, text_delta_callback: Callable[[str], Awaitable[None]] | None = None,
+        skill_texts: tuple[str, ...] = (),
     ) -> tuple[ModelTurn, str]:
         connection_id = context.model_connection_id
         if connection_id is None:
@@ -361,6 +362,37 @@ class TaskExecution:
                     ),
                 },
             ))
+        builder = ChatContextBuilder()
+        system_prompt = f"{AGENT_MISSION}\n\n{RESEARCH_TASK_MODEL}\n\n{ANSWER_CITATION_INSTRUCTIONS}"
+        tool_specs = self.registry.specs
+        tool_schemas = [spec.model_schema() for spec in tool_specs]
+        output_limit = connection.max_output_tokens or 16_384
+        required_context = ChatModelContext(
+            (),
+            operation_messages=tuple(operation_messages),
+            skill_texts=skill_texts,
+            max_context_tokens=connection.context_window_tokens or 200_000,
+            model_call_session_id=context.conversation_id,
+            model_call_observer=RepositoryModelCallObserver(
+                self.repository, model_connection_id=connection.connection_id, task_id=context.task_id,
+            ),
+        )
+        history_budget = builder.input_budget(
+            context_limit=required_context.max_context_tokens, output_limit=output_limit,
+            system_prompt=system_prompt, tool_schemas=tool_schemas, required_context=required_context,
+        )
+        try:
+            history = builder.for_model(
+                tuple(messages), active_user_message_id=context.trigger_message_id,
+                max_input_tokens=history_budget,
+            )
+        except ValueError as exc:
+            raise ModelResponseError(str(exc), reason="context_budget", retryable=False) from exc
+        model_context = replace(
+            required_context, messages=history.messages, active_user_message_id=history.active_user_message_id,
+            rollover_summary=history.rollover_summary,
+            operation_messages=tuple(operation_messages),
+        )
         model = OpenAIChatModel(
             base_url=connection.base_url, api_key=api_key, model=connection.model,
             request_timeout=connection.request_timeout_seconds or 120,
@@ -368,26 +400,17 @@ class TaskExecution:
         try:
             record_llm_prompt_version("research_agent", RESEARCH_AGENT_PROMPT_VERSION)
             turn = await model.respond(
-                context=ChatModelContext(
-                    tuple(messages),
-                    active_user_message_id=context.trigger_message_id,
-                    model_call_session_id=context.conversation_id,
-                    max_context_tokens=connection.context_window_tokens or 200_000,
-                    model_call_observer=RepositoryModelCallObserver(
-                        self.repository,
-                        model_connection_id=connection.connection_id,
-                        task_id=context.task_id,
-                    ),
-                    operation_messages=tuple(operation_messages),
-                ),
+                context=model_context,
                 text_delta_callback=text_delta_callback,
-                tool_specs=self.registry.specs,
-                max_output_tokens=connection.max_output_tokens or 16_384,
-                system_prompt=(
-                    f"{AGENT_MISSION}\n\n{RESEARCH_TASK_MODEL}\n\n"
-                    f"{ANSWER_CITATION_INSTRUCTIONS}"
-                ),
+                tool_specs=tool_specs,
+                max_output_tokens=output_limit,
+                system_prompt=system_prompt,
             )
+        except ModelResponseError as exc:
+            if exc.reason != "context_window_exceeded":
+                raise
+            exc.reason = "context_budget"
+            raise
         finally:
             await model.aclose()
         if not turn.tool_calls:

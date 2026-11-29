@@ -34,8 +34,11 @@ class ChatModelContext:
     model_call_session_id: str | None = None
     operation_messages: tuple[dict[str, Any], ...] = ()
 
+    skill_texts: tuple[str, ...] = ()
+
     def provider_messages(self, system_prompt: str) -> list[dict[str, Any]]:
         messages = [{"role": "system", "content": system_prompt}]
+        messages.extend({"role": "system", "content": text} for text in self.skill_texts)
         if self.rollover_summary:
             messages.append({"role": "system", "content": (
                 "[DURABLE TRAJECTORY ROLLOVER]\n"
@@ -125,37 +128,38 @@ class ChatContextBuilder:
         max_input_tokens: int = 48_000,
         working_summary: str = "",
     ) -> ChatModelContext:
-        units = self._protocol_units(messages)
-        active_index = next(
+        groups = self._groups(messages)
+        active_group_index = next(
             (
-                i for i in range(len(units) - 1, -1, -1)
-                if units[i][0].role is ChatMessageRole.USER
+                i for i in range(len(groups) - 1, -1, -1)
+                if groups[i][0].role is ChatMessageRole.USER
                 and (
                     active_user_message_id is None
-                    or units[i][0].message_id == active_user_message_id
+                    or groups[i][0].message_id == active_user_message_id
                 )
             ),
             None,
         )
-        if active_user_message_id is not None and active_index is None:
+        if active_user_message_id is not None and active_group_index is None:
             raise ValueError("active user message is missing from context")
-        # Preserve researcher inputs exactly; tool observations may be compacted.
-        pinned = {
-            i for i, unit in enumerate(units)
-            if unit[0].role is ChatMessageRole.USER
+        # Task callers pin the triggering question. Without a trigger, preserve all user inputs.
+        required_group_indices = {
+            i for i, group in enumerate(groups)
+            if group[0].role is ChatMessageRole.USER
+            and (active_user_message_id is None or i == active_group_index)
         }
-        selected = set(pinned)
-        char_count = sum(self._size(message) for i in pinned for message in units[i])
-        message_count = sum(len(units[i]) for i in pinned)
+        selected_group_indices = set(required_group_indices)
+        char_count = sum(self._size(message) for i in required_group_indices for message in groups[i])
+        message_count = sum(len(groups[i]) for i in required_group_indices)
         token_count = self.estimate_tokens(working_summary) + sum(
-            self.estimate_tokens(self.model_message(message)) for i in pinned for message in units[i]
+            self.estimate_tokens(self.model_message(message)) for i in required_group_indices for message in groups[i]
         )
         if char_count > self.max_chars or message_count > self.max_messages or token_count > max_input_tokens:
             raise ValueError("active question and selected Source exceed context budget")
         needs_rollover = (
             sum(self._size(message) for message in messages) > self.max_chars
             or len(messages) > self.max_messages
-            or sum(map(len, units)) != len(messages)
+            or sum(map(len, groups)) != len(messages)
             or self.estimate_tokens(working_summary) + sum(
                 self.estimate_tokens(self.model_message(message)) for message in messages
             ) > max_input_tokens
@@ -164,23 +168,23 @@ class ChatContextBuilder:
             min(self.max_summary_chars, self.max_chars - char_count)
             if needs_rollover else 0
         )
-        for i in range(len(units) - 1, -1, -1):
-            if i in selected:
+        for i in range(len(groups) - 1, -1, -1):
+            if i in selected_group_indices:
                 continue
-            size = sum(self._size(message) for message in units[i])
-            tokens = sum(self.estimate_tokens(self.model_message(message)) for message in units[i])
+            size = sum(self._size(message) for message in groups[i])
+            tokens = sum(self.estimate_tokens(self.model_message(message)) for message in groups[i])
             if (
                 char_count + size <= self.max_chars - summary_budget
-                and message_count + len(units[i]) <= self.max_messages
+                and message_count + len(groups[i]) <= self.max_messages
                 and token_count + tokens <= max_input_tokens - (min(1500, max_input_tokens // 8) if needs_rollover else 0)
             ):
-                selected.add(i)
+                selected_group_indices.add(i)
                 char_count += size
-                message_count += len(units[i])
+                message_count += len(groups[i])
                 token_count += tokens
             else:
                 break
-        selected_messages = tuple(message for i in sorted(selected) for message in units[i])
+        selected_messages = tuple(message for i in sorted(selected_group_indices) for message in groups[i])
         selected_ids = {message.message_id for message in selected_messages}
         omitted = tuple(
             message for message in messages if message.message_id not in selected_ids
@@ -198,11 +202,11 @@ class ChatContextBuilder:
 
     def input_budget(
         self, *, context_limit: int, output_limit: int, system_prompt: str,
-        tool_schemas: list[dict[str, Any]], execution_plan: Mapping[str, Any] | None,
+        tool_schemas: list[dict[str, Any]], required_context: ChatModelContext,
     ) -> int:
         """Reserve fixed instructions, output, and protocol framing."""
         overhead = self.estimate_tokens({
-            "messages": ChatModelContext((), execution_plan=execution_plan).provider_messages(system_prompt),
+            "messages": required_context.provider_messages(system_prompt),
             "tools": tool_schemas,
         })
         return context_limit - output_limit - overhead - 2048
@@ -335,10 +339,10 @@ class ChatContextBuilder:
         return summary
 
     @staticmethod
-    def _protocol_units(
+    def _groups(
         messages: tuple[ChatMessage, ...],
     ) -> tuple[tuple[ChatMessage, ...], ...]:
-        units: list[tuple[ChatMessage, ...]] = []
+        groups: list[tuple[ChatMessage, ...]] = []
         position = 0
         while position < len(messages):
             message = messages[position]
@@ -352,14 +356,14 @@ class ChatContextBuilder:
                     and result.tool_call_id == request.tool_call_id
                     for request, result in zip(message.tool_calls, following)
                 ):
-                    units.append((message, *following))
+                    groups.append((message, *following))
                     position += 1 + len(following)
                     continue
                 position += 1
                 continue
-            units.append((message,))
+            groups.append((message,))
             position += 1
-        return tuple(units)
+        return tuple(groups)
 
     @classmethod
     def compact_protocol_unit(

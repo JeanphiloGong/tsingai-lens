@@ -135,3 +135,46 @@ def test_accept_reopen_and_scope_reuse(workspaces) -> None:
         assert again.work_item_id != first.work_item_id
 
     asyncio.run(check())
+
+
+def test_http_accept_and_reopen(workspaces):
+    from fastapi.testclient import TestClient
+    from main import create_app
+    from tests.support.identity import subjects
+
+    owner = asyncio.run(subjects.issue_session(email="owner@example.test"))
+
+    async def assign_owner():
+        async with workspaces.begin() as db:
+            await db.execute(update(WorkspaceORM).where(
+                WorkspaceORM.workspace_id == "ws"
+            ).values(owner_user_id=owner["user"]["user_id"]))
+
+    asyncio.run(assign_owner())
+    client = TestClient(create_app())
+    try:
+        url = "/api/v1/workspaces/ws/research-work-items"
+        assert client.post(url, json={"title": "Compare"}).status_code == 401
+        client.cookies.set("lens_session", owner["session_id"])
+        response = client.post(url, json={"title": " Compare "}).json()
+        assert response["code"] == 200
+        scope = response["data"]
+        assert scope == {
+            "work_item_id": scope["work_item_id"], "workspace_id": "ws",
+            "title": "Compare", "kind": "workspace_analysis",
+            "current_stage": "preparing_sources", "document_ids": ["A", "B"],
+        }
+        assert client.post(url, json={"title": "Retry", "document_ids": ["B", "A"]}).json()["data"] == scope
+
+        async def upload_another():
+            async with workspaces.begin() as db:
+                db.add(_document("C", 3))
+
+        asyncio.run(upload_another())
+        detail = f"/api/v1/research-work-items/{scope['work_item_id']}"
+        assert client.get(detail).json()["data"] == scope
+        client.cookies.set("lens_session", "fixture:other@example.test")
+        assert client.get(detail).json()["data"]["code"] == "research_work_item_not_found"
+        assert client.post(url, json={"title": "Other"}).json()["data"]["code"] == "workspace_not_found"
+    finally:
+        client.close()

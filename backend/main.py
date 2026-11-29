@@ -17,6 +17,7 @@ from document.controllers import document_routes as documents
 from controllers.core import finding_review_routes as finding_review
 from controllers.core import paper_experiment_routes as paper_experiments
 from research.controllers import objective_routes as research_objectives
+from research.controllers import work_item_routes
 from controllers.exception_router import (
     general_exception_handler,
     http_exception_handler,
@@ -186,6 +187,7 @@ def register_routes(app: FastAPI) -> None:
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     app.include_router(workspaces.workspace_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(work_item_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(references.reference_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(goals.goal_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(

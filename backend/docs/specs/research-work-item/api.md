@@ -10,6 +10,10 @@ by the server. Clients never submit a user ID.
 Every read and action checks the Work Item's Workspace ownership. An invisible
 Workspace or Work Item uses the existing resource-hidden behavior.
 
+Intake implements creation and reopening by ID. Both return the accepted scope
+(`work_item_id`, `workspace_id`, `title`, `kind`, `current_stage`, and `document_ids`).
+The Workspace list, expanded detail, activity, and actions belong to the Workbench contract.
+
 ## Routes
 
 | Method | Path | Purpose |

@@ -52,7 +52,7 @@ class AgentTaskORM(Base):
         ),
         UniqueConstraint("session_id", "task_id", name="agent_tasks_session_task_unique"),
         CheckConstraint(
-            "trigger_kind IN ('user_message', 'approval', 'retry', 'schedule', 'system')",
+            "trigger_kind IN ('user_message', 'approval', 'retry', 'schedule', 'system', 'research_stage')",
             name="chat_task_trigger_kind_valid",
         ),
         CheckConstraint(
@@ -66,7 +66,7 @@ class AgentTaskORM(Base):
             name="chat_task_trigger_message_required",
         ),
         CheckConstraint(
-            "(status = 'completed') = (final_message_id IS NOT NULL)",
+            "status <> 'completed' OR final_message_id IS NOT NULL OR work_item_id IS NOT NULL",
             name="chat_task_completed_message_valid",
         ),
         CheckConstraint("updated_at >= started_at", name="chat_task_timestamps_valid"),
@@ -74,13 +74,27 @@ class AgentTaskORM(Base):
             "finished_at IS NULL OR finished_at >= started_at",
             name="chat_task_finished_at_valid",
         ),
+        CheckConstraint(
+            "(session_id IS NOT NULL AND work_item_id IS NULL) OR "
+            "(session_id IS NULL AND work_item_id IS NOT NULL)",
+            name="agent_task_identity_exclusive",
+        ),
+        CheckConstraint(
+            "work_item_id IS NULL OR (work_item_revision IS NOT NULL AND work_item_revision >= 0)",
+            name="agent_task_work_item_revision_valid",
+        ),
         Index("agent_active_task_idx", "session_id", "status", "updated_at"),
+        Index("agent_work_item_active_task_idx", "work_item_id", "status", "updated_at"),
     )
 
     task_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    session_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("chat_conversations.conversation_id", ondelete="CASCADE"), nullable=False
+    session_id: Mapped[str | None] = mapped_column(
+        String(128), ForeignKey("chat_conversations.conversation_id", ondelete="CASCADE"), nullable=True
     )
+    work_item_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("research_work_items.work_item_id", ondelete="CASCADE"), nullable=True
+    )
+    work_item_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
     trigger_kind: Mapped[str] = mapped_column(String(32), nullable=False)
     trigger_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     final_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)

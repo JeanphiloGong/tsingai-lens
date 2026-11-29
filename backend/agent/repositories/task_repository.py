@@ -14,6 +14,10 @@ from infra.persistence.postgres.models.chat import (
     AgentTaskStepORM,
     ChatModelCallORM,
 )
+from infra.persistence.postgres.models.work_item import (
+    ResearchWorkItemTaskORM,
+    WorkItemORM,
+)
 from infra.persistence.postgres.models.workspace import WorkspaceORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from sqlalchemy import func, select
@@ -21,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class TaskNotFound(FileNotFoundError):
-    """The Task is missing or outside the authenticated Conversation."""
+    """The Task is missing or outside the authenticated execution scope."""
 
 
 class CheckpointConflict(ValueError):
@@ -51,6 +55,20 @@ class TaskExecutionContext:
     checkpoint: dict[str, Any]
     model_connection_id: str | None
     messages: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class ResearchTaskRecord:
+    task_id: str
+    work_item_id: str
+    work_item_revision: int
+    workspace_id: str
+    stage: str
+    action: str
+    status: str
+    checkpoint_revision: int
+    checkpoint: dict[str, Any]
+    model_connection_id: str | None
 
 
 def _now() -> datetime:
@@ -205,6 +223,91 @@ class TaskRepository:
                 updated_at=now,
             )
         )
+
+    async def insert_research_task(
+        self,
+        db: AsyncSession,
+        *,
+        task_id: str,
+        work_item_id: str,
+        work_item_revision: int,
+        stage: str,
+        action: str,
+        model_connection_id: str | None = None,
+    ) -> None:
+        now = _now()
+        db.add(
+            AgentTaskORM(
+                task_id=task_id,
+                session_id=None,
+                work_item_id=work_item_id,
+                work_item_revision=work_item_revision,
+                trigger_kind="research_stage",
+                trigger_message_id=None,
+                status="accepted",
+                checkpoint_revision=0,
+                checkpoint={},
+                model_connection_id=model_connection_id,
+                started_at=now,
+                updated_at=now,
+            )
+        )
+        db.add(
+            ResearchWorkItemTaskORM(
+                work_item_id=work_item_id,
+                task_id=task_id,
+                work_item_revision=work_item_revision,
+                stage=stage,
+                action=action,
+            )
+        )
+
+    async def load_research_for_execution(
+        self, *, task_id: str, user_id: str
+    ) -> ResearchTaskRecord:
+        async with AsyncSessionLocal() as db, db.begin():
+            row = (
+                await db.execute(
+                    select(
+                        AgentTaskORM,
+                        ResearchWorkItemTaskORM,
+                        WorkItemORM.workspace_id,
+                    )
+                    .join(
+                        ResearchWorkItemTaskORM,
+                        ResearchWorkItemTaskORM.task_id == AgentTaskORM.task_id,
+                    )
+                    .join(
+                        WorkItemORM,
+                        WorkItemORM.work_item_id == ResearchWorkItemTaskORM.work_item_id,
+                    )
+                    .join(
+                        WorkspaceORM,
+                        WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
+                    )
+                    .where(
+                        AgentTaskORM.task_id == task_id,
+                        AgentTaskORM.session_id.is_(None),
+                        WorkspaceORM.owner_user_id == user_id,
+                    )
+                    .with_for_update()
+                )
+            ).one_or_none()
+            if row is None:
+                raise TaskNotFound("task not found")
+            task, association, workspace_id = row
+            return ResearchTaskRecord(
+                task_id=task.task_id,
+                work_item_id=association.work_item_id,
+                work_item_revision=association.work_item_revision,
+                workspace_id=workspace_id,
+                stage=association.stage,
+                action=association.action,
+                status=task.status,
+                checkpoint_revision=task.checkpoint_revision,
+                checkpoint=dict(task.checkpoint),
+                model_connection_id=task.model_connection_id,
+            )
 
     async def load_for_execution(
         self, *, task_id: str, user_id: str
@@ -787,5 +890,6 @@ __all__ = [
     "TaskBusyError",
     "TaskExecutionContext",
     "TaskNotFound",
+    "ResearchTaskRecord",
     "TaskRepository",
 ]

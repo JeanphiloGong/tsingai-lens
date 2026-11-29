@@ -20,7 +20,7 @@ from infra.persistence.postgres.models.workspace import (
     DocumentORM,
     DocumentPreparationORM,
 )
-from infra.persistence.postgres.models.work_item import WorkItemORM
+from infra.persistence.postgres.models.work_item import ResearchWorkItemTaskORM, WorkItemORM
 from infra.persistence.postgres.models.evaluation import EvaluationGoldSetORM, EvaluationPredictionSnapshotORM, EvaluationRunORM
 from infra.persistence.postgres.models.finding import (
     FindingCurationORM,
@@ -68,6 +68,7 @@ __all__ = [
     "DocumentORM",
     "DocumentPreparationORM",
     "WorkItemORM",
+    "ResearchWorkItemTaskORM",
     "EvaluationGoldSetORM",
     "EvaluationPredictionSnapshotORM",
     "EvaluationRunORM",

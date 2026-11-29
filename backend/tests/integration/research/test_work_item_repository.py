@@ -5,10 +5,12 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from exceptions import RequestInvalidException, ResourceNotFoundException
 from infra.persistence.postgres.models.workspace import DocumentORM, WorkspaceORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
+from agent.repositories.task_repository import TaskNotFound, TaskRepository
 from research.repositories.work_item_repository import WorkItemRepository
 
 
@@ -178,3 +180,53 @@ def test_http_accept_and_reopen(workspaces):
         assert client.post(url, json={"title": "Other"}).json()["data"]["code"] == "workspace_not_found"
     finally:
         client.close()
+
+
+def test_research_task_identity_and_owner_scope(workspaces) -> None:
+    async def check() -> None:
+        work_item_repository = WorkItemRepository()
+        task_repository = TaskRepository()
+        item = await work_item_repository.accept(
+            workspace_id="ws",
+            user_id="owner",
+            title="Research",
+            document_ids=["A", "B"],
+        )
+
+        async with workspaces() as db, db.begin():
+            await task_repository.insert_research_task(
+                db,
+                task_id="task_research_1",
+                work_item_id=item.work_item_id,
+                work_item_revision=0,
+                stage="preparing_sources",
+                action="discover_candidates",
+            )
+
+        record = await task_repository.load_research_for_execution(
+            task_id="task_research_1", user_id="owner"
+        )
+        assert record.work_item_id == item.work_item_id
+        assert record.work_item_revision == 0
+        assert record.workspace_id == "ws"
+        assert record.stage == "preparing_sources"
+        assert record.action == "discover_candidates"
+        assert record.checkpoint == {}
+
+        with pytest.raises(TaskNotFound):
+            await task_repository.load_research_for_execution(
+                task_id="task_research_1", user_id="other"
+            )
+
+        with pytest.raises(IntegrityError):
+            async with workspaces() as db, db.begin():
+                await task_repository.insert_research_task(
+                    db,
+                    task_id="task_research_2",
+                    work_item_id=item.work_item_id,
+                    work_item_revision=0,
+                    stage="preparing_sources",
+                    action="retry_discovery",
+                )
+
+    asyncio.run(check())

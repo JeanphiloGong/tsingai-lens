@@ -15,19 +15,16 @@ from agent.tools.registry import CapabilityRegistry
 from agent.capabilities.research_tools import registry
 from agent.domain.models import AgentTask, Operation, TaskStep
 from agent.repositories.task_repository import TaskExecutionContext, TaskRepository
-from agent.application.context_builder import ChatModelContext
+from agent.context.builder import ChatModelContext
 from agent.application.answer_citations import bind_answer_citations
 from agent.application.execution_events import EventSink, operation_activity
-from agent.application.model import (
-    AGENT_MISSION,
-    ANSWER_CITATION_INSTRUCTIONS,
-    ModelResponseError,
-    ModelTurn,
-    RESEARCH_TASK_MODEL,
-)
+from agent.application.model import ModelResponseError, ModelTurn
+from agent.prompts import AGENT_MISSION, ANSWER_CITATION_INSTRUCTIONS, RESEARCH_TASK_MODEL
+from agent.prompts import RESEARCH_AGENT_PROMPT_VERSION
 from domain.chat import ChatMessage, ChatMessageRole
 from infra.llm.chat_model import OpenAIChatModel
 from infra.llm.model_credentials import decrypt_api_key, load_master_key
+from infra.llm.usage import record_llm_prompt_version
 from repositories.model_connection_repository import ModelConnectionRepo
 
 
@@ -369,6 +366,7 @@ class TaskExecution:
             request_timeout=connection.request_timeout_seconds or 120,
         )
         try:
+            record_llm_prompt_version("research_agent", RESEARCH_AGENT_PROMPT_VERSION)
             turn = await model.respond(
                 context=ChatModelContext(
                     tuple(messages),

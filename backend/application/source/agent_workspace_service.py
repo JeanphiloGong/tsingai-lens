@@ -20,7 +20,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from agent.application.context_builder import ChatContextBuilder
+from agent.context.builder import ChatContextBuilder
 from domain.chat import ChatResourceRef, ChatToolResult
 
 

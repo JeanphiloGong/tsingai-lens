@@ -10,7 +10,7 @@ from agent.tools.registry import ToolExecutionContext
 from agent.capabilities.published_findings import (
     InspectPublishedFindingCapability,
 )
-from agent.application.context_builder import ChatContextBuilder
+from agent.context.builder import ChatContextBuilder
 from domain.evaluation import FindingFeedback
 
 

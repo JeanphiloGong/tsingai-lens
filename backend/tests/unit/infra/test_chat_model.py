@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent.application.context_builder import ChatModelContext
+from agent.context.builder import ChatModelContext
 
 import asyncio
 import logging
@@ -12,14 +12,12 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from agent.tools.registry import ToolSpec
-from agent.application.model import (
+from agent.prompts import (
     AGENT_MISSION,
-    ModelUsage,
-    ModelResponseError,
-    ModelTurn,
     RESEARCH_AGENT_PROMPT_VERSION,
     RESEARCH_AGENT_SYSTEM_PROMPT,
 )
+from agent.application.model import ModelResponseError, ModelTurn, ModelUsage
 from domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext
 from infra.llm.chat_model import OpenAIChatModel
 
@@ -168,13 +166,15 @@ async def test_chat_forwards_the_configured_reasoning_effort(monkeypatch, stream
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_context_compaction_uses_json_without_executable_tools(stream):
-    from agent.application.model import RESEARCH_COMPACTION_SYSTEM_PROMPT
+    from agent.prompts import RESEARCH_COMPACTION_SYSTEM_PROMPT
 
     client, completions = _client([_stream_chunk(content='{"checks": []}')] if stream
                                   else _completion(content='{"checks": []}'))
     context = ChatModelContext((_message(),), compacting=True)
     await OpenAIChatModel(client=client, model="test-model").respond(
-        context=context, tool_specs=(), text_delta_callback=(lambda _: None) if stream else None,
+        context=context, tool_specs=(),
+        system_prompt=RESEARCH_COMPACTION_SYSTEM_PROMPT,
+        text_delta_callback=(lambda _: None) if stream else None,
     )
     request = completions.calls[0]
     assert request["messages"][0]["content"] == RESEARCH_COMPACTION_SYSTEM_PROMPT

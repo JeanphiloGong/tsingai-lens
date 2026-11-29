@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Any, Literal, Protocol
 
-from agent.application.context_builder import ChatContextBuilder
+from agent.context.builder import ChatContextBuilder
 from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from document.domain.source import SourceBlock, SourceFigure, SourceTable, build_source_document_tree, SourceDocument, render_markdown_table
 from infra.source.artifact_bundle import source_table_payload

@@ -15,7 +15,7 @@ from agent.tools.registry import (
     ToolExecutionContext,
     ToolSpec,
 )
-from agent.application.context_builder import ChatContextBuilder
+from agent.context.builder import ChatContextBuilder
 from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 

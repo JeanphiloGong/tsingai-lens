@@ -11,8 +11,8 @@ from application.source.agent_workspace_service import (
     BrowseWorkspacePapersToolRequest,
 )
 from agent.tools.registry import ToolExecutionContext
-from agent.application.context_builder import ChatContextBuilder
-from agent.application.model import ResearchWorkingNotesModelOutput
+from agent.context.builder import ChatContextBuilder
+from agent.prompts import ResearchWorkingNotesModelOutput
 from domain.chat import ChatMessage, ChatMessageRole, ChatResourceRef, ChatToolResult
 
 

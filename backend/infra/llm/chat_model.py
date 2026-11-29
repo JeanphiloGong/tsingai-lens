@@ -10,22 +10,14 @@ import os
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from math import isfinite
-from typing import Any, Callable, Mapping
+from typing import Any, Awaitable, Callable, Mapping
 
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, AsyncOpenAI
 
 from agent.tools.registry import ToolSpec
-from agent.application.context_builder import ChatContextBuilder, ChatModelContext
-from agent.application.model import (
-    RESEARCH_AGENT_PROMPT_VERSION,
-    RESEARCH_AGENT_SYSTEM_PROMPT,
-    RESEARCH_COMPACTION_SYSTEM_PROMPT,
-    ModelResponseError,
-    ModelToolCall,
-    ModelTurn,
-    ModelUsage,
-)
-from infra.llm.usage import record_llm_completion, record_llm_prompt_version
+from agent.context.builder import ChatContextBuilder, ChatModelContext
+from agent.application.model import ModelResponseError, ModelToolCall, ModelTurn, ModelUsage
+from infra.llm.usage import record_llm_completion
 
 logger = logging.getLogger(__name__)
 
@@ -85,10 +77,10 @@ class OpenAIChatModel:
         *,
         context: ChatModelContext,
         tool_specs: tuple[ToolSpec, ...],
-        text_delta_callback: Callable[[str], None] | None = None,
+        text_delta_callback: Callable[[str], Awaitable[None] | None] | None = None,
         timeout_seconds: float | None = None,
         max_output_tokens: int = 16_384,
-        system_prompt: str = RESEARCH_AGENT_SYSTEM_PROMPT,
+        system_prompt: str = "",
     ) -> ModelTurn:
         timeout = timeout_seconds
         if self.request_timeout is not None:
@@ -98,10 +90,7 @@ class OpenAIChatModel:
             "temperature": 0.2,
             "timeout": timeout,
             "max_completion_tokens": max_output_tokens,
-            "messages": context.provider_messages(
-                RESEARCH_COMPACTION_SYSTEM_PROMPT if context.compacting else
-                system_prompt
-            ),
+            "messages": context.provider_messages(system_prompt),
         }
         if self.reasoning_effort is not None:
             request["reasoning_effort"] = self.reasoning_effort
@@ -180,7 +169,10 @@ class OpenAIChatModel:
             try:
                 chunks = await self.client.chat.completions.create(**provider_request)
                 try:
-                    turn = await self._stream_turn(chunks, text_delta_callback)
+                    turn = await self._stream_turn(
+                        chunks,
+                        text_delta_callback,
+                    )
                     usage = turn.usage
                 finally:
                     await chunks.close()
@@ -209,9 +201,6 @@ class OpenAIChatModel:
         usage = None
         try:
             completion = await self.client.chat.completions.create(**provider_request)
-            record_llm_prompt_version(
-                "research_agent", RESEARCH_AGENT_PROMPT_VERSION,
-            )
             record_llm_completion(completion, requested_model=self.model)
             usage = _model_usage(getattr(completion, "usage", None))
             choices = getattr(completion, "choices", None)
@@ -310,7 +299,7 @@ class OpenAIChatModel:
     async def _stream_turn(
         self,
         chunks: Any,
-        text_delta_callback: Callable[[str], None],
+        text_delta_callback: Callable[[str], Awaitable[None] | None],
     ) -> ModelTurn:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
@@ -349,7 +338,9 @@ class OpenAIChatModel:
                 content = str(getattr(delta, "content", None) or "")
                 if content:
                     content_parts.append(content)
-                    text_delta_callback(content)
+                    sent = text_delta_callback(content)
+                    if sent is not None:
+                        await sent
                 reasoning = str(
                     getattr(delta, "reasoning_content", None)
                     or getattr(delta, "reasoning", None)
@@ -389,9 +380,6 @@ class OpenAIChatModel:
         except APIError as exc:
             raise _provider_failure(exc, partial_content=bool(content_parts), usage=usage) from exc
 
-        record_llm_prompt_version(
-            "research_agent", RESEARCH_AGENT_PROMPT_VERSION,
-        )
         record_llm_completion(last_chunk, requested_model=self.model)
         content = "".join(content_parts).strip()
         if finish_reason == "length":

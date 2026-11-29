@@ -1074,6 +1074,7 @@ def _client(
             return_value={"owner_user_id": "user-researcher"}
         )
     )
+    research_objective_routes.selection_service = service or _Service()
     research_objective_routes.objective_analysis_service = service or _Service()
     research_objective_routes.objective_detail_service = SimpleNamespace(
         read_objective_detail=AsyncMock(return_value=StoredObjective(_objective()))

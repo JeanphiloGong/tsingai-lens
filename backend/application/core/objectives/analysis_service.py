@@ -281,7 +281,7 @@ async def execute_objective_analysis_job(
                 abstention_reason=abstention_reason,
                 abstention_note=abstention_note,
             )
-        return await _result(workspace_id, objective.objective_id, analysis=completed)
+        return await build_analysis_result(workspace_id, objective.objective_id, analysis=completed)
     except AnalysisLeaseLostError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -313,7 +313,7 @@ async def execute_objective_analysis_job(
                 error_code=_error_code(exc),
                 error_message=analysis_error_message(_error_code(exc)),
             )
-        return await _result(workspace_id, objective_id, analysis=current)
+        return await build_analysis_result(workspace_id, objective_id, analysis=current)
     finally:
         if owns_client and response_client is not None:
             response_client.client.close()
@@ -594,37 +594,6 @@ async def summarize_objective_finding(
             response_client.client.close()
 
 
-async def start_objective_analysis(
-    workspace_id: str,
-    objective_id: str,
-    document_ids: tuple[str, ...],
-    *,
-    user_id: str,
-) -> dict[str, Any]:
-    await workspace_service.get_workspace_for_user(workspace_id, user_id)
-    return await queue_analysis(workspace_id, objective_id, document_ids)
-
-
-async def queue_analysis(
-    workspace_id: str,
-    objective_id: str,
-    document_ids: tuple[str, ...],
-) -> dict[str, Any]:
-    document_inputs = await objective_input_service.resolve_prepared_document_inputs(
-        workspace_id,
-        document_ids,
-    )
-    objective, analysis = await ObjectiveRepo.queue_analysis(
-        workspace_id,
-        objective_id,
-        document_inputs=document_inputs,
-        pipeline_version=_PIPELINE_VERSION,
-        model_name=None,
-        prompt_versions={},
-    )
-    return await _result(workspace_id, objective.objective_id, analysis=analysis)
-
-
 async def list_objectives(
     workspace_id: str, *, user_id: str
 ) -> tuple[StoredObjective, ...]:
@@ -639,7 +608,7 @@ async def get_analysis_state(
     user_id: str,
 ) -> dict[str, Any]:
     await workspace_service.get_workspace_for_user(workspace_id, user_id)
-    return await _result(workspace_id, objective_id)
+    return await build_analysis_result(workspace_id, objective_id)
 
 
 async def get_analysis_status(
@@ -1527,7 +1496,7 @@ def _validate_artifacts(
         raise RuntimeError("objective analysis failed to extract every relevant paper")
 
 
-async def _result(
+async def build_analysis_result(
     workspace_id: str,
     objective_id: str,
     *,

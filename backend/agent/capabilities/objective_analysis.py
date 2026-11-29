@@ -5,6 +5,7 @@ from __future__ import annotations
 from application.source import workspace_service
 from research.application.objectives import objective_authoring_service
 from application.core.objectives import analysis_service as objective_analysis_service
+from research.analysis_selection.application import selection_service
 from repositories.objective_repository import ObjectiveRepo
 
 from collections.abc import Mapping
@@ -149,7 +150,7 @@ class StartObjectiveAnalysisCapability:
                 error_code="objective_confirmation_required",
                 error_message="Confirm the research Objective before starting analysis.",
             )
-        payload = await objective_analysis_service.start_objective_analysis(
+        payload = await selection_service.start_objective_analysis(
             context.workspace_id,
             arguments.objective_id,
             tuple(arguments.document_ids),

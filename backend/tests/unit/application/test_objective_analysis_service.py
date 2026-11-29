@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from application.core.objectives import analysis_service as objective_analysis_service
+from research.analysis_selection.application import selection_service
 from application.core.objectives import (
     objective_analysis_service as experiment_analysis_service,
 )
@@ -923,9 +924,11 @@ def _service(
         repository.native_findings = experiment_analysis_writer.findings
     inputs = FakeObjectiveInputService()
     objective_analysis_service.ObjectiveRepo = repository
+    selection_service.ObjectiveRepo = repository
     analysis_record_source.ObjectiveRepo = objective_analysis_service.ObjectiveRepo
     objective_analysis_service.experiment_analysis_service = analyzer
     objective_analysis_service.objective_input_service = inputs
+    selection_service.objective_input_service = inputs
     objective_analysis_service.document_profile_service = (
         inputs.document_profile_service
     )
@@ -936,6 +939,7 @@ def _service(
     objective_analysis_service.workspace_service = SimpleNamespace(
         get_workspace_for_user=_owned_workspace
     )
+    selection_service.workspace_service = objective_analysis_service.workspace_service
     service = objective_analysis_service
     return service, repository, analyzer
 
@@ -1122,7 +1126,7 @@ def test_partial_stored_experiment_archive_unwraps_revision_payload() -> None:
 
 async def test_objective_analysis_publishes_one_complete_version(objective_analysis_runtime, ) -> None:
     service, repository, _analyzer = _service()
-    queued = await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    queued = await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert queued["analysis"].status == "queued"
@@ -1147,7 +1151,7 @@ async def test_objective_analysis_writes_experiment_records_without_legacy_publi
         experiment_analysis_writer=writer,
     )
 
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert result["analysis"].status == "succeeded"
@@ -1176,7 +1180,7 @@ async def test_experiment_write_failure_prevents_successful_analysis_publication
         experiment_analysis_writer=writer,
     )
 
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert result["analysis"].status == "failed"
@@ -1190,7 +1194,7 @@ async def test_native_experiment_writer_publishes_without_legacy_publication(obj
         experiment_analysis_writer=writer,
     )
 
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert result["analysis"].status == "succeeded"
@@ -1214,7 +1218,7 @@ async def test_experiment_publication_commits_one_shared_transaction(
         experiment_analysis_writer=writer,
     )
 
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis(
         "workspace-1", "objective-1", 1
     )
@@ -1240,7 +1244,7 @@ async def test_experiment_publication_rolls_back_when_writer_fails(
         experiment_analysis_writer=writer,
     )
 
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis(
         "workspace-1", "objective-1", 1
     )
@@ -1262,7 +1266,7 @@ async def test_native_experiment_writer_failure_prevents_successful_publication(
         experiment_analysis_writer=writer,
     )
 
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert result["analysis"].status == "failed"
@@ -1311,7 +1315,7 @@ async def test_queue_analysis_confirms_a_candidate_and_queues_version_one() -> N
     repository = FakeObjectiveRepository(confirmation_status="candidate")
     service, _, _ = _service(repository=repository)
 
-    result = await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    result = await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     assert result["objective"].objective.confirmation_status == "confirmed"
     assert result["objective"].objective.active_analysis_version == 1
@@ -1324,7 +1328,7 @@ async def test_start_analysis_queues_and_dispatches_the_canonical_worker(
 ) -> None:
     service, repository, analyzer = _service()
 
-    queued = await service.start_objective_analysis(
+    queued = await selection_service.start_objective_analysis(
         "workspace-1", "objective-1", _DOCUMENT_IDS, user_id="user-1"
     )
 
@@ -1374,7 +1378,7 @@ async def test_objective_analysis_persists_real_model_prompt_and_token_usage(obj
     service, _repository, _analyzer = _service(
         analyzer=UsageRecordingObjectiveExperimentAnalysisService()
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1393,7 +1397,7 @@ async def test_checkpoint_only_analysis_preserves_the_evidence_model_name(object
     service, _repository, _analyzer = _service(
         analyzer=FakeObjectiveExperimentAnalysisService(artifacts=artifacts)
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1405,7 +1409,7 @@ async def test_objective_analysis_persists_internal_diagnostics(objective_analys
     service, repository, _analyzer = _service(
         analyzer=DiagnosticsRecordingObjectiveExperimentAnalysisService()
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1427,7 +1431,7 @@ async def test_failed_objective_analysis_keeps_internal_diagnostics(objective_an
             error=RuntimeError("analysis failed after table repair")
         )
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1448,7 +1452,7 @@ async def test_route_progress_does_not_replace_candidate_paper_count() -> None:
     service, repository, _analyzer = _service(
         repository=FakeObjectiveRepository(candidate_document_count=6)
     )
-    await service.queue_analysis(
+    await selection_service.queue_analysis(
         "workspace-1",
         "objective-1",
         tuple(f"paper-{index}" for index in range(1, 7)),
@@ -1491,7 +1495,7 @@ async def test_concurrent_progress_counts_only_unique_completed_papers() -> None
     service, repository, _analyzer = _service(
         repository=FakeObjectiveRepository(candidate_document_count=4)
     )
-    await service.queue_analysis(
+    await selection_service.queue_analysis(
         "workspace-1", "objective-1", tuple(f"paper-{i}" for i in range(1, 5))
     )
     running = await repository.claim_analysis("workspace-1", "objective-1", 1)
@@ -1543,7 +1547,7 @@ async def test_empty_finding_output_publishes_scientific_abstention(objective_an
             selections=(SimpleNamespace(comparison_keys=("comparison-1",)),),
         ),
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert result["analysis"].status == "succeeded"
@@ -1592,7 +1596,7 @@ async def test_no_grounded_evidence_publishes_scientific_abstention(objective_an
             selections=(),
         ),
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1612,7 +1616,7 @@ async def test_missing_paper_contributions_still_fails_without_publication(objec
     service, repository, _analyzer = _service(
         analyzer=FakeObjectiveExperimentAnalysisService(artifacts=artifacts)
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1656,7 +1660,7 @@ async def test_all_relevant_paper_extractions_failed_without_publication(objecti
     service, repository, _analyzer = _service(
         analyzer=FakeObjectiveExperimentAnalysisService(artifacts=artifacts)
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
@@ -1703,7 +1707,7 @@ async def test_rejected_automatic_drafts_fail_analysis_instead_of_publishing_abs
             )
 
     service, repository, analyzer = _service()
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     analysis = await repository.read_analysis("workspace-1", "objective-1", 1)
     objective = repository.objective
     bundle = build_source_bundle(
@@ -1772,9 +1776,9 @@ async def test_analysis_exception_is_diagnostic_and_retry_allocates_new_version(
         error=RuntimeError("model unavailable")
     )
     service, repository, _analyzer = _service(analyzer=analyzer)
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     failed = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
-    retry = await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    retry = await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     assert failed["analysis"].status == "failed"
     assert failed["analysis"].error_message == (
@@ -1816,7 +1820,7 @@ async def test_failure_keeps_safe_diagnostics_without_exposing_provider_text(obj
             error=exception_type(secret_marker)
         )
     )
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
     status = await service.get_analysis_status(
         "workspace-1", "objective-1", user_id="user-1"
@@ -1839,7 +1843,7 @@ async def test_historical_failure_is_safe_without_rewriting_published_or_stored_
 ) -> None:
     repository = FakeObjectiveRepository(published=True)
     service, _, _ = _service(repository=repository)
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     stored_failure = replace(
         repository.analyses[2].fail(
             error_code="legacy", error_message="private-history-marker"
@@ -1868,7 +1872,7 @@ async def test_losing_worker_does_not_run_duplicate_analysis(objective_analysis_
     repository = FakeObjectiveRepository(claimable=False)
     analyzer = FakeObjectiveExperimentAnalysisService()
     service, _repository, _analyzer = _service(repository=repository, analyzer=analyzer)
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
 
     assert result["analysis"].status == "queued"
@@ -1881,7 +1885,7 @@ async def test_failed_retry_keeps_previous_published_findings_readable(objective
         error=TimeoutError("provider timeout")
     )
     service, _repository, _analyzer = _service(repository=repository, analyzer=analyzer)
-    queued = await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    queued = await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 2)
 
     assert queued["analysis"].analysis_version == 2
@@ -1915,7 +1919,7 @@ async def test_claim_failure_marks_the_queued_version_failed(
         claim_error=RuntimeError("database unavailable")
     )
     service, _repository, analyzer = _service(repository=repository)
-    await service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
+    await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
 
     with pytest.raises(RuntimeError, match="database unavailable"):
         await objective_analysis_runtime.execute_queued_analysis(

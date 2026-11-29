@@ -4,6 +4,7 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from application.core.objectives import analysis_service as objective_analysis_service
+from research.analysis_selection.application import selection_service
 from research.analysis_selection.application import scope_service
 from research.application.objectives import objective_query_service as objective_detail_service
 from application.core.objectives.analysis_service import list_objectives
@@ -171,7 +172,7 @@ async def start_workspace_objective_analysis(
     payload: DocumentSelectionRequest,
     user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> Response:
-    result = await objective_analysis_service.start_objective_analysis(
+    result = await selection_service.start_objective_analysis(
         workspace_id,
         objective_id,
         tuple(payload.document_ids),

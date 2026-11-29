@@ -42,6 +42,8 @@ must accept the output before advancing the Work Item.
 - Insufficient Evidence records a Research blocker and does not become a Task
   technical failure.
 
-Research Tasks do not create assistant Messages. Their model context comes from
-the Work Item inputs, Research revisions, and checkpoint. ModelCall audit rows
-use `work_item_id` when `session_id` is absent.
+Research Tasks do not create Conversation assistant Messages. They still persist
+assistant outputs associated with `task_id` and `work_item_id`, alongside their
+Operation and Tool Result trace. Their model context comes from the Work Item
+inputs, Research revisions, and checkpoint. ModelCall audit rows use
+`work_item_id` when `session_id` is absent.

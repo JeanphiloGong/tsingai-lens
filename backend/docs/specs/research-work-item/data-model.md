@@ -70,6 +70,15 @@ prevents two active actions from claiming the same stage revision.
 ModelCall records may have a null `session_id` and a `work_item_id`. Operation,
 checkpoint, and tool-result records remain Agent Runtime records.
 
+## Direct Task assistant output
+
+A Research Task persists its final assistant output with the Task and Work Item
+identity even when it has no Conversation. The output keeps an output identity,
+sequence, content, citations, completion status, and timestamps. It is the
+source for Workbench and SFT projections. A Research revision is written only
+after Research validates that output, so the revision does not replace the
+original Agent response.
+
 ## Transaction boundaries
 
 ## Admission scope identity

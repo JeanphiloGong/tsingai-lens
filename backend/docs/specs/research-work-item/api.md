@@ -10,6 +10,12 @@ by the server. Clients never submit a user ID.
 Every read and action checks the Work Item's Workspace ownership. An invisible
 Workspace or Work Item uses the existing resource-hidden behavior.
 
+The current automatic stage path does not pause for approval or ask the model
+to wait for user input. `waiting_for_review` is a Work Item projection for an
+explicit user decision such as selecting a candidate Objective. Evidence
+insufficiency is recorded as a Research result with a reason. It is not an
+Agent Runtime approval state.
+
 Intake implements creation and reopening by ID. Both return the accepted scope
 (`work_item_id`, `workspace_id`, `title`, `kind`, `current_stage`, and `document_ids`).
 The Workspace list, expanded detail, activity, and actions belong to the Workbench contract.

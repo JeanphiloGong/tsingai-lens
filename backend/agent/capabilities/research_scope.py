@@ -12,7 +12,7 @@ from agent.tools.registry import (
     ToolSpec,
 )
 from agent.capabilities.objective_proposal import ObjectiveDraftInput
-from application.core.objectives.scope_screening import screen_objective_scope
+from research.analysis_selection.domain.scope import screen_objective_scope
 from domain.chat import ChatResourceRef, ChatToolResult
 
 
@@ -75,8 +75,7 @@ class PreviewResearchScopeCapability:
                 "reason": item.reason,
                 "doc_role": item.doc_role,
                 "map_status": item.map_status,
-                "map_limitations": list(item.map_limitations),
-                "support_basis": list(item.support_basis),
+                "matched_support_refs": list(item.matched_support_refs),
                 "is_seed": item.is_seed,
             }
             for item in preview.decisions
@@ -89,8 +88,7 @@ class PreviewResearchScopeCapability:
                 "reason": item.reason,
                 "doc_role": item.doc_role,
                 "map_status": item.map_status,
-                "map_limitations": list(item.map_limitations),
-                "support_basis": list(item.support_basis),
+                "matched_support_refs": list(item.matched_support_refs),
                 "is_seed": item.is_seed,
             }
             for item in preview.decisions
@@ -103,8 +101,7 @@ class PreviewResearchScopeCapability:
                 "reason": item.reason,
                 "doc_role": item.doc_role,
                 "map_status": item.map_status,
-                "map_limitations": list(item.map_limitations),
-                "support_basis": list(item.support_basis),
+                "matched_support_refs": list(item.matched_support_refs),
                 "is_seed": item.is_seed,
             }
             for item in preview.decisions
@@ -164,7 +161,6 @@ class PreviewResearchScopeCapability:
                 "omitted_record_count": omitted_count,
                 "scope_complete": True,
                 "suggested_scope": suggested_scope,
-                "support_is_evidence": preview.support_is_evidence,
             },
             resource_refs=refs,
             warnings=tuple(warning_items),

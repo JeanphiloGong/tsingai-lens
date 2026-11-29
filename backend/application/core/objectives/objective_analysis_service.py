@@ -36,10 +36,6 @@ from application.core.objectives.objective_input_service import (
     ObjectiveSourceInputs,
     ResearchObjectivesNotReadyError,
 )
-from application.core.objectives.scope_screening import (
-    ObjectiveScopePreview,
-    screen_objective_scope,
-)
 from application.source import workspace_service
 from domain.core import (
     InspectedObjectiveSourceRef,
@@ -420,45 +416,9 @@ class ResearchObjectiveNotFoundError(ResourceNotFoundException):
         )
 
 
-class ObjectiveScopeNotReadyError(ResourceConflictException):
-    """Raised when no workspace Paper Maps are available for scope screening."""
-
-    def __init__(self, workspace_id: str, objective_id: str) -> None:
-        self.workspace_id = workspace_id
-        super().__init__(
-            f"objective paper scope not ready: {workspace_id}",
-            data={
-                "code": "objective_scope_not_ready",
-                "workspace_id": workspace_id,
-                "objective_id": objective_id,
-            },
-        )
-
-
 from repositories.objective_repository import ObjectiveRepo
 from repositories.paper_experiment_repository import PaperExperimentRepo
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
-
-
-async def preview_objective_scope(
-    workspace_id: str,
-    objective_id: str,
-    *,
-    user_id: str,
-) -> ObjectiveScopePreview:
-    """Screen every current workspace Paper Map for one persisted Objective."""
-
-    await workspace_service.get_workspace_for_user(workspace_id, user_id)
-    objective = await ObjectiveRepo.read_objective(
-        workspace_id,
-        objective_id,
-    )
-    if objective is None:
-        raise ResearchObjectiveNotFoundError(workspace_id, objective_id)
-    paper_maps = await PaperMapRepo.list_workspace(workspace_id)
-    if not paper_maps:
-        raise ObjectiveScopeNotReadyError(workspace_id, objective_id)
-    return screen_objective_scope(paper_maps, objective=objective)
 
 
 async def generate_experiment_analysis_artifacts(
@@ -832,6 +792,5 @@ __all__ = [
     "DocumentExperimentArtifacts",
     "ObjectiveExperimentAnalysisArtifacts",
     "ResearchObjectivesNotReadyError",
-    "preview_objective_scope",
     "generate_experiment_analysis_artifacts",
 ]

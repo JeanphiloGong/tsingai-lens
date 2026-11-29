@@ -210,7 +210,6 @@ def propose_candidate_questions(
                         for item in paper_map.source_unit_coverage
                     ],
                     "map_status": paper_map.map_status,
-                    "map_limitations": list(paper_map.map_limitations),
                     "review_synthesis": {
                         field_name: [
                             {
@@ -318,7 +317,6 @@ def propose_candidate_questions(
                 "source_refs": [ref for ref, _ in paper.source_texts],
                 "relationship_ids": list(paper.relationship_ids),
                 "reason": paper.reason,
-                "map_limitations": list(paper.paper_map.map_limitations),
                 "map_input_fingerprint": paper.paper_map.input_fingerprint,
             })
         question = proposal.question.strip()

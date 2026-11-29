@@ -3,48 +3,39 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Literal, Protocol
+from typing import Iterable, Literal
 
 from application.core.objectives import property_matching
 from application.core.objectives.domain_knowledge.registry import MaterialMatchQuality
 from domain.core import PaperResearchMap
+from research.domain.objective import ResearchObjective
 
 
-ObjectiveScopeClassification = Literal[
+ScopeClassification = Literal[
     "likely_relevant",
     "needs_inspection",
     "confidently_out_of_scope",
 ]
 
 
-class ObjectiveScopeQuestion(Protocol):
-    """Scientific question fields required for Paper Map screening."""
-
-    material_scope: Iterable[str]
-    variables: Iterable[str]
-    outcomes: Iterable[str]
-
-
 @dataclass(frozen=True)
-class ObjectiveScopeDecision:
+class DocumentScopeReview:
     """One Paper Map's screening disposition for one Objective."""
 
     document_id: str
-    classification: ObjectiveScopeClassification
+    classification: ScopeClassification
     reason: str
     doc_role: str
     map_status: str
-    map_limitations: tuple[str, ...]
-    support_basis: tuple[str, ...]
+    matched_support_refs: tuple[str, ...]
     is_seed: bool = False
 
 
 @dataclass(frozen=True)
-class ObjectiveScopePreview:
-    """Complete mapped-paper screening result; support remains navigation only."""
+class ScopePreview:
+    """Complete workspace paper scope review."""
 
-    decisions: tuple[ObjectiveScopeDecision, ...]
-    support_is_evidence: bool = False
+    decisions: tuple[DocumentScopeReview, ...]
 
     @property
     def recommended_document_ids(self) -> tuple[str, ...]:
@@ -82,15 +73,15 @@ class ObjectiveScopePreview:
 def screen_objective_scope(
     paper_maps: Iterable[PaperResearchMap],
     *,
-    objective: ObjectiveScopeQuestion,
-) -> ObjectiveScopePreview:
+    objective: ResearchObjective,
+) -> ScopePreview:
     """Classify every supplied Paper Map exactly once without extracting Evidence."""
 
     seed_document_ids = set(getattr(objective, "seed_document_ids", ()))
     explicitly_excluded_ids = set(
         getattr(objective, "excluded_document_ids", ())
     )
-    decisions: list[ObjectiveScopeDecision] = []
+    decisions: list[DocumentScopeReview] = []
     seen_document_ids: set[str] = set()
     for paper_map in paper_maps:
         if paper_map.document_id in seen_document_ids:
@@ -99,35 +90,34 @@ def screen_objective_scope(
             )
         seen_document_ids.add(paper_map.document_id)
         if paper_map.document_id in explicitly_excluded_ids:
-            classification: ObjectiveScopeClassification = (
+            classification: ScopeClassification = (
                 "confidently_out_of_scope"
             )
             reason = "objective_explicit_exclusion"
-            support_basis: tuple[str, ...] = ()
+            matched_support_refs: tuple[str, ...] = ()
         else:
-            classification, reason, support_basis = _classify(
+            classification, reason, matched_support_refs = _classify(
                 paper_map,
                 objective,
             )
         decisions.append(
-            ObjectiveScopeDecision(
+            DocumentScopeReview(
                 document_id=paper_map.document_id,
                 classification=classification,
                 reason=reason,
                 doc_role=paper_map.doc_role,
                 map_status=paper_map.map_status,
-                map_limitations=tuple(paper_map.map_limitations),
-                support_basis=support_basis,
+                matched_support_refs=matched_support_refs,
                 is_seed=paper_map.document_id in seed_document_ids,
             )
         )
-    return ObjectiveScopePreview(decisions=tuple(decisions))
+    return ScopePreview(decisions=tuple(decisions))
 
 
 def _classify(
     paper_map: PaperResearchMap,
-    question: ObjectiveScopeQuestion,
-) -> tuple[ObjectiveScopeClassification, str, tuple[str, ...]]:
+    question: ResearchObjective,
+) -> tuple[ScopeClassification, str, tuple[str, ...]]:
     relationship_matches: list[str] = []
     partial_scope = False
     for study in paper_map.studies:
@@ -235,7 +225,7 @@ def _material_scope_conflicts(
 
 
 def _scope_matches(
-    question: ObjectiveScopeQuestion,
+    question: ResearchObjective,
     materials: Iterable[str],
     variables: Iterable[str],
     outcomes: Iterable[str],
@@ -262,7 +252,7 @@ def _scope_matches(
 
 
 def _scope_partially_matches(
-    question: ObjectiveScopeQuestion,
+    question: ResearchObjective,
     materials: Iterable[str],
     variables: Iterable[str],
     outcomes: Iterable[str],
@@ -321,7 +311,7 @@ def _material_workspaces_conflict(
 
 def _unresolved_scope_matches(
     paper_map: PaperResearchMap,
-    question: ObjectiveScopeQuestion,
+    question: ResearchObjective,
 ) -> bool:
     return any(
         _material_matches(question.material_scope, signal.material_scope)
@@ -352,7 +342,7 @@ def _outcome_matches(requested: str, observed: Iterable[str]) -> bool:
 
 
 __all__ = [
-    "ObjectiveScopeDecision",
-    "ObjectiveScopePreview",
+    "DocumentScopeReview",
+    "ScopePreview",
     "screen_objective_scope",
 ]

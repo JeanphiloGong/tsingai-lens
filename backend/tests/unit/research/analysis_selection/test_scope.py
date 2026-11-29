@@ -4,13 +4,9 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from application.core.objectives import (
-    objective_analysis_service as experiment_analysis_service,
-)
-from application.core.objectives.objective_analysis_service import (
-    ObjectiveScopeNotReadyError,
-)
-from application.core.objectives.scope_screening import screen_objective_scope
+from research.analysis_selection.application import scope_service as experiment_analysis_service
+from research.analysis_selection.application.scope_service import ObjectiveScopeNotReadyError
+from research.analysis_selection.domain.scope import screen_objective_scope
 from domain.core import PaperResearchMap
 from domain.core.research_objective import (
     PaperResearchRelationship,
@@ -93,12 +89,7 @@ def _experimental_map(
         confidence=0.0,
         warnings=(),
         map_status=map_status,
-        map_limitations=tuple(
-            ["High-level Sources did not establish the target outcome."]
-            if map_status != "sufficient"
-            else []
-        ),
-    )
+            )
 
 
 def test_non_seed_matching_paper_is_recommended_for_analysis() -> None:
@@ -222,7 +213,6 @@ def test_review_citation_lead_is_navigation_for_inspection_not_recommended_scope
     assert preview.recommended_document_ids == ()
     assert preview.review_document_ids == ("review-1",)
     assert preview.decisions[0].reason == "citation_lead_only"
-    assert preview.support_is_evidence is False
 
 
 def test_explicit_objective_exclusion_never_reenters_recommended_scope() -> None:

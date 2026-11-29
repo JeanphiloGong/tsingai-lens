@@ -22,7 +22,7 @@ ConfirmationStatus = Literal["candidate", "confirmed"]
 ObjectiveOrigin = Literal["system_discovered", "chat_assisted"]
 
 
-ObjectiveScopeClassification = Literal[
+ScopeClassification = Literal[
     "likely_relevant",
     "needs_inspection",
     "confidently_out_of_scope",
@@ -118,16 +118,15 @@ class ObjectiveScopeCountsResponse(BaseModel):
     confidently_out_of_scope: int = Field(..., ge=0)
 
 
-class ObjectiveScopeDecisionResponse(BaseModel):
+class DocumentScopeReviewResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     document_id: str
-    classification: ObjectiveScopeClassification
+    classification: ScopeClassification
     reason: str
     doc_role: str
     map_status: str
-    map_limitations: list[str] = Field(default_factory=list)
-    support_basis: list[str] = Field(default_factory=list)
+    matched_support_refs: list[str] = Field(default_factory=list)
     is_seed: bool = False
 
 
@@ -140,8 +139,7 @@ class ObjectiveScopeResponse(BaseModel):
     recommended_document_ids: list[str] = Field(default_factory=list)
     review_document_ids: list[str] = Field(default_factory=list)
     excluded_document_ids: list[str] = Field(default_factory=list)
-    decisions: list[ObjectiveScopeDecisionResponse] = Field(default_factory=list)
-    support_is_evidence: bool = False
+    decisions: list[DocumentScopeReviewResponse] = Field(default_factory=list)
 
 
 class ObjectiveAnalysisStatusResponse(BaseModel):

@@ -458,7 +458,7 @@ def test_budget_disables_sdk_retries(reading, proposal):
     assert len(requests) == 1
 
 
-def test_candidate_provenance_binds_paper_relationships_and_map_limitations(reading, proposal):
+def test_candidate_provenance_binds_paper_relationships_without_map_diagnostics(reading, proposal):
     maps, _ = reading
     for paper, paper_map in zip(proposal["proposals"][0]["papers"], maps):
         relationship = paper_map.studies[0].relationships[0]
@@ -472,4 +472,4 @@ def test_candidate_provenance_binds_paper_relationships_and_map_limitations(read
     assert objective.source_relationship_ids == expected_relationships
     assert objective.seed_document_ids == ("A", "B", "C")
     assert [item["document_id"] for item in objective.reading_sources] == ["A", "B", "C"]
-    assert all("map_limitations" in item for item in objective.reading_sources)
+    assert all("map_limitations" not in item for item in objective.reading_sources)

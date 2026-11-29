@@ -4,9 +4,7 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from application.core.objectives import analysis_service as objective_analysis_service
-from application.core.objectives import (
-    objective_analysis_service as objective_scope_service,
-)
+from research.analysis_selection.application import scope_service
 from research.application.objectives import objective_query_service as objective_detail_service
 from application.core.objectives.analysis_service import list_objectives
 from research.discovery.application.discovery_service import start_objective_discovery
@@ -144,7 +142,7 @@ async def preview_workspace_objective_scope(
     objective_id: str,
     user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> Response:
-    preview = await objective_scope_service.preview_objective_scope(
+    preview = await scope_service.preview_objective_scope(
         workspace_id, objective_id, user_id=user_id
     )
     return make_api_response(
@@ -156,7 +154,6 @@ async def preview_workspace_objective_scope(
             review_document_ids=list(preview.review_document_ids),
             excluded_document_ids=list(preview.excluded_document_ids),
             decisions=[asdict(item) for item in preview.decisions],
-            support_is_evidence=preview.support_is_evidence,
         )
     )
 

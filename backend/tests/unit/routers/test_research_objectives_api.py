@@ -8,14 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from application.core.objectives import analysis_service as actual_analysis_service
-from application.core.objectives.objective_analysis_service import (
-    ObjectiveScopeNotReadyError,
-    ResearchObjectiveNotFoundError,
-)
-from application.core.objectives.scope_screening import (
-    ObjectiveScopeDecision,
-    ObjectiveScopePreview,
-)
+from application.core.objectives.objective_analysis_service import ResearchObjectiveNotFoundError
+from research.analysis_selection.application.scope_service import ObjectiveScopeNotReadyError
+from research.analysis_selection.domain.scope import DocumentScopeReview, ScopePreview
 from research.controllers import objective_routes as research_objective_routes
 from research.controllers.objective_routes import (
     research_objective_router as router,
@@ -310,26 +305,24 @@ class _DiscoveryService:
         self.scope_calls.append((workspace_id, objective_id))
         if self.scope_error is not None:
             raise self.scope_error
-        return ObjectiveScopePreview(
+        return ScopePreview(
             decisions=(
-                ObjectiveScopeDecision(
+                DocumentScopeReview(
                     document_id="paper-1",
                     classification="likely_relevant",
                     reason="mapped_research_scope",
                     doc_role="experimental",
                     map_status="sufficient",
-                    map_limitations=(),
-                    support_basis=("relationship-1",),
+                                        matched_support_refs=("relationship-1",),
                     is_seed=True,
                 ),
-                ObjectiveScopeDecision(
+                DocumentScopeReview(
                     document_id="paper-2",
                     classification="needs_inspection",
                     reason="paper_map_incomplete",
                     doc_role="experimental",
                     map_status="insufficient_map",
-                    map_limitations=("Outcome was not visible.",),
-                    support_basis=(),
+                                        matched_support_refs=(),
                     is_seed=False,
                 ),
             )
@@ -1089,7 +1082,7 @@ def _client(
     research_objective_routes.start_objective_discovery = (
         scope_and_discovery.start_objective_discovery
     )
-    research_objective_routes.objective_scope_service = scope_and_discovery
+    research_objective_routes.scope_service = scope_and_discovery
     app.dependency_overrides[get_current_user_id] = lambda: "user-researcher"
     app.include_router(router)
     return TestClient(app, raise_server_exceptions=raise_server_exceptions)
@@ -1248,8 +1241,7 @@ def test_objective_scope_returns_complete_analysis_ids_and_decisions() -> None:
                 "reason": "mapped_research_scope",
                 "doc_role": "experimental",
                 "map_status": "sufficient",
-                "map_limitations": [],
-                "support_basis": ["relationship-1"],
+                "matched_support_refs": ["relationship-1"],
                 "is_seed": True,
             },
             {
@@ -1258,12 +1250,10 @@ def test_objective_scope_returns_complete_analysis_ids_and_decisions() -> None:
                 "reason": "paper_map_incomplete",
                 "doc_role": "experimental",
                 "map_status": "insufficient_map",
-                "map_limitations": ["Outcome was not visible."],
-                "support_basis": [],
+                "matched_support_refs": [],
                 "is_seed": False,
             },
         ],
-        "support_is_evidence": False,
     }
     assert service.scope_calls == [("col-1", "obj-1")]
 

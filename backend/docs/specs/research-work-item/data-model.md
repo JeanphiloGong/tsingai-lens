@@ -72,6 +72,15 @@ checkpoint, and tool-result records remain Agent Runtime records.
 
 ## Transaction boundaries
 
+## Admission scope identity
+
+The canonical document scope is the sorted, duplicate-free JSON array of
+Document IDs. The active same-scope lookup compares that canonical value within
+one Workspace and kind. Admission locks the Workspace row before this lookup
+and the insert, so concurrent requests for the same scope serialize on the
+same lock. The lock is the concurrency invariant. A partial JSONB uniqueness
+index is not required by this contract.
+
 Work Item admission locks the Workspace, authorizes the user, normalizes and
 validates document IDs, checks the active same-scope item, and inserts or
 returns it in one transaction.

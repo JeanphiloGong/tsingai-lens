@@ -40,6 +40,11 @@ be accepted again as a new Work Item.
 
 ## Work Item response
 
+The create endpoint may return the bounded admission projection used to reopen
+the accepted scope. The detail endpoint returns the full response below,
+including stage, revision, Task, and revision-lineage fields. This keeps the
+first admission response small without defining a second Work Item identity.
+
 ```json
 {
   "work_item_id": "research_123",

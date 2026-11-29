@@ -601,72 +601,6 @@ async def list_objectives(
     return await ObjectiveRepo.list_objective_records(workspace_id)
 
 
-async def get_analysis_state(
-    workspace_id: str,
-    objective_id: str,
-    *,
-    user_id: str,
-) -> dict[str, Any]:
-    await workspace_service.get_workspace_for_user(workspace_id, user_id)
-    return await build_analysis_result(workspace_id, objective_id)
-
-
-async def get_analysis_status(
-    workspace_id: str,
-    objective_id: str,
-    *,
-    user_id: str,
-) -> dict[str, Any]:
-    """Read only the active analysis progress needed for polling."""
-    await workspace_service.get_workspace_for_user(workspace_id, user_id)
-
-    objective = await _require_objective(workspace_id, objective_id)
-    analysis = await ObjectiveRepo.read_analysis(
-        workspace_id,
-        objective.objective_id,
-        objective.active_analysis_version,
-    )
-    if analysis is None:
-        return {
-            "workspace_id": workspace_id,
-            "objective_id": objective.objective_id,
-            "analysis_version": None,
-            "status": None,
-            "phase": None,
-            "processed_document_count": 0,
-            "total_document_count": 0,
-            "current_document_id": None,
-            "progress_message": None,
-            "error_code": None,
-            "error_message": None,
-            "created_at": None,
-            "started_at": None,
-            "completed_at": None,
-        }
-    return {
-        "workspace_id": workspace_id,
-        "objective_id": objective.objective_id,
-        "analysis_version": analysis.analysis_version,
-        "status": analysis.status,
-        "phase": analysis.phase,
-        "processed_document_count": analysis.processed_document_count,
-        "total_document_count": analysis.total_document_count,
-        "current_document_id": analysis.current_document_id,
-        "progress_message": analysis.progress_message,
-        "error_code": analysis.error_code,
-        "error_message": (
-            analysis_error_message(analysis.error_code)
-            if analysis.status == "failed"
-            else analysis.error_message
-        ),
-        "created_at": analysis.created_at.isoformat() if analysis.created_at else None,
-        "started_at": analysis.started_at.isoformat() if analysis.started_at else None,
-        "completed_at": (
-            analysis.completed_at.isoformat() if analysis.completed_at else None
-        ),
-    }
-
-
 async def list_findings(
     workspace_id: str,
     objective_id: str,
@@ -1731,8 +1665,6 @@ def _error_code(exc: Exception) -> str:
 
 __all__ = [
     "queue_analysis",
-    "get_analysis_state",
-    "get_analysis_status",
     "list_objectives",
     "list_findings",
     "get_finding",

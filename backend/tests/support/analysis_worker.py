@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from application.core.objectives import analysis_service
+from research.analysis_selection.application import selection_service
 from application.core.objectives.analysis.source_screening import (
     ObjectiveSourceScreener,
 )
@@ -24,7 +25,7 @@ class AnalysisWorkerFixture:
             worker_id="test-worker", lease_duration=timedelta(seconds=300)
         )
         if job is None:
-            return await analysis_service.get_analysis_state(
+            return await selection_service.get_analysis_state(
                 workspace_id, objective_id, user_id="user-1"
             )
         assert job.analysis.key == (workspace_id, objective_id, analysis_version)

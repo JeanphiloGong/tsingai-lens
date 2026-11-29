@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from application.source import workspace_service
 from application.core.objectives import analysis_service as objective_analysis_service
+from research.analysis_selection.application import selection_service
 
 import json
 from collections.abc import Mapping
@@ -70,7 +71,7 @@ class DeriveObjectiveCapability:
             context.workspace_id,
             context.user_id,
         )
-        state = await objective_analysis_service.get_analysis_state(
+        state = await selection_service.get_analysis_state(
             context.workspace_id, arguments.objective_id, user_id=context.user_id
         )
         published = state.get("published_analysis")

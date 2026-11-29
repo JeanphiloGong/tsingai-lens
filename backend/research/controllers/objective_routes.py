@@ -191,7 +191,7 @@ async def get_workspace_objective_analysis_status(
     objective_id: str,
     user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> Response:
-    payload = await objective_analysis_service.get_analysis_status(
+    payload = await selection_service.get_analysis_status(
         workspace_id, objective_id, user_id=user_id
     )
     return make_api_response(data=ObjectiveAnalysisStatusResponse(**payload))
@@ -208,7 +208,7 @@ async def get_workspace_objective_analysis_state(
     objective_id: str,
     user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> Response:
-    result = await objective_analysis_service.get_analysis_state(
+    result = await selection_service.get_analysis_state(
         workspace_id,
         objective_id,
         user_id=user_id,

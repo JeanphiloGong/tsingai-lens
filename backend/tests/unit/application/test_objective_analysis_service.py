@@ -1302,7 +1302,7 @@ async def test_analysis_view_reads_one_typed_objective_snapshot() -> None:
     repository = CountingRepository(published=True)
     service, _, _ = _service(repository=repository)
 
-    result = await service.get_analysis_state(
+    result = await selection_service.get_analysis_state(
         "workspace-1", "objective-1", user_id="user-1"
     )
 
@@ -1337,7 +1337,7 @@ async def test_start_analysis_queues_and_dispatches_the_canonical_worker(
     await objective_analysis_runtime.execute_queued_analysis(
         "workspace-1", "objective-1", 1
     )
-    completed = await service.get_analysis_state(
+    completed = await selection_service.get_analysis_state(
         "workspace-1", "objective-1", user_id="user-1"
     )
     assert completed["analysis"].status == "succeeded"
@@ -1363,7 +1363,7 @@ async def test_objective_analysis_aggregates_persisted_contribution_warnings() -
     )
     service, _repository, _analyzer = _service(repository=repository)
 
-    result = await service.get_analysis_state(
+    result = await selection_service.get_analysis_state(
         "workspace-1", "objective-1", user_id="user-1"
     )
 
@@ -1822,7 +1822,7 @@ async def test_failure_keeps_safe_diagnostics_without_exposing_provider_text(obj
     )
     await selection_service.queue_analysis("workspace-1", "objective-1", _DOCUMENT_IDS)
     result = await objective_analysis_runtime.execute_queued_analysis("workspace-1", "objective-1", 1)
-    status = await service.get_analysis_status(
+    status = await selection_service.get_analysis_status(
         "workspace-1", "objective-1", user_id="user-1"
     )
 
@@ -1852,10 +1852,10 @@ async def test_historical_failure_is_safe_without_rewriting_published_or_stored_
     )
     repository.analyses[2] = stored_failure
 
-    result = await service.get_analysis_state(
+    result = await selection_service.get_analysis_state(
         "workspace-1", "objective-1", user_id="user-1"
     )
-    status = await service.get_analysis_status(
+    status = await selection_service.get_analysis_status(
         "workspace-1", "objective-1", user_id="user-1"
     )
 

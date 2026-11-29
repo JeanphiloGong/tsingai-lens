@@ -209,7 +209,7 @@ class InspectObjectiveAnalysisCapability:
             context.workspace_id,
             context.user_id,
         )
-        payload = await objective_analysis_service.get_analysis_state(
+        payload = await selection_service.get_analysis_state(
             context.workspace_id, arguments.objective_id, user_id=context.user_id
         )
         projection = _project_analysis(payload)
@@ -253,7 +253,7 @@ class AssessObjectiveQualityCapability:
             context.workspace_id,
             context.user_id,
         )
-        payload = await objective_analysis_service.get_analysis_state(
+        payload = await selection_service.get_analysis_state(
             context.workspace_id, arguments.objective_id, user_id=context.user_id
         )
         published = payload.get("published_analysis")

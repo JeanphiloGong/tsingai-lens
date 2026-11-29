@@ -390,7 +390,7 @@ class ObjectiveRepository:
     async def read(self, workspace_id: str) -> ObjectiveFactSet:
         async with AsyncSessionLocal() as db:
             workspace = await db.get(WorkspaceORM, workspace_id)
-            if workspace is None or not workspace.discovery_objective_ids:
+            if workspace is None:
                 return ObjectiveFactSet()
             rows = tuple(
                 await db.scalars(
@@ -419,6 +419,7 @@ class ObjectiveRepository:
                     ),
                     confidence=row.payload.get("confidence", 0.0),
                     reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                     source_relationship_ids=tuple(
                         row.payload.get("source_relationship_ids", ())
                     ),
@@ -497,6 +498,7 @@ class ObjectiveRepository:
                     ),
                     confidence=row.payload.get("confidence", 0.0),
                     reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                     source_relationship_ids=tuple(
                         row.payload.get("source_relationship_ids", ())
                     ),
@@ -552,6 +554,7 @@ class ObjectiveRepository:
                         ),
                         confidence=row.payload.get("confidence", 0.0),
                         reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                         source_relationship_ids=tuple(
                             row.payload.get("source_relationship_ids", ())
                         ),
@@ -618,6 +621,7 @@ class ObjectiveRepository:
                     ),
                     confidence=prior.payload.get("confidence", 0.0),
                     reason=prior.payload.get("reason"),
+                        reading_sources=tuple(prior.payload.get("reading_sources", ())),
                     source_relationship_ids=tuple(
                         prior.payload.get("source_relationship_ids", ())
                     ),
@@ -710,6 +714,7 @@ class ObjectiveRepository:
                     ),
                     confidence=row.payload.get("confidence", 0.0),
                     reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                     source_relationship_ids=tuple(
                         row.payload.get("source_relationship_ids", ())
                     ),
@@ -760,6 +765,7 @@ class ObjectiveRepository:
                         ),
                         confidence=row.payload.get("confidence", 0.0),
                         reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                         source_relationship_ids=tuple(
                             row.payload.get("source_relationship_ids", ())
                         ),
@@ -812,6 +818,7 @@ class ObjectiveRepository:
                 ),
                 confidence=row.payload.get("confidence", 0.0),
                 reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                 source_relationship_ids=tuple(
                     row.payload.get("source_relationship_ids", ())
                 ),
@@ -870,6 +877,7 @@ class ObjectiveRepository:
                 excluded_document_ids=tuple(row.payload.get("excluded_document_ids", ())),
                 confidence=row.payload.get("confidence", 0.0),
                 reason=row.payload.get("reason"),
+                        reading_sources=tuple(row.payload.get("reading_sources", ())),
                 source_relationship_ids=tuple(
                     row.payload.get("source_relationship_ids", ())
                 ),
@@ -2031,6 +2039,7 @@ class ObjectiveRepository:
                 ),
                 confidence=objective_row.payload.get("confidence", 0.0),
                 reason=objective_row.payload.get("reason"),
+                        reading_sources=tuple(objective_row.payload.get("reading_sources", ())),
                 source_relationship_ids=tuple(
                     objective_row.payload.get("source_relationship_ids", ())
                 ),
@@ -2263,6 +2272,7 @@ class ObjectiveRepository:
             ),
             confidence=objective_row.payload.get("confidence", 0.0),
             reason=objective_row.payload.get("reason"),
+                        reading_sources=tuple(objective_row.payload.get("reading_sources", ())),
             source_relationship_ids=tuple(
                 objective_row.payload.get("source_relationship_ids", ())
             ),
@@ -2384,6 +2394,7 @@ class ObjectiveRepository:
                 ),
                 confidence=objective_row.payload.get("confidence", 0.0),
                 reason=objective_row.payload.get("reason"),
+                        reading_sources=tuple(objective_row.payload.get("reading_sources", ())),
                 source_relationship_ids=tuple(
                     objective_row.payload.get("source_relationship_ids", ())
                 ),

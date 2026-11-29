@@ -705,6 +705,32 @@ class ObjectiveFactSet:
         ranked = [objective.rank for objective in self.research_objectives]
         if ranked != list(range(1, len(self.research_objectives) + 1)):
             raise ValueError("ready research objectives require contiguous rank order")
+        if self.research_objectives and all(
+            objective.reading_sources for objective in self.research_objectives
+        ):
+            for objective in self.research_objectives:
+                sources = objective.reading_sources
+                source_documents = {item["document_id"] for item in sources}
+                if not source_documents.issubset(input_document_ids):
+                    raise ValueError("reading source belongs to an unselected document")
+                if any(
+                    not item.get("source_refs") or item.get("role") not in {"inspect", "background"}
+                    for item in sources
+                ):
+                    raise ValueError("reading source requires role and Source references")
+                inspect_documents = {
+                    item["document_id"] for item in sources if item["role"] == "inspect"
+                }
+                if inspect_documents != set(objective.seed_document_ids):
+                    raise ValueError("objective seeds must match inspect reading sources")
+                relationship_ids = {
+                    relationship_id
+                    for item in sources
+                    for relationship_id in item.get("relationship_ids", ())
+                }
+                if relationship_ids != set(objective.source_relationship_ids):
+                    raise ValueError("objective relationships must match reading sources")
+            return
         linked_dispositions: dict[str, list[PaperStudyDisposition]] = {}
         for disposition in self.study_dispositions:
             if disposition.objective_id is None:

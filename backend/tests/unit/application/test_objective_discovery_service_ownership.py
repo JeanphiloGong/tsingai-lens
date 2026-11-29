@@ -91,11 +91,27 @@ async def test_discovery_job_publishes_only_current_results(
     monkeypatch.setattr(discovery.objective_input_service, "load_source_inputs", load_sources)
     monkeypatch.setattr(discovery.objective_input_service, "load_or_build_paper_maps",
                         AsyncMock(return_value=(paper_map,)))
+    monkeypatch.setattr(
+        discovery.candidate_formation,
+        "candidate_excerpts",
+        Mock(return_value={}),
+    )
     if outcome == "stale_input":
         await ProfileRepo.replace(workspace_id, replace(profile, profile_fingerprint="prepared-b"))
     if outcome == "candidate_failure":
-        monkeypatch.setattr(discovery.candidate_formation, "discover_candidate_facts",
-                            Mock(side_effect=ValueError("candidate formation failed")))
+        monkeypatch.setattr(
+            discovery.candidate_formation,
+            "propose_candidate_questions",
+            Mock(side_effect=ValueError("candidate formation failed")),
+        )
+    else:
+        monkeypatch.setattr(
+            discovery.candidate_formation,
+            "propose_candidate_questions",
+            Mock(return_value=discovery.candidate_formation.CandidateQuestionBatch(
+                candidates=(), abstention_reason="No grounded question."
+            )),
+        )
     result = await discovery.execute_objective_discovery_job(job, client=Mock())
     if outcome == "partial_coverage":
         assert result.status == "completed"

@@ -28,9 +28,8 @@ The implementation follows that reading sequence:
    unresolved context using the same extractor. It permits at most three
    expansion rounds and 24 new Sources. Identical or subset-only rereading is
    skipped because it adds no information. Reading can stop with uncertainty.
-4. `axis_equivalence.py` classifies backend-proposed terminology pairs.
-   `research/discovery/application/candidate_formation.py` groups compatible paper relationships
-   into candidate questions. The researcher decides which question to pursue.
+4. Discovery proposes reading questions from the selected Paper Maps and Source excerpts.
+   The researcher decides which question to pursue.
 
 Source selection remains bounded. A sufficient map supports navigation and
 candidate discovery; it does not establish full-paper coverage, comparability,
@@ -69,49 +68,10 @@ build; it does not delete saved data.
 For model/result responsibilities, see
 [`paper_understanding/README.md`](paper_understanding/README.md).
 
-## Candidate Question Evaluation
+## Candidate questions
 
-`candidate_formation.propose_candidate_questions()` is an explicitly
-invoked, nonpersistent evaluation path. Default discovery still calls
-`discover_candidate_facts()` and its existing axis-equivalence grouping.
-Neither the HTTP workflow nor Agent tools call the evaluation method.
-
-Consider three papers on one alloy's porosity: A varies laser power, B varies
-scan speed, and C varies both. They can motivate one reading question without
-sharing an identical experimental design. The evaluation reads supplied maps
-and original excerpts, proposes up to three questions, and retains each selected
-paper's relevance reason, limitations, original map, and cited Source text.
-Power and speed remain different factors; C remains a joint-factor study.
-Missing map relationships do not veto relevance supported by original passages.
-
-The prompt treats optional research interest as the requested exploration scope:
-it can clarify or split questions, but cannot replace an unsupported endpoint
-with another one, even with disclosure. Partial coverage of a multi-endpoint
-interest is explained in the supported proposal's reason. Without interest,
-workspace-wide exploration remains available. Limitations describe inspected
-comparisons or open checks, not paper-wide verdicts inferred from missing
-context. Within-series controls and cross-series changes stay distinct.
-
-`question_formation.py` owns the prompt and direct `*ModelOutput` contracts.
-The candidate service binds returned document/Source pairs to supplied text;
-the model does not reproduce quotations. Its application result reuses
-`ResearchObjective` and `PaperResearchMap` rather than changing domain records.
-Inspection papers populate question `seed_document_ids`; background selections
-are retained separately. These are reading leads, not Evidence, validated
-comparability, or a frozen analysis scope. No relationship equivalence is inferred
-from selection, and no new `source_relationship_ids` are invented.
-
-Input is limited to 12 prepared papers and a 32,000-token prompt budget. Oversized
-input is rejected rather than silently dropping papers or text. One structured
-request uses an 8,192-token output budget by default, with no schema repair,
-subdivision, or hidden SDK retries. Technical and reference failures propagate
-with model-call traces; a valid empty proposal needs an abstention explanation.
-Callers must supply authorized paper snapshots and original excerpts.
-
-The benchmark entry point is
-[`objective_question_probe.py`](../../../../scripts/benchmarks/objective_question_probe.py).
-It can omit research interest to evaluate automatic exploration. Replacing
-default discovery and deciding how reviewed reading selections enter scope
-screening remain separate decisions. Current scope screening still has its
-existing complete-variable matching behavior; this evaluation does not bypass
-it or claim end-to-end analysis readiness.
+Discovery calls `candidate_formation.propose_candidate_questions()` with the
+prepared papers and original excerpts. It binds each inspect or background
+selection to the cited paper and Source. Inspect papers become the candidate's
+seed documents. The Discovery job saves the candidates or records a reason for
+a valid empty result.

@@ -18,9 +18,6 @@ from application.core.objectives.analysis.source_screening import (
     PaperFrameBatchModelOutput,
     PaperFrameBatchResult,
 )
-from application.core.objectives.discovery.axis_equivalence import (
-    AxisCanonicalizationPlanModelOutput,
-)
 from application.core.objectives.discovery.paper_understanding.paper_map_outputs import (
     ExperimentalPaperMapModelOutput,
     ReviewPaperMapModelOutput,
@@ -152,8 +149,6 @@ class FakeDomainModelExtractor:
             )
         elif response_model is StructuredPaperResearchMap:
             response = self.extract(payload)
-        elif response_model is AxisCanonicalizationPlanModelOutput:
-            response = self.classify(payload)
         elif response_model is PaperFrameBatchModelOutput:
             frame = self.screen_batch(payload)
             source_labels = {
@@ -426,21 +421,6 @@ class FakeDomainModelExtractor:
         )
 
 
-    def classify(
-        self,
-        payload: dict[str, Any],
-    ) -> AxisCanonicalizationPlanModelOutput:
-        return AxisCanonicalizationPlanModelOutput(
-            decisions=[
-                {
-                    "pair_id": str(pair["pair_id"]),
-                    "equivalent": True,
-                    "same_research_topic": True,
-                }
-                for pair in payload.get("axis_pairs") or ()
-                if isinstance(pair, dict) and str(pair.get("pair_id") or "").strip()
-            ]
-        )
 
     def screen_batch(
         self,

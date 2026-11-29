@@ -25,10 +25,6 @@ from application.core.objectives.analysis.source_screening import (
     PaperFrameBatchModelOutput,
     PaperFrameBatchResult,
 )
-from application.core.objectives.discovery.axis_equivalence import (
-    AxisCanonicalizationPlanModelOutput,
-)
-from application.core.objectives.discovery import axis_equivalence
 from application.core.objectives.discovery.paper_understanding import paper_map_outputs
 from application.core.objectives.discovery.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
@@ -54,9 +50,6 @@ def test_model_clients_are_owned_by_their_domains() -> None:
 def test_objective_judgments_own_their_response_contracts() -> None:
     expected_owners = {
         StructuredPaperResearchMap: "application.core.objectives.discovery.paper_understanding.paper_map_results",
-        AxisCanonicalizationPlanModelOutput: (
-            "application.core.objectives.discovery.axis_equivalence"
-        ),
         PaperFrameBatchModelOutput: (
             "application.core.objectives.analysis.source_screening"
         ),
@@ -76,7 +69,6 @@ def test_objective_judgments_own_their_response_contracts() -> None:
     [
         (paper_map_outputs, "ExperimentalPaperMapModelOutput"),
         (paper_map_outputs, "ReviewPaperMapModelOutput"),
-        (axis_equivalence, "AxisCanonicalizationPlanModelOutput"),
         (finding_summary, "FindingSummaryModelOutput"),
         (chat_model, "ResearchWorkingCheckModelOutput"),
         (chat_model, "ResearchWorkingNotesModelOutput"),

@@ -33,11 +33,6 @@ from application.core.objectives.analysis.source_screening import (
 )
 from application.core.objectives.analysis.evidence_routing import EvidenceCandidate
 from application.core.objectives.analysis.source_validation import validate_source_fact
-from application.core.objectives.discovery.axis_equivalence import (
-    AxisCanonicalizationPlanModelOutput,
-    ResearchAxisEquivalenceClassifier,
-    build_research_axis_canonicalization_prompt,
-)
 from application.core.objectives.discovery.paper_understanding.paper_map_outputs import (
     ExperimentalPaperMapModelOutput,
     ReviewPaperMapModelOutput,
@@ -709,65 +704,6 @@ def test_review_paper_research_map_extractor_keeps_only_review_author_synthesis(
     assert skim.review_synthesis.citation_leads[0].content == "Miranda et al. [20]"
 
 
-def test_research_axis_canonicalization_prompt_defines_membership_boundaries():
-    _, user_prompt = build_research_axis_canonicalization_prompt(
-        {
-            "workspace_id": "workspace-test",
-            "axis_pairs": [
-                {
-                    "pair_id": "axis_pair_0001",
-                    "axis_type": "material",
-                    "left": "SS316L",
-                    "right": "316L stainless steel",
-                },
-                {
-                    "pair_id": "axis_pair_0002",
-                    "axis_type": "outcome",
-                    "left": "porosity",
-                    "right": "relative density",
-                },
-                {
-                    "pair_id": "axis_pair_0003",
-                    "axis_type": "variable",
-                    "left": "build orientation",
-                    "right": "laser speed",
-                    "left_observations": [
-                        {
-                            "varied_factors": ["build orientation", "laser speed"],
-                            "process_context": ["laser powder bed fusion"],
-                            "sample_context": ["vertical and horizontal coupons"],
-                        }
-                    ],
-                    "right_observations": [
-                        {
-                            "varied_factors": ["build orientation", "laser speed"],
-                            "process_context": ["laser powder bed fusion"],
-                            "sample_context": ["vertical and horizontal coupons"],
-                        }
-                    ],
-                },
-            ],
-        }
-    )
-
-    assert "before workspace objective grouping" in user_prompt
-    assert "pair classification" in user_prompt
-    assert "`decisions` array" in user_prompt
-    assert "every input pair" in user_prompt
-    assert "bounded PaperResearchScope observations" in user_prompt
-    assert "co-occurrence is not equivalence evidence" in user_prompt
-    assert "build orientation and laser speed" in user_prompt.casefold()
-    assert "boolean `equivalent`" in user_prompt
-    assert "SS316L and 316L stainless steel" in user_prompt
-    assert "SS316 and 316L stainless steel are different grades" in user_prompt
-    assert "porosity" in user_prompt
-    assert "relative density" in user_prompt
-    assert "equivalent=false" in user_prompt
-    assert "tensile strength and ultimate tensile strength" in user_prompt
-    assert "surface hardness and hardness" in user_prompt
-    assert "workspace-test" not in user_prompt
-
-
 def _assert_strict_object_schemas(schema, path: str = "$") -> None:
     if isinstance(schema, list):
         for index, item in enumerate(schema):
@@ -922,31 +858,20 @@ def test_domain_model_extractors_record_provider_reported_usage() -> None:
     facts_client = _FakeOpenAIClient(
         '{"repaired_table_matrix":[]}'
     )
-    objective_client = _FakeOpenAIClient(
-        "unused",
-        parsed={"decisions": []},
-    )
 
     with capture_llm_usage() as usage:
         _document_profile_extractor(document_client).extract_document_profile(
             {"title": "Paper", "abstract_or_lead_text": "Experimental study."}
         )
         _paper_facts_extractor(facts_client).repair_table_matrix({"source": {}})
-        ResearchAxisEquivalenceClassifier(
-            StructuredResponseClient(
-                client=objective_client,
-                model="fake-model",
-                extraction_mode="provider_parse",
-            )
-        ).classify({"axis_pairs": []})
+
 
     assert usage.execution_stats().model_usage == (
-        ModelUsage("fake-model", 3, TokenUsage(300, 60, 360)),
+        ModelUsage("fake-model", 2, TokenUsage(200, 40, 240)),
     )
     assert usage.prompt_versions == {
         "document_profile": "document_profile.v2",
         "paper_fact_table_matrix_repair": "paper_fact_table_matrix_repair.v7",
-        "research_axis_canonicalization": "research_axis_canonicalization.v7",
     }
 
 
@@ -1278,11 +1203,11 @@ def test_shared_structured_failure_trace_preserves_each_invalid_json_attempt():
 
     with pytest.raises(ValueError, match="returned no JSON object"):
         extractor.complete(
-            system_prompt="Return structured axis decisions.",
+            system_prompt="Return a repaired table.",
             user_prompt="No Source content is needed for this transport test.",
-            response_model=AxisCanonicalizationPlanModelOutput,
-            task_type="axis_equivalence",
-            prompt_version="axis_equivalence.test",
+            response_model=TableMatrixRepairModelOutput,
+            task_type="table_repair",
+            prompt_version="table_repair.test",
         )
 
     trace = extractor.consume_last_trace()
@@ -1312,14 +1237,14 @@ def test_shared_structured_failure_trace_preserves_each_invalid_json_attempt():
 
 
 def test_structured_response_traces_are_isolated_between_concurrent_calls():
-    client = _response_client(_FakeOpenAIClient('{"decisions": []}'))
+    client = _response_client(_FakeOpenAIClient('{"repaired_table_matrix": []}'))
     calls_completed = Barrier(2)
 
     def complete_and_consume_trace(task_type: str):
         client.complete(
-            system_prompt="Return structured axis decisions.",
+            system_prompt="Return a repaired table.",
             user_prompt=f"Analyze {task_type}.",
-            response_model=AxisCanonicalizationPlanModelOutput,
+            response_model=TableMatrixRepairModelOutput,
             task_type=task_type,
             prompt_version="test.v1",
         )
@@ -2226,133 +2151,6 @@ def test_paper_research_map_bounds_signals_after_relationship_downgrade():
     assert skim.studies == []
     assert "unresolved_signals=1" in skim.warnings[0]
     assert len(client.chat.completions.calls) == 1
-
-
-def test_domain_model_extractors_validates_axis_canonicalization_response():
-    client = _FakeOpenAIClient(
-        """
-        {
-          "decisions": [
-            {
-              "pair_id": "axis_pair_0001",
-              "equivalent": true
-            }
-          ]
-        }
-        """
-    )
-    classifier = ResearchAxisEquivalenceClassifier(_response_client(client))
-
-    canonicalization_plan = classifier.classify(
-        {
-            "workspace_id": "col-1",
-            "axis_pairs": [
-                {
-                    "pair_id": "axis_pair_0001",
-                    "axis_type": "variable",
-                    "left": "scanning strategy",
-                    "right": "scan strategy",
-                }
-            ],
-        }
-    )
-
-    assert isinstance(canonicalization_plan, AxisCanonicalizationPlanModelOutput)
-    assert [item.model_dump() for item in canonicalization_plan.decisions] == [
-        {
-            "pair_id": "axis_pair_0001",
-            "equivalent": True,
-        }
-    ]
-    prompt = client.chat.completions.calls[0]["messages"][-1]["content"]
-    assert "exact scientific question" in prompt
-    assert "Different settings or components" in prompt
-    assert "Shared material, shared measured outcome" in prompt
-    assert "Build orientation and laser power" in prompt
-    assert "different processing stages" in prompt
-
-
-@pytest.mark.parametrize("response", [
-    {"decisions": [{"pair_id": "pair-1", "equivalent": "false"}]},
-    {"decisions": [{"pair_id": "pair-1", "equivalent": 0}]},
-    {"decisions": None},
-])
-def test_axis_classifier_rejects_invalid_response_types(response):
-    client = _FakeOpenAIClient(json.dumps(response))
-    classifier = ResearchAxisEquivalenceClassifier(_response_client(client))
-
-    with pytest.raises(ValidationError):
-        classifier.classify({"axis_pairs": [{"pair_id": "pair-1", "axis_type": "variable", "left": "laser power", "right": "scan speed"}]})
-
-    assert len(client.chat.completions.calls) == 2
-
-
-def test_axis_canonicalization_repairs_ungrounded_and_overlapping_groups():
-    invalid = json.dumps(
-        {
-            "decisions": [
-                {
-                    "pair_id": "axis_pair_9999",
-                    "equivalent": True,
-                },
-                {
-                    "pair_id": "axis_pair_9999",
-                    "equivalent": False,
-                },
-            ]
-        }
-    )
-    repaired = json.dumps(
-        {
-            "decisions": [
-                {
-                    "pair_id": "axis_pair_0001",
-                    "equivalent": True,
-                },
-                {
-                    "pair_id": "axis_pair_0002",
-                    "equivalent": False,
-                },
-            ]
-        }
-    )
-    client = _FakeOpenAIClient([invalid, repaired])
-    classifier = ResearchAxisEquivalenceClassifier(_response_client(client))
-
-    plan = classifier.classify(
-        {
-            "workspace_id": "col-1",
-            "axis_pairs": [
-                {
-                    "pair_id": "axis_pair_0001",
-                    "axis_type": "material",
-                    "left": "316L stainless steel",
-                    "right": "SS316L",
-                },
-                {
-                    "pair_id": "axis_pair_0002",
-                    "axis_type": "variable",
-                    "left": "scan speed",
-                    "right": "scanning speed",
-                },
-            ],
-        }
-    )
-
-    assert len(client.chat.completions.calls) == 2
-    assert [item.model_dump() for item in plan.decisions] == [
-        {
-            "pair_id": "axis_pair_0001",
-            "equivalent": True,
-        },
-        {
-            "pair_id": "axis_pair_0002",
-            "equivalent": False,
-        },
-    ]
-    repair_prompt = client.chat.completions.calls[1]["messages"][-1]["content"]
-    assert "axis pair classification" in repair_prompt
-    assert "exact same scientific axis" in repair_prompt
 
 
 def test_domain_model_extractors_validates_objective_paper_frame_response():
@@ -4684,7 +4482,7 @@ def test_domain_model_extractors_falls_back_to_default_for_invalid_mode(monkeypa
 
 @pytest.mark.parametrize("mode", ["provider_parse", "json_text"])
 def test_deadline_options_apply_to_each_structured_request(mode):
-    client = _FakeOpenAIClient(["not JSON", '{"decisions":[]}'], parsed=AxisCanonicalizationPlanModelOutput())
+    client = _FakeOpenAIClient(["not JSON", '{"repaired_table_matrix":[]}'], parsed=TableMatrixRepairModelOutput())
     options = []
     def with_options(**kwargs):
         options.append(kwargs)
@@ -4693,7 +4491,7 @@ def test_deadline_options_apply_to_each_structured_request(mode):
     timeouts = iter([4.0, 2.0])
     response = StructuredResponseClient(client=client, model="test", extraction_mode=mode)
     response.complete(
-        system_prompt="Classify axes", user_prompt="No pairs", response_model=AxisCanonicalizationPlanModelOutput,
+        system_prompt="Repair table", user_prompt="No rows", response_model=TableMatrixRepairModelOutput,
         before_request=lambda: next(timeouts),
     )
     assert options == ([{"timeout": 4.0, "max_retries": 0}] if mode == "provider_parse" else [
@@ -4704,10 +4502,10 @@ def test_deadline_options_apply_to_each_structured_request(mode):
 @pytest.mark.parametrize("failure", [RuntimeError("internal bug"), TypeError("invalid SDK argument"), ValueError("invalid request option")])
 @pytest.mark.parametrize("owner", ["objective", "paper_facts"])
 def test_provider_programming_failure_does_not_issue_a_json_repair(owner, failure):
-    client = _FakeOpenAIClient('{"decisions":[]}', parse_error=failure)
+    client = _FakeOpenAIClient('{"repaired_table_matrix":[]}', parse_error=failure)
     if owner == "objective":
         invoke = lambda: StructuredResponseClient(client=client, model="test", extraction_mode="provider_parse").complete(
-            system_prompt="Classify axes", user_prompt="No pairs", response_model=AxisCanonicalizationPlanModelOutput,
+            system_prompt="Repair table", user_prompt="No rows", response_model=TableMatrixRepairModelOutput,
         )
     else:
         invoke = lambda: PaperFactsExtractor(client=client, model="test", extraction_mode="provider_parse").repair_table_matrix({"source": {}})
@@ -4719,13 +4517,13 @@ def test_provider_programming_failure_does_not_issue_a_json_repair(owner, failur
 
 @pytest.mark.parametrize("failure", [RuntimeError("postprocess bug"), TypeError("bad implementation"), ValueError("not an output rejection")])
 def test_postprocess_programming_error_does_not_issue_a_json_repair(failure):
-    client = _FakeOpenAIClient('{"decisions":[]}', parsed=AxisCanonicalizationPlanModelOutput())
+    client = _FakeOpenAIClient('{"repaired_table_matrix":[]}', parsed=TableMatrixRepairModelOutput())
     def postprocess(_response):
         raise failure
     response = StructuredResponseClient(client=client, model="test", extraction_mode="provider_parse")
     with pytest.raises(type(failure), match=str(failure)):
         response.complete(
-            system_prompt="Classify axes", user_prompt="No pairs", response_model=AxisCanonicalizationPlanModelOutput,
+            system_prompt="Repair table", user_prompt="No rows", response_model=TableMatrixRepairModelOutput,
             postprocess_response=postprocess,
         )
     assert len(client.beta.chat.completions.calls) == 1
@@ -4737,10 +4535,10 @@ def test_provider_malformed_json_can_be_repaired(owner):
     client = _FakeOpenAIClient('{}', parse_error=json.JSONDecodeError("invalid output", "{", 1))
     if owner == "objective":
         parsed = StructuredResponseClient(client=client, model="test", extraction_mode="provider_parse").complete(
-            system_prompt="Classify axes", user_prompt="No pairs",
-            response_model=AxisCanonicalizationPlanModelOutput,
+            system_prompt="Repair table", user_prompt="No rows",
+            response_model=TableMatrixRepairModelOutput,
         )
-        assert parsed == AxisCanonicalizationPlanModelOutput()
+        assert parsed == TableMatrixRepairModelOutput()
     else:
         parsed = PaperFactsExtractor(client=client, model="test", extraction_mode="provider_parse").repair_table_matrix({"source": {}})
         assert parsed == TableMatrixRepairModelOutput()
@@ -4767,8 +4565,8 @@ def test_provider_refusal_does_not_issue_a_json_repair(owner, mode):
     with pytest.raises(RuntimeError, match="provider refused"):
         if owner == "objective":
             StructuredResponseClient(client=client, model="test", extraction_mode=mode).complete(
-                system_prompt="Classify axes", user_prompt="No pairs",
-                response_model=AxisCanonicalizationPlanModelOutput,
+                system_prompt="Repair table", user_prompt="No rows",
+                response_model=TableMatrixRepairModelOutput,
             )
         else:
             PaperFactsExtractor(client=client, model="test", extraction_mode=mode).repair_table_matrix({"source": {}})
@@ -4793,8 +4591,8 @@ def test_provider_transport_and_http_errors_do_not_issue_output_repair(owner, st
     with pytest.raises(type(failure)):
         if owner == "objective":
             StructuredResponseClient(client=client, model="test", extraction_mode="provider_parse").complete(
-                system_prompt="Classify axes", user_prompt="No pairs",
-                response_model=AxisCanonicalizationPlanModelOutput,
+                system_prompt="Repair table", user_prompt="No rows",
+                response_model=TableMatrixRepairModelOutput,
             )
         else:
             PaperFactsExtractor(client=client, model="test", extraction_mode="provider_parse").repair_table_matrix({"source": {}})

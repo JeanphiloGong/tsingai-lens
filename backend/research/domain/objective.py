@@ -20,6 +20,7 @@ class ResearchObjective:
     confidence: float
     reason: str | None
     source_relationship_ids: tuple[str, ...] = ()
+    reading_sources: tuple[dict[str, Any], ...] = ()
     parent_objective_id: str | None = None
     parent_analysis_version: int | None = None
     derivation_basis: tuple[dict[str, Any], ...] = ()

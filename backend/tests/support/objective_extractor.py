@@ -10,9 +10,6 @@ from application.core.objectives.analysis.source_extraction import (
 from application.core.objectives.analysis.source_screening import (
     PaperFrameBatchResult,
 )
-from application.core.objectives.discovery.axis_equivalence import (
-    AxisCanonicalizationPlanModelOutput,
-)
 from application.core.objectives.discovery.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
 )
@@ -58,7 +55,6 @@ def paper_research_map_scope_outputs(
 class FakeObjectiveExtractor:
     def __init__(self) -> None:
         self.skim_payloads: list[dict[str, Any]] = []
-        self.canonicalization_payloads: list[dict[str, Any]] = []
         self.frame_payloads: list[dict[str, Any]] = []
         self.unit_payloads: list[dict[str, Any]] = []
 
@@ -123,21 +119,6 @@ class FakeObjectiveExtractor:
         )
 
 
-    def classify(
-        self,
-        payload: dict[str, Any],
-    ) -> AxisCanonicalizationPlanModelOutput:
-        self.canonicalization_payloads.append(payload)
-        return AxisCanonicalizationPlanModelOutput(
-            decisions=[
-                {
-                    "pair_id": pair["pair_id"],
-                    "equivalent": True,
-                    "same_research_topic": True,
-                }
-                for pair in payload.get("axis_pairs", ())
-            ]
-        )
 
     def screen_batch(
         self,

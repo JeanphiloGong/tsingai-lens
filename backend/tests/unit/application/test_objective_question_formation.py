@@ -98,11 +98,6 @@ def proposal():
                         "source_refs": ["abstract"],
                         "role": "inspect",
                         "reason": "Reports part of the proposed parameter scope.",
-                        "limitation": (
-                            "Joint factors do not establish an isolated effect."
-                            if name == "C"
-                            else "Does not independently study every proposed variable."
-                        ),
                     }
                     for name in ("A", "B", "C")
                 ],
@@ -239,11 +234,10 @@ def test_distinct_experiments_form_one_reading_question_without_rewriting_them(
         assert selection.source_texts == (
             ("abstract", reading[1][original.document_id, "abstract"]),
         )
-        assert selection.limitation
     assert len(requests) == 1
     assert (
         client.consume_last_trace()["prompt_version"]
-        == "objective_question_formation.v2"
+        == "objective_question_formation.v3"
     )
 
 
@@ -357,12 +351,12 @@ def test_prompt_treats_research_interest_as_scope_not_permission_to_change_topic
     assert '"proposals": []' in prompt
 
 
-def test_prompt_scopes_limitations_to_observed_comparisons(reading, proposal):
+def test_prompt_uses_map_limitations_without_model_limitation_field(reading, proposal):
     client, requests = model_client(proposal)
     form(reading, client)
     prompt = " ".join(requests[0]["messages"][0]["content"].split())
-    assert "Scope each limitation to the inspected comparison" in prompt
-    assert "missing context is an open check, not a paper-wide verdict" in prompt
+    assert "Paper Map limitations are supplied by the backend" in prompt
+    assert "Do not invent a separate limitation field" in prompt
     assert "within-series contrasts" in prompt
     assert "C cannot by itself establish an isolated power effect" not in prompt
 
@@ -462,3 +456,20 @@ def test_budget_disables_sdk_retries(reading, proposal):
     form(reading, client, request_timeout_s=20)
     assert options == [{"timeout": 20, "max_retries": 0}]
     assert len(requests) == 1
+
+
+def test_candidate_provenance_binds_paper_relationships_and_map_limitations(reading, proposal):
+    maps, _ = reading
+    for paper, paper_map in zip(proposal["proposals"][0]["papers"], maps):
+        relationship = paper_map.studies[0].relationships[0]
+        paper["relationship_ids"] = [relationship.relationship_id]
+    client, _ = model_client(proposal)
+    result = form(reading, client)
+    objective = result.candidates[0].objective
+    expected_relationships = tuple(
+        paper_map.studies[0].relationships[0].relationship_id for paper_map in maps
+    )
+    assert objective.source_relationship_ids == expected_relationships
+    assert objective.seed_document_ids == ("A", "B", "C")
+    assert [item["document_id"] for item in objective.reading_sources] == ["A", "B", "C"]
+    assert all("map_limitations" in item for item in objective.reading_sources)

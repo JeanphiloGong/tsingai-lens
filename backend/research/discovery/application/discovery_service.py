@@ -15,10 +15,9 @@ from threading import Lock
 from typing import Any, Callable
 
 from application.core.objectives import objective_input_service
+from domain.core import ObjectiveFactSet
 from research.discovery.application import candidate_formation
-from application.core.objectives.discovery.axis_equivalence import (
-    ResearchAxisEquivalenceClassifier,
-)
+from application.core.objectives.discovery.question_formation import QUESTION_FORMATION_PROMPT_VERSION
 from application.core.objectives.discovery.paper_understanding.workflow import (
     PaperResearchMapExtractor,
 )
@@ -130,21 +129,28 @@ async def execute_objective_discovery_job(
             await _check_discovery_inputs(db, job)
             for paper_map in paper_maps:
                 await PaperMapRepo.replace(workspace_id, paper_map, db=db)
+        excerpts = candidate_formation.candidate_excerpts(paper_maps, source_inputs)
         candidate_task = asyncio.create_task(
             to_thread(
-                candidate_formation.discover_candidate_facts,
+                candidate_formation.propose_candidate_questions,
                 workspace_id,
                 paper_maps=paper_maps,
-                document_inputs=document_inputs,
-                axis_equivalence_classifier=ResearchAxisEquivalenceClassifier(client),
-                progress_callback=progress_callback,
+                source_texts=excerpts,
+                response_client=client,
             )
         )
         try:
-            facts = await asyncio.shield(candidate_task)
+            batch = await asyncio.shield(candidate_task)
         except asyncio.CancelledError:
             await asyncio.gather(candidate_task, return_exceptions=True)
             raise
+        facts = ObjectiveFactSet(
+            research_objectives_ready=True,
+            document_inputs=document_inputs,
+            research_objectives=tuple(
+                candidate.objective for candidate in batch.candidates
+            ),
+        )
         await _flush_progress_updates(pending_progress_updates)
         async with AsyncSessionLocal() as db, db.begin():
             await _check_discovery_inputs(db, job)
@@ -163,6 +169,7 @@ async def execute_objective_discovery_job(
                     "total": len(document_inputs),
                     "message": "Candidate research questions are ready for review.",
                     "objective_count": len(facts.research_objectives),
+                    "abstention_reason": batch.abstention_reason,
                     "incomplete_coverage_document_ids": [
                         paper_map.document_id
                         for paper_map in paper_maps
@@ -267,6 +274,7 @@ def _objective_discovery_fingerprint(
                     for item in document_inputs
                 ],
                 "paper_map_policy_version": PAPER_RESEARCH_MAP_POLICY_VERSION,
+                "question_prompt_version": QUESTION_FORMATION_PROMPT_VERSION,
             },
             sort_keys=True,
             separators=(",", ":"),

@@ -1,4 +1,4 @@
-"""Direct model-output contract for the opt-in candidate-question evaluation."""
+"""Direct model-output contract for Discovery candidate questions."""
 
 from typing import Annotated, Literal
 
@@ -13,8 +13,8 @@ class QuestionPaperSelectionModelOutput(BaseModel):
         min_length=1, max_length=4
     )
     role: Literal["inspect", "background"]
+    relationship_ids: list[Annotated[str, Field(pattern=r"\S")]] = Field(default_factory=list, max_length=8)
     reason: str = Field(pattern=r"\S", max_length=600)
-    limitation: str = Field(pattern=r"\S", max_length=800)
 
 
 class CandidateQuestionModelOutput(BaseModel):
@@ -42,7 +42,7 @@ class CandidateQuestionsModelOutput(BaseModel):
     abstention_reason: str | None = Field(max_length=800)
 
 
-QUESTION_FORMATION_PROMPT_VERSION = "objective_question_formation.v2"
+QUESTION_FORMATION_PROMPT_VERSION = "objective_question_formation.v3"
 QUESTION_FORMATION_SYSTEM_PROMPT = """Help a researcher choose which literature question to investigate next.
 You form candidate questions for review, not Findings, established effects or
 instructions to start analysis. Recommend what to read, why it is relevant and
@@ -76,12 +76,12 @@ DECISION
    merits reading for any part of the question; background for indirect context.
    A relevant review may be inspected for its synthesis, never as a new primary
    experiment. Cite supplied source_refs; the backend attaches original text.
-   Give a brief relevance reason. Scope each limitation to the inspected
-   comparison: state what the passage actually shows, then what needs checking.
+   Give a brief relevance reason. Keep Source references precise. Do not invent
+   a separate limitation field. Paper Map limitations are supplied by the backend.
    Distinguish within-series contrasts from cross-series changes in supplied
    tables. Several factors varying somewhere in a paper does not establish that
-   every contrast varies them jointly. Preserve an explicitly supported
-   limitation, but missing context is an open check, not a paper-wide verdict.
+   every contrast varies them jointly. Preserve the original factors and uncertainty
+   without inventing a new field.
 6. Check every proposed question against the requested scope. If the supplied
    material cannot justify an in-scope reading question, return no proposals and
    explain the gap in abstention_reason, limited to the supplied material.
@@ -99,13 +99,10 @@ later comparison; no comparison is established by this output.
 
 EXAMPLES
 A varies power, B varies speed, C varies both; all report porosity in one alloy.
-One question about power and speed versus porosity can select A/B/C. For C,
-limitation: "Check which contrasts change both factors and whether other
-contrasts hold speed fixed while power varies." Power and speed are not aliases.
+One question about power and speed versus porosity can select A/B/C. For C, keep the jointly varied factors in the Source references. Power and speed
+are not aliases.
 If a table shows fixed speed, spacing and thickness within each power series,
-but different settings across series, limitation: "Listed settings are fixed
-within each series; check remaining sample and test conditions for those power
-contrasts. Across-series comparisons change several settings." This is neither
+keep those values in the Paper Map coverage and Source references. This is neither
 a paper-wide rejection nor proof that all possible confounders are controlled.
 Post-build annealing studies with different schedules can inform one elongation
 question. In-build preheating is a different stage, not an equivalent treatment.
@@ -119,7 +116,7 @@ With no research_interest, those same papers may motivate a tensile-strength
 question. Availability of that endpoint does not answer a fatigue-life interest.
 
 OUTPUT
-Return only the supplied JSON schema. Reasons and limitations are concise
-reviewer-facing explanations. Return abstention_reason=null when proposing.
+Return only the supplied JSON schema. Reasons are concise reviewer-facing explanations. Paper Map limitations remain
+backend-owned. Return abstention_reason=null when proposing.
 Do not copy quotations, output Evidence, or modify an existing Objective.
 """.strip()

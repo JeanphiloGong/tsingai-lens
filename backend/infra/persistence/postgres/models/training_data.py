@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infra.persistence.postgres.base import Base
@@ -42,3 +42,28 @@ class TrainingDataJobORM(Base):
     last_error: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TrainingDataFeedbackEventORM(Base):
+    __tablename__ = "training_data_feedback_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "output_id",
+            "feedback_revision",
+            name="uq_training_data_feedback_event_revision",
+        ),
+        CheckConstraint(
+            "action IN ('upsert', 'delete')",
+            name="training_data_feedback_event_action_valid",
+        ),
+        Index("ix_training_data_feedback_event_output", "user_id", "output_id"),
+    )
+
+    feedback_event_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    output_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    task_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    feedback_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

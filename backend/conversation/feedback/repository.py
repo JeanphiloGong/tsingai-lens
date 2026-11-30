@@ -1,13 +1,14 @@
 """Read and write the signed-in researcher's answer ratings."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import uuid4
 
 from conversation.repositories.scope import ConversationNotFound, owned_conversation
 from domain.chat.feedback import FeedbackRating, FeedbackReason
 from infra.persistence.database import AsyncSessionLocal
+from infra.persistence.postgres.models.training_data import TrainingDataFeedbackEventORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import (
     ConversationORM,
@@ -17,6 +18,7 @@ from infra.persistence.postgres.models.conversation import (
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from repositories.training_data_job_repository import training_data_job_repository
 
 
 class FeedbackTargetInvalid(ValueError):
@@ -77,6 +79,30 @@ class FeedbackRepository:
             message = await self._feedback_target(
                 db, conversation_id, message_id, user_id
             )
+            task_id = message.produced_by_task_id
+            if task_id is None:
+                raise FeedbackTargetInvalid("Feedback requires a Task output.")
+            response_digest = sha256(message.content.encode("utf-8")).hexdigest()
+            existing = await db.scalar(
+                select(MessageFeedbackORM)
+                .where(
+                    MessageFeedbackORM.user_id == user_id,
+                    MessageFeedbackORM.message_id == message_id,
+                )
+                .with_for_update()
+            )
+            if (
+                existing is not None
+                and existing.rating == rating
+                and existing.reason == reason
+                and existing.comment == comment
+                and existing.response_digest == response_digest
+            ):
+                return to_feedback_view(existing)
+            now = datetime.now(UTC)
+            feedback_revision = await self._next_feedback_revision(
+                db, user_id=user_id, output_id=message_id
+            )
             row = MessageFeedbackORM
             statement = insert(row).values(
                 feedback_id=f"feedback_{uuid4().hex}",
@@ -86,7 +112,7 @@ class FeedbackRepository:
                 rating=rating,
                 reason=reason,
                 comment=comment,
-                response_digest=sha256(message.content.encode("utf-8")).hexdigest(),
+                response_digest=response_digest,
                 created_at=func.now(),
                 updated_at=func.now(),
             )
@@ -122,13 +148,60 @@ class FeedbackRepository:
                         )
                     )
                 ).one()
+            db.add(
+                TrainingDataFeedbackEventORM(
+                    feedback_event_id=f"feedback_event_{uuid4().hex}",
+                    user_id=user_id,
+                    output_id=message_id,
+                    task_id=task_id,
+                    feedback_revision=feedback_revision,
+                    action="upsert",
+                    created_at=now,
+                )
+            )
+            await training_data_job_repository.enqueue_feedback_change(
+                db,
+                task_id=task_id,
+                output_id=message_id,
+                feedback_revision=feedback_revision,
+                now=now,
+            )
             return to_feedback_view(saved)
 
     async def delete_feedback(
         self, *, conversation_id: str, message_id: str, user_id: str
     ) -> None:
         async with AsyncSessionLocal() as db, db.begin():
-            await self._feedback_target(db, conversation_id, message_id, user_id)
+            message = await self._feedback_target(db, conversation_id, message_id, user_id)
+            task_id = message.produced_by_task_id
+            if task_id is None:
+                raise FeedbackTargetInvalid("Feedback requires a Task output.")
+            existing = await db.scalar(
+                select(MessageFeedbackORM)
+                .where(
+                    MessageFeedbackORM.conversation_id == conversation_id,
+                    MessageFeedbackORM.message_id == message_id,
+                    MessageFeedbackORM.user_id == user_id,
+                )
+                .with_for_update()
+            )
+            if existing is None:
+                return
+            now = datetime.now(UTC)
+            feedback_revision = await self._next_feedback_revision(
+                db, user_id=user_id, output_id=message_id
+            )
+            db.add(
+                TrainingDataFeedbackEventORM(
+                    feedback_event_id=f"feedback_event_{uuid4().hex}",
+                    user_id=user_id,
+                    output_id=message_id,
+                    task_id=task_id,
+                    feedback_revision=feedback_revision,
+                    action="delete",
+                    created_at=now,
+                )
+            )
             await db.execute(
                 delete(MessageFeedbackORM).where(
                     MessageFeedbackORM.conversation_id == conversation_id,
@@ -136,6 +209,25 @@ class FeedbackRepository:
                     MessageFeedbackORM.user_id == user_id,
                 )
             )
+            await training_data_job_repository.enqueue_feedback_change(
+                db,
+                task_id=task_id,
+                output_id=message_id,
+                feedback_revision=feedback_revision,
+                now=now,
+            )
+
+    async def _next_feedback_revision(
+        self, db: AsyncSession, *, user_id: str, output_id: str
+    ) -> int:
+        current = await db.scalar(
+            select(func.coalesce(func.max(TrainingDataFeedbackEventORM.feedback_revision), 0))
+            .where(
+                TrainingDataFeedbackEventORM.user_id == user_id,
+                TrainingDataFeedbackEventORM.output_id == output_id,
+            )
+        )
+        return int(current or 0) + 1
 
     async def _feedback_target(
         self,

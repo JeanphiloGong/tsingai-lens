@@ -1,5 +1,7 @@
 """Business tools registered for the research Task runner."""
 
+from pathlib import Path
+
 from agent.tools.workspace import (
     BrowseWorkspacePapersCapability,
     GetWorkspaceContextCapability,
@@ -57,10 +59,18 @@ from agent.capabilities.research_planning import (
 from agent.capabilities.research_scope import (
     PreviewResearchScopeCapability,
 )
+from agent.skills.catalog import SkillCatalog, system_catalog
+from agent.skills.loader import SkillLoader
+from agent.skills.runtime import load_skill_spec
 from agent.tools.registry import CapabilityRegistry
 
 
-registry = CapabilityRegistry(tuple(
+skill_catalog: SkillCatalog = system_catalog()
+skill_root = Path(__file__).resolve().parents[1] / "skills"
+skill_loader = SkillLoader(root=skill_root, catalog=skill_catalog)
+
+
+_business_specs = tuple(
     capability.spec
     for capability in (
         BrowseWorkspacePapersCapability(),
@@ -93,4 +103,6 @@ registry = CapabilityRegistry(tuple(
         ReviseResearchPlanCapability(),
         PreviewResearchScopeCapability(),
     )
-))
+)
+
+registry = CapabilityRegistry((*_business_specs, load_skill_spec(skill_loader)))

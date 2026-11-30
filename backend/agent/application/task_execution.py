@@ -12,7 +12,11 @@ from uuid import uuid4
 
 from agent.application.runner import DurableRunner, RunnerState
 from agent.tools.registry import CapabilityRegistry
-from agent.capabilities.research_tools import registry
+from agent.capabilities.research_tools import (
+    registry,
+    skill_catalog,
+    skill_loader,
+)
 from agent.domain.models import AgentTask, Operation, TaskStep
 from agent.repositories.task_repository import TaskExecutionContext, TaskRepository
 from agent.context.builder import ChatContextBuilder, ChatModelContext
@@ -20,6 +24,12 @@ from agent.context.compaction import ContextCompactor
 from agent.context.derived import derive_execution_plan, derive_prior_reading_summary
 from agent.context.state import ContextState
 from agent.skills.snapshots import snapshots_from_checkpoint, snapshots_to_checkpoint
+from agent.skills.loader import SkillLoadError
+from agent.skills.runtime import (
+    loaded_skill_names,
+    restore_active_skill_texts,
+    skill_catalog_text,
+)
 from agent.application.answer_citations import bind_answer_citations
 from agent.application.execution_events import EventSink, operation_activity
 from agent.application.model import ModelResponseError, ModelTurn
@@ -144,10 +154,6 @@ class TaskExecution:
                 context_state.prior_reading_summary
                 or derive_prior_reading_summary(operations)
             )
-            skill_snapshots = snapshots_from_checkpoint(
-                checkpoint.get("skill_snapshots")
-            )
-            skill_texts = tuple(snapshot.text for snapshot in skill_snapshots)
             state = RunnerState(
                 task=task,
                 operations=operations,
@@ -156,6 +162,59 @@ class TaskExecution:
             )
             expected_revision = state.task.checkpoint_revision
             previous_state = state
+            try:
+                skill_snapshots = snapshots_from_checkpoint(
+                    checkpoint.get("skill_snapshots")
+                )
+                skill_texts = (
+                    skill_catalog_text(skill_catalog),
+                    *restore_active_skill_texts(operations, skill_snapshots),
+                )
+            except ValueError:
+                await self.repository.record_model_failure(
+                    task_id=task_id,
+                    expected_revision=expected_revision,
+                    error_code="skill_snapshot_unavailable",
+                    checkpoint={
+                        "operations": [asdict(item) for item in state.operations],
+                        "steps": [asdict(item) for item in state.steps],
+                        "messages": list(state.messages),
+                        "context_state": context_state.to_checkpoint(),
+                        "skill_snapshots": checkpoint.get("skill_snapshots", []),
+                    },
+                )
+                return "interrupted"
+
+            initial_operation_ids = {item.operation_id for item in operations}
+
+            async def refresh_skill_context(
+                operations: tuple[Operation, ...],
+            ) -> None:
+                nonlocal skill_snapshots, skill_texts
+                names = loaded_skill_names(operations)
+                snapshots_by_name = {
+                    snapshot.name: snapshot for snapshot in skill_snapshots
+                }
+                for operation in operations:
+                    if (
+                        operation.operation_id in initial_operation_ids
+                        or operation.name != "load_skill"
+                        or operation.status != "succeeded"
+                    ):
+                        continue
+                    result = operation.result
+                    data = result.get("data") if isinstance(result, dict) else None
+                    name = data.get("name") if isinstance(data, dict) else None
+                    if isinstance(name, str) and name not in snapshots_by_name:
+                        snapshots_by_name[name] = await skill_loader.load(name)
+                if set(names) != set(snapshots_by_name):
+                    raise SkillLoadError("skill_snapshot_unavailable")
+                skill_snapshots = tuple(snapshots_by_name[name] for name in names)
+                skill_texts = (
+                    skill_catalog_text(skill_catalog),
+                    *restore_active_skill_texts(operations, skill_snapshots),
+                )
+
             sequence = 0
             turn_message_id = ""
             streamed = False
@@ -309,6 +368,15 @@ class TaskExecution:
                 nonlocal context, context_state, turn_message_id, streamed
                 turn_message_id = f"msg_{uuid4().hex}"
                 streamed = False
+
+                try:
+                    await refresh_skill_context(operations)
+                except SkillLoadError as exc:
+                    raise ModelResponseError(
+                        "The loaded Skill is unavailable.",
+                        reason="skill_snapshot_unavailable",
+                        retryable=False,
+                    ) from exc
 
                 async def delta(text: str) -> None:
                     nonlocal streamed

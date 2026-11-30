@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from conversation.application.source_context import canonical_source_contexts
@@ -12,6 +13,7 @@ from conversation.repositories.conversation_repository import (
     ConversationRepository,
     ConversationWriteConflict,
 )
+from research.repositories.work_item_repository import WorkItemRepository
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class ConversationService:
     ) -> None:
         self.repository = repository
         self.task_repository = task_repository
+        self.work_item_repository = WorkItemRepository()
 
     async def accept_message(
         self,
@@ -69,6 +72,59 @@ class ConversationService:
                 model_connection_id=model_connection_id,
             )
             await self.repository.select_new_task(db, conversation_id, task_id)
+        return AcceptedTask(task_id=task_id, trigger_message_id=message_id, status="accepted")
+
+    async def accept_work_item_message(
+        self,
+        *,
+        work_item_id: str,
+        user_id: str,
+        parent_message_id: str | None,
+        content: str,
+    ) -> AcceptedTask:
+        async with self.repository.session() as db, db.begin():
+            timeline = await self.work_item_repository.ensure_timeline(
+                db,
+                work_item_id=work_item_id,
+                user_id=user_id,
+            )
+            await self.repository.lock_owned_conversation(
+                db, timeline.conversation_id, user_id
+            )
+            if parent_message_id is not None:
+                parent = await self.repository.lock_owned_message(
+                    db, timeline.conversation_id, parent_message_id, user_id
+                )
+                if parent.role == "tool" or not parent.content:
+                    raise ConversationWriteConflict("message_parent_invalid")
+            message_id = f"msg_{uuid4().hex}"
+            task_id = f"task_{uuid4().hex}"
+            now = datetime.now(UTC)
+            await self.repository.insert_user_message(
+                db,
+                message_id=message_id,
+                conversation_id=timeline.conversation_id,
+                parent_message_id=parent_message_id,
+                content=content,
+                source_contexts=(),
+            )
+            await self.task_repository.insert_research_task(
+                db,
+                task_id=task_id,
+                work_item_id=work_item_id,
+                work_item_revision=timeline.revision,
+                stage=timeline.stage,
+                action="timeline_message",
+                initial_message={
+                    "message_id": message_id,
+                    "conversation_id": timeline.conversation_id,
+                    "parent_message_id": parent_message_id,
+                    "role": "user",
+                    "content": content,
+                    "source_contexts": [],
+                    "created_at": now.isoformat(),
+                },
+            )
         return AcceptedTask(task_id=task_id, trigger_message_id=message_id, status="accepted")
 
     async def create_retry_task(

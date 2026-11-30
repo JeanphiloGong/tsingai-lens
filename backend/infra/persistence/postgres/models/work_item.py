@@ -76,13 +76,7 @@ class WorkItemORM(Base):
 
 class ResearchWorkItemTaskORM(Base):
     __tablename__ = "research_work_item_tasks"
-    __table_args__ = (
-        UniqueConstraint(
-            "work_item_id",
-            "work_item_revision",
-            name="research_work_item_task_revision_unique",
-        ),
-    )
+    __table_args__ = ()
 
     work_item_id: Mapped[str] = mapped_column(
         String(64),

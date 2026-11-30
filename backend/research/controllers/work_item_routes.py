@@ -1,9 +1,11 @@
 from typing import Annotated
+from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from controllers.dependencies.auth import get_current_user_id
+from conversation.application.send_message import conversation_service
 from research.repositories.work_item_repository import WorkItemRepository
 from utils.response import ApiResponse, make_api_response
 
@@ -32,6 +34,7 @@ class ScopeResponse(BaseModel):
 
 class WorkItemDetailResponse(ScopeResponse):
     status: str
+    timeline_id: str | None
     objective_id: str | None
     parent_work_item_id: str | None
     input_revision_ids: list[str]
@@ -40,6 +43,28 @@ class WorkItemDetailResponse(ScopeResponse):
     requires_user_confirmation: bool
     blocked_reason: str | None
     revision: int
+
+
+class TimelineMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)]
+    parent_message_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class TimelineMessageResponse(BaseModel):
+    message_id: str
+    parent_message_id: str | None
+    role: str
+    content: str
+    created_at: datetime
+
+
+class WorkItemTimelineResponse(BaseModel):
+    timeline_id: str
+    work_item_id: str
+    messages: list[TimelineMessageResponse]
+    task_ids: list[str]
 
 
 @router.post("/workspaces/{workspace_id}/research-work-items", response_model=ApiResponse[ScopeResponse])
@@ -60,3 +85,60 @@ async def accept_scope(workspace_id: str, request: IntakeRequest, user_id: UserI
 async def reopen_scope(work_item_id: str, user_id: UserId):
     detail = await work_items.read_detail(work_item_id=work_item_id, user_id=user_id)
     return make_api_response(data=WorkItemDetailResponse.model_validate(detail))
+
+
+@router.get(
+    "/research-work-items/{work_item_id}/timeline",
+    response_model=ApiResponse[WorkItemTimelineResponse],
+)
+async def read_timeline(work_item_id: str, user_id: UserId):
+    timeline = await work_items.get_or_create_timeline(
+        work_item_id=work_item_id,
+        user_id=user_id,
+    )
+    messages = await work_items.read_timeline_messages(
+        work_item_id=work_item_id,
+        user_id=user_id,
+    )
+    detail = await work_items.read_detail(work_item_id=work_item_id, user_id=user_id)
+    return make_api_response(
+        data=WorkItemTimelineResponse(
+            timeline_id=timeline.conversation_id,
+            work_item_id=work_item_id,
+            messages=[
+                TimelineMessageResponse(
+                    message_id=item.message_id,
+                    parent_message_id=item.parent_message_id,
+                    role=item.role,
+                    content=item.content,
+                    created_at=item.created_at,
+                )
+                for item in messages
+            ],
+            task_ids=list(detail.task_ids),
+        )
+    )
+
+
+@router.post(
+    "/research-work-items/{work_item_id}/messages",
+    response_model=ApiResponse[dict[str, str]],
+)
+async def send_timeline_message(
+    work_item_id: str,
+    request: TimelineMessageRequest,
+    user_id: UserId,
+):
+    accepted = await conversation_service.accept_work_item_message(
+        work_item_id=work_item_id,
+        user_id=user_id,
+        parent_message_id=request.parent_message_id,
+        content=request.message,
+    )
+    return make_api_response(
+        data={
+            "task_id": accepted.task_id,
+            "trigger_message_id": accepted.trigger_message_id,
+            "status": accepted.status,
+        }
+    )

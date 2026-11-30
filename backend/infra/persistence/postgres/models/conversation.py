@@ -75,6 +75,11 @@ class ConversationORM(Base):
     )
 
     conversation_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    work_item_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("research_work_items.work_item_id", ondelete="CASCADE"),
+        nullable=True,
+    )
     user_id: Mapped[str] = mapped_column(
         String(64),
         nullable=False,

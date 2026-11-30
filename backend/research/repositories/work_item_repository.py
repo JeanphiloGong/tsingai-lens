@@ -14,6 +14,7 @@ from exceptions import (
     ResourceNotFoundException,
 )
 from infra.persistence.postgres.models.chat import AgentTaskORM
+from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence import database
 from infra.persistence.postgres.models.work_item import (
     ResearchWorkItemRevisionORM,
@@ -37,6 +38,7 @@ class AcceptedScope:
 class WorkItemDetail:
     work_item_id: str
     workspace_id: str
+    timeline_id: str | None
     title: str
     kind: str
     status: str
@@ -52,6 +54,24 @@ class WorkItemDetail:
     revision: int
 
 
+@dataclass(frozen=True)
+class WorkItemTimeline:
+    conversation_id: str
+    work_item_id: str
+    workspace_id: str
+    stage: str
+    revision: int
+
+
+@dataclass(frozen=True)
+class TimelineMessage:
+    message_id: str
+    parent_message_id: str | None
+    role: str
+    content: str
+    created_at: datetime
+
+
 def _scope(row: WorkItemORM) -> AcceptedScope:
     return AcceptedScope(
         work_item_id=row.work_item_id,
@@ -64,6 +84,11 @@ def _scope(row: WorkItemORM) -> AcceptedScope:
 
 
 async def _detail(db, row: WorkItemORM) -> WorkItemDetail:
+    timeline_id = await db.scalar(
+        select(ConversationORM.conversation_id).where(
+            ConversationORM.work_item_id == row.work_item_id
+        )
+    )
     task_ids = tuple(
         await db.scalars(
             select(ResearchWorkItemTaskORM.task_id)
@@ -74,6 +99,7 @@ async def _detail(db, row: WorkItemORM) -> WorkItemDetail:
     return WorkItemDetail(
         work_item_id=row.work_item_id,
         workspace_id=row.workspace_id,
+        timeline_id=timeline_id,
         title=row.title,
         kind=row.kind,
         status=row.status,
@@ -91,6 +117,152 @@ async def _detail(db, row: WorkItemORM) -> WorkItemDetail:
 
 
 class WorkItemRepository:
+    async def get_or_create_timeline(
+        self, *, work_item_id: str, user_id: str
+    ) -> WorkItemTimeline:
+        async with database.AsyncSessionLocal() as db, db.begin():
+            return await self.ensure_timeline(
+                db,
+                work_item_id=work_item_id,
+                user_id=user_id,
+            )
+
+    async def ensure_timeline(
+        self,
+        db,
+        *,
+        work_item_id: str,
+        user_id: str,
+    ) -> WorkItemTimeline:
+        row = (
+            await db.execute(
+                select(WorkItemORM, WorkspaceORM.owner_user_id)
+                .join(WorkspaceORM, WorkspaceORM.workspace_id == WorkItemORM.workspace_id)
+                .where(
+                    WorkItemORM.work_item_id == work_item_id,
+                    WorkspaceORM.owner_user_id == user_id,
+                )
+                .with_for_update()
+            )
+        ).one_or_none()
+        if row is None:
+            raise ResourceNotFoundException(
+                data={"code": "research_work_item_not_found"}
+            )
+        item, owner_user_id = row
+        conversation = await db.scalar(
+            select(ConversationORM)
+            .where(ConversationORM.work_item_id == work_item_id)
+            .with_for_update()
+        )
+        if conversation is None:
+            now = datetime.now(UTC)
+            conversation = ConversationORM(
+                conversation_id=f"conv_{uuid4().hex}",
+                work_item_id=work_item_id,
+                workspace_id=item.workspace_id,
+                user_id=owner_user_id,
+                title=item.title,
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(conversation)
+            await db.flush()
+        return WorkItemTimeline(
+            conversation_id=conversation.conversation_id,
+            work_item_id=work_item_id,
+            workspace_id=item.workspace_id,
+            stage=item.current_stage,
+            revision=item.revision,
+        )
+
+    async def read_timeline(
+        self, *, work_item_id: str, user_id: str
+    ) -> WorkItemTimeline:
+        async with database.AsyncSessionLocal() as db:
+            row = await db.execute(
+                select(
+                    ConversationORM.conversation_id,
+                    ConversationORM.workspace_id,
+                    WorkItemORM.current_stage,
+                    WorkItemORM.revision,
+                )
+                .join(
+                    WorkItemORM,
+                    WorkItemORM.work_item_id == ConversationORM.work_item_id,
+                )
+                .join(
+                    WorkspaceORM,
+                    WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
+                )
+                .where(
+                    ConversationORM.work_item_id == work_item_id,
+                    WorkspaceORM.owner_user_id == user_id,
+                )
+            ).one_or_none()
+            if row is None:
+                raise ResourceNotFoundException(
+                    data={"code": "research_work_item_timeline_not_found"}
+                )
+            conversation_id, workspace_id, stage, revision = row
+            return WorkItemTimeline(
+                conversation_id=conversation_id,
+                work_item_id=work_item_id,
+                workspace_id=workspace_id,
+                stage=stage,
+                revision=revision,
+            )
+
+    async def read_timeline_messages(
+        self, *, work_item_id: str, user_id: str
+    ) -> tuple[TimelineMessage, ...]:
+        timeline = await self.read_timeline(work_item_id=work_item_id, user_id=user_id)
+        async with database.AsyncSessionLocal() as db:
+            rows = (
+                await db.scalars(
+                    select(MessageORM)
+                    .where(MessageORM.conversation_id == timeline.conversation_id)
+                    .order_by(MessageORM.created_at, MessageORM.message_id)
+                )
+            ).all()
+            tasks = (
+                await db.scalars(
+                    select(AgentTaskORM)
+                    .where(AgentTaskORM.work_item_id == work_item_id)
+                    .order_by(AgentTaskORM.started_at, AgentTaskORM.task_id)
+                )
+            ).all()
+        messages = {
+            row.message_id: TimelineMessage(
+                message_id=row.message_id,
+                parent_message_id=row.parent_message_id,
+                role=row.role,
+                content=row.content,
+                created_at=row.created_at,
+            )
+            for row in rows
+        }
+        for task in tasks:
+            for item in task.checkpoint.get("messages", []):
+                message_id = str(item.get("message_id") or "")
+                if not message_id or message_id in messages:
+                    continue
+                created_at = item.get("created_at")
+                if isinstance(created_at, str):
+                    created_at = datetime.fromisoformat(created_at)
+                if not isinstance(created_at, datetime):
+                    created_at = task.updated_at
+                messages[message_id] = TimelineMessage(
+                    message_id=message_id,
+                    parent_message_id=item.get("parent_message_id"),
+                    role=str(item.get("role") or "assistant"),
+                    content=str(item.get("content") or ""),
+                    created_at=created_at,
+                )
+        return tuple(
+            sorted(messages.values(), key=lambda item: (item.created_at, item.message_id))
+        )
+
     async def accept(
         self,
         *,

@@ -14,8 +14,11 @@ from exceptions import (
 )
 from infra.persistence.postgres.models.workspace import DocumentORM, WorkspaceORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
+from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
 from agent.repositories.task_repository import TaskNotFound, TaskRepository
+from conversation.application.conversation_service import ConversationService
+from conversation.repositories.conversation_repository import ConversationRepository
 from research.repositories.work_item_repository import WorkItemRepository
 
 
@@ -183,6 +186,7 @@ def test_http_accept_and_reopen(workspaces):
         assert detail_data == {
             **scope,
             "status": "active",
+            "timeline_id": None,
             "objective_id": None,
             "parent_work_item_id": None,
             "input_revision_ids": [],
@@ -297,5 +301,61 @@ def test_stage_commit_records_revision_lineage(workspaces) -> None:
                 output_revisions=(("objective", "objective_2"),),
                 next_stage="waiting_for_objective_selection",
             )
+
+    asyncio.run(check())
+
+
+def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(workspaces) -> None:
+    async def check() -> None:
+        work_item_repository = WorkItemRepository()
+        item = await work_item_repository.accept(
+            workspace_id="ws",
+            user_id="owner",
+            title="Research timeline",
+            document_ids=["A", "B"],
+        )
+        async with workspaces() as db, db.begin():
+            first = await work_item_repository.ensure_timeline(
+                db, work_item_id=item.work_item_id, user_id="owner"
+            )
+            second = await work_item_repository.ensure_timeline(
+                db, work_item_id=item.work_item_id, user_id="owner"
+            )
+            assert first.conversation_id == second.conversation_id
+
+        service = ConversationService(ConversationRepository(), TaskRepository())
+        accepted = await service.accept_work_item_message(
+            work_item_id=item.work_item_id,
+            user_id="owner",
+            parent_message_id=None,
+            content="Check whether paper C relates to this objective.",
+        )
+
+        async with workspaces() as db:
+            conversation = await db.scalar(
+                select(ConversationORM).where(
+                    ConversationORM.work_item_id == item.work_item_id
+                )
+            )
+            task = await db.scalar(
+                select(AgentTaskORM).where(AgentTaskORM.task_id == accepted.task_id)
+            )
+            message = await db.scalar(
+                select(MessageORM).where(MessageORM.message_id == accepted.trigger_message_id)
+            )
+        assert conversation is not None
+        assert task is not None
+        assert task.session_id is None
+        assert task.work_item_id == item.work_item_id
+        assert message is not None
+        assert message.conversation_id == conversation.conversation_id
+        assert task.checkpoint["messages"][0]["message_id"] == accepted.trigger_message_id
+        timeline_messages = await work_item_repository.read_timeline_messages(
+            work_item_id=item.work_item_id,
+            user_id="owner",
+        )
+        assert tuple(item.message_id for item in timeline_messages) == (
+            accepted.trigger_message_id,
+        )
 
     asyncio.run(check())

@@ -243,6 +243,17 @@ class TaskRepository:
         action: str,
         model_connection_id: str | None = None,
     ) -> None:
+        work_item = await db.scalar(
+            select(WorkItemORM)
+            .where(WorkItemORM.work_item_id == work_item_id)
+            .with_for_update()
+        )
+        if work_item is None:
+            raise TaskNotFound("task work item not found")
+        if work_item.status != "active" or work_item.revision != work_item_revision:
+            raise TaskResumeConflict("research Work Item revision is not executable")
+        if work_item.current_stage != stage:
+            raise TaskResumeConflict("research Task stage is stale")
         now = _now()
         db.add(
             AgentTaskORM(

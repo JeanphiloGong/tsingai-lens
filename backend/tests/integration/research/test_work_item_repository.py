@@ -7,8 +7,13 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from exceptions import RequestInvalidException, ResourceNotFoundException
+from exceptions import (
+    RequestInvalidException,
+    ResourceConflictException,
+    ResourceNotFoundException,
+)
 from infra.persistence.postgres.models.workspace import DocumentORM, WorkspaceORM
+from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
 from agent.repositories.task_repository import TaskNotFound, TaskRepository
 from research.repositories.work_item_repository import WorkItemRepository
@@ -174,7 +179,19 @@ def test_http_accept_and_reopen(workspaces):
 
         asyncio.run(upload_another())
         detail = f"/api/v1/research-work-items/{scope['work_item_id']}"
-        assert client.get(detail).json()["data"] == scope
+        detail_data = client.get(detail).json()["data"]
+        assert detail_data == {
+            **scope,
+            "status": "active",
+            "objective_id": None,
+            "parent_work_item_id": None,
+            "input_revision_ids": [],
+            "output_revision_ids": [],
+            "task_ids": [],
+            "requires_user_confirmation": False,
+            "blocked_reason": None,
+            "revision": 0,
+        }
         client.cookies.set("lens_session", "fixture:other@example.test")
         assert client.get(detail).json()["data"]["code"] == "research_work_item_not_found"
         assert client.post(url, json={"title": "Other"}).json()["data"]["code"] == "workspace_not_found"
@@ -228,5 +245,57 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
                     stage="preparing_sources",
                     action="retry_discovery",
                 )
+
+    asyncio.run(check())
+
+
+def test_stage_commit_records_revision_lineage(workspaces) -> None:
+    async def check() -> None:
+        work_item_repository = WorkItemRepository()
+        task_repository = TaskRepository()
+        item = await work_item_repository.accept(
+            workspace_id="ws",
+            user_id="owner",
+            title="Research",
+            document_ids=["A", "B"],
+        )
+
+        async with workspaces() as db, db.begin():
+            await task_repository.insert_research_task(
+                db,
+                task_id="task_stage_1",
+                work_item_id=item.work_item_id,
+                work_item_revision=0,
+                stage="preparing_sources",
+                action="discover_candidates",
+            )
+            await db.execute(
+                update(AgentTaskORM)
+                .where(AgentTaskORM.task_id == "task_stage_1")
+                .values(status="completed")
+            )
+
+        detail = await work_item_repository.commit_stage(
+            work_item_id=item.work_item_id,
+            user_id="owner",
+            task_id="task_stage_1",
+            expected_revision=0,
+            output_revisions=(("objective", "objective_1"),),
+            next_stage="discovering_objectives",
+        )
+        assert detail.revision == 1
+        assert detail.current_stage == "discovering_objectives"
+        assert detail.output_revision_ids == ("objective_1",)
+        assert detail.task_ids == ("task_stage_1",)
+
+        with pytest.raises(ResourceConflictException):
+            await work_item_repository.commit_stage(
+                work_item_id=item.work_item_id,
+                user_id="owner",
+                task_id="task_stage_1",
+                expected_revision=0,
+                output_revisions=(("objective", "objective_2"),),
+                next_stage="waiting_for_objective_selection",
+            )
 
     asyncio.run(check())

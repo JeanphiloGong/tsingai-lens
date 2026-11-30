@@ -100,3 +100,34 @@ class ResearchWorkItemTaskORM(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ResearchWorkItemRevisionORM(Base):
+    __tablename__ = "research_work_item_revisions"
+    __table_args__ = (
+        UniqueConstraint(
+            "work_item_id",
+            "stage",
+            "revision_kind",
+            "revision_id",
+            "role",
+            name="research_work_item_revision_identity_unique",
+        ),
+        CheckConstraint(
+            "role IN ('input', 'output')",
+            name="research_work_item_revision_role_valid",
+        ),
+    )
+
+    work_item_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("research_work_items.work_item_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    stage: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revision_kind: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revision_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

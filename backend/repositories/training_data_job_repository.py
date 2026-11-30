@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +57,133 @@ class TrainingDataJobRepository:
             updated_at=now,
         ).on_conflict_do_nothing(constraint="uq_training_data_job_trigger")
         await db.execute(statement)
+
+    async def claim_one(
+        self,
+        db: AsyncSession,
+        *,
+        worker_id: str,
+        now: datetime,
+        lease_duration: timedelta,
+    ) -> TrainingDataJobORM | None:
+        job = await db.scalar(
+            select(TrainingDataJobORM)
+            .where(
+                or_(
+                    and_(
+                        TrainingDataJobORM.status == "queued",
+                        TrainingDataJobORM.available_at <= now,
+                    ),
+                    and_(
+                        TrainingDataJobORM.status == "running",
+                        TrainingDataJobORM.lease_expires_at < now,
+                    ),
+                )
+            )
+            .order_by(
+                TrainingDataJobORM.available_at,
+                TrainingDataJobORM.created_at,
+            )
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if job is None:
+            return None
+        job.status = "running"
+        job.attempts += 1
+        job.lease_owner = worker_id
+        job.lease_version += 1
+        job.lease_expires_at = now + lease_duration
+        job.heartbeat_at = now
+        job.updated_at = now
+        return job
+
+    async def heartbeat(
+        self,
+        db: AsyncSession,
+        *,
+        job_id: str,
+        worker_id: str,
+        lease_version: int,
+        now: datetime,
+        lease_duration: timedelta,
+    ) -> bool:
+        result = await db.execute(
+            update(TrainingDataJobORM)
+            .where(
+                TrainingDataJobORM.job_id == job_id,
+                TrainingDataJobORM.status == "running",
+                TrainingDataJobORM.lease_owner == worker_id,
+                TrainingDataJobORM.lease_version == lease_version,
+            )
+            .values(
+                heartbeat_at=now,
+                lease_expires_at=now + lease_duration,
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
+
+    async def complete(
+        self,
+        db: AsyncSession,
+        *,
+        job_id: str,
+        worker_id: str,
+        lease_version: int,
+        now: datetime,
+    ) -> bool:
+        result = await db.execute(
+            update(TrainingDataJobORM)
+            .where(
+                TrainingDataJobORM.job_id == job_id,
+                TrainingDataJobORM.status == "running",
+                TrainingDataJobORM.lease_owner == worker_id,
+                TrainingDataJobORM.lease_version == lease_version,
+            )
+            .values(
+                status="completed",
+                lease_owner=None,
+                lease_expires_at=None,
+                heartbeat_at=None,
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
+
+    async def fail(
+        self,
+        db: AsyncSession,
+        *,
+        job_id: str,
+        worker_id: str,
+        lease_version: int,
+        attempts: int,
+        error: str,
+        now: datetime,
+        max_attempts: int,
+        retry_delay: timedelta,
+    ) -> bool:
+        terminal = attempts >= max_attempts
+        result = await db.execute(
+            update(TrainingDataJobORM)
+            .where(
+                TrainingDataJobORM.job_id == job_id,
+                TrainingDataJobORM.status == "running",
+                TrainingDataJobORM.lease_owner == worker_id,
+                TrainingDataJobORM.lease_version == lease_version,
+            )
+            .values(
+                status="dead_letter" if terminal else "queued",
+                available_at=now + retry_delay,
+                lease_owner=None,
+                lease_expires_at=None,
+                heartbeat_at=None,
+                last_error=error[:512],
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
 
 
 training_data_job_repository = TrainingDataJobRepository()

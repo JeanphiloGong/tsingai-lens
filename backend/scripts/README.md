@@ -29,6 +29,20 @@ failed jobs retain their existing explicit retry policy. A Web restart does not
 mark live worker jobs interrupted. SIGTERM and Ctrl+C cancel and await the owned asyncio
 tasks; synchronous parser/model threads finish within their actual call budgets.
 
+## Training Data Worker
+
+Common training-data Jobs use a separate process and the same PostgreSQL lease
+model:
+
+```bash
+cd backend
+./.venv/bin/python scripts/run_training_data.py
+```
+
+The entrypoint owns Job claim, heartbeat, retry, and fencing. Its processing
+callback is intentionally unavailable until Common V4 supplies normalization and
+redaction. Do not enable this process in deployment before that callback exists.
+
 ## Expert Gold Evaluation
 
 Use [`evaluation/expert_gold/`](evaluation/expert_gold/) for offline utilities

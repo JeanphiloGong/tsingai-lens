@@ -91,6 +91,8 @@ class TrainingDataCandidateORM(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     normalized_payload: Mapped[dict] = mapped_column(_JSON_DOCUMENT, nullable=False)
     feedback: Mapped[list] = mapped_column(_JSON_DOCUMENT, nullable=False, default=list)
+    annotation: Mapped[dict | None] = mapped_column(_JSON_DOCUMENT, nullable=True)
+    decision: Mapped[dict | None] = mapped_column(_JSON_DOCUMENT, nullable=True)
     redactions: Mapped[list] = mapped_column(_JSON_DOCUMENT, nullable=False, default=list)
     exclusions: Mapped[list] = mapped_column(_JSON_DOCUMENT, nullable=False, default=list)
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

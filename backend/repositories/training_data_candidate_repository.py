@@ -12,6 +12,16 @@ from infra.persistence.postgres.models.training_data import TrainingDataCandidat
 
 
 class TrainingDataCandidateRepository:
+    async def read_current(
+        self, db: AsyncSession, *, task_id: str, output_id: str
+    ) -> TrainingDataCandidateORM | None:
+        return await db.scalar(
+            select(TrainingDataCandidateORM).where(
+                TrainingDataCandidateORM.task_id == task_id,
+                TrainingDataCandidateORM.output_id == output_id,
+            )
+        )
+
     async def replace_current(
         self,
         db: AsyncSession,

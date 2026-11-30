@@ -170,6 +170,7 @@
 	let settledTurn: AgentTurn | null = null;
 	let progressHistory: ChatProgress[] = [];
 	let streamingText = '';
+	let executionEvents: TaskExecutionEvent[] = [];
 	let responseSnapshot: TaskSnapshot | null = null;
 	let modelConnections: ModelConnectionChoice[] = [];
 	let selectedModelConnectionId = '';
@@ -707,6 +708,7 @@
 		sending = false;
 		submitting = false;
 		streamingText = '';
+		executionEvents = [];
 		deciding = false;
 		progressHistory = [];
 		failedSessionId = null;
@@ -875,6 +877,11 @@
 	}
 
 	function acceptTaskEvent(event: TaskExecutionEvent) {
+		if (event.task_id !== responseSnapshot?.task_id) return;
+		if (event.sequence !== undefined && executionEvents.some((item) => item.sequence === event.sequence)) return;
+		executionEvents = [...executionEvents, event].sort(
+			(left, right) => (left.sequence ?? 0) - (right.sequence ?? 0)
+		);
 		if (event.event === 'message.delta' && typeof event.text === 'string') {
 			streamingText += event.text;
 		}
@@ -1249,6 +1256,7 @@
 			feedbackByMessage = {};
 			responseSnapshot = null;
 			streamingText = '';
+			executionEvents = [];
 			acceptTrajectory(trajectory);
 			storeSessionId(branch.conversation_id);
 			upsertHistory(branch, content ?? message.content);
@@ -1338,6 +1346,7 @@
 		responseSnapshot = null;
 		settledTurn = null;
 		streamingText = '';
+		executionEvents = [];
 		if (!isRevision) input = '';
 		sending = true;
 		submitting = true;
@@ -1813,6 +1822,7 @@
 			pendingApproval={checkpointId ? null : pendingApproval}
 			progress={checkpointId ? null : progress}
 			progressHistory={checkpointId ? [] : progressHistory}
+			executionEvents={checkpointId ? [] : executionEvents}
 			settledTurn={checkpointId ? null : settledTurn}
 			requestError={checkpointId ? '' : turnRequestError}
 			approvalError={checkpointId ? '' : error}

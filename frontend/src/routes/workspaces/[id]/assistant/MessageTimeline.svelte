@@ -10,7 +10,7 @@
 		getTurnNotice
 	} from '$lib/research/conversationPresentation';
 	import { ArrowRight, RotateCw } from '@lucide/svelte';
-	import type { Operation, ChatProgress, AgentTurn, TaskSnapshot } from '$lib/agent/api';
+import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEvent } from '$lib/agent/api';
 	import type {
 		ConversationMessage,
 		ChatFeedbackInput,
@@ -76,6 +76,7 @@
 	export let workspaceId = '';
 	export let progress: ChatProgress | null = null;
 	export let progressHistory: ChatProgress[] = [];
+	export let executionEvents: TaskExecutionEvent[] = [];
 	export let settledTurn: AgentTurn | null = null;
 	$: currentTurn = responseSnapshot ?? settledTurn;
 	$: turnNotice = getTurnNotice(currentTurn);
@@ -335,6 +336,7 @@
 										? recoveredProgress
 										: null}
 								{progressHistory}
+								{executionEvents}
 								{readings}
 							/>{/if}
 					{:else}<ResearchActivity

@@ -20,6 +20,7 @@ from infra.persistence.postgres.models.work_item import (
 )
 from infra.persistence.postgres.models.workspace import WorkspaceORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
+from repositories.training_data_job_repository import training_data_job_repository
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -838,6 +839,18 @@ class TaskRepository:
                 task.checkpoint_message_id = message["message_id"]
                 if status == "completed":
                     task.final_message_id = message["message_id"]
+            if status == "completed":
+                output_id = (
+                    message.get("message_id") if message is not None else task.final_message_id
+                )
+                if output_id is not None:
+                    await training_data_job_repository.enqueue_task_completion(
+                        db,
+                        task_id=task.task_id,
+                        output_id=output_id,
+                        revision=revision,
+                        now=task.updated_at,
+                    )
             return revision
 
     async def _locked_task(self, db: AsyncSession, task_id: str) -> AgentTaskORM:

@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 import pytest
 from infra.persistence.postgres.models.workspace import WorkspaceORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
+from infra.persistence.postgres.models.training_data import TrainingDataJobORM
+from sqlalchemy import select
 
 from agent.repositories.task_repository import (
     CheckpointConflict,
@@ -119,6 +121,17 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
     )
     assert saved["status"] == "completed"
     assert saved["checkpoint_revision"] == 2
+    async with postgres_session_factory() as db:
+        jobs = (
+            await db.scalars(
+                select(TrainingDataJobORM).where(
+                    TrainingDataJobORM.task_id == "agent-v2-task"
+                )
+            )
+        ).all()
+    assert len(jobs) == 1
+    assert jobs[0].output_id == "agent-v2-answer"
+    assert jobs[0].status == "queued"
     with pytest.raises(TaskNotFound):
         await repository.read_task(
             conversation_id="agent-v2-conversation",

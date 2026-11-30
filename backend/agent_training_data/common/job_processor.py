@@ -24,10 +24,19 @@ async def process_job(db: AsyncSession, job: TrainingDataJobORM) -> None:
     if trace is None:
         raise CompletedOutputUnavailable(job.output_id)
     candidate = redact_and_validate(normalize_trace(trace))
+    feedback = list(
+        await training_data_trace_repository.load_current_feedback(
+            db, output_id=job.output_id
+        )
+    )
     await training_data_candidate_repository.replace_current(
         db,
         candidate=candidate,
         processing_revision=job.trigger_revision,
+        feedback_revision=(
+            job.trigger_revision if job.trigger_kind == "feedback_changed" else None
+        ),
+        feedback=feedback,
         now=datetime.now(UTC),
     )
 

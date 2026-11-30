@@ -8,9 +8,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_training_data.common.trace import CompletedTaskTrace
 from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
 from infra.persistence.postgres.models.conversation import MessageORM
+from infra.persistence.postgres.models.conversation import MessageFeedbackORM
 
 
 class TrainingDataTraceRepository:
+    async def load_current_feedback(
+        self, db: AsyncSession, *, output_id: str
+    ) -> tuple[dict, ...]:
+        rows = (
+            await db.scalars(
+                select(MessageFeedbackORM).where(
+                    MessageFeedbackORM.message_id == output_id
+                )
+            )
+        ).all()
+        return tuple(
+            {
+                "feedback_id": row.feedback_id,
+                "user_id": row.user_id,
+                "output_id": row.message_id,
+                "rating": row.rating,
+                "reason": row.reason,
+                "comment": row.comment,
+                "response_digest": row.response_digest,
+                "updated_at": row.updated_at.isoformat(),
+            }
+            for row in rows
+        )
     async def load_completed_output(
         self,
         db: AsyncSession,

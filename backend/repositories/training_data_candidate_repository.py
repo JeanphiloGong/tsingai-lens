@@ -18,6 +18,8 @@ class TrainingDataCandidateRepository:
         *,
         candidate: RedactedCandidate,
         processing_revision: int,
+        feedback_revision: int | None,
+        feedback: list[dict],
         now: datetime,
     ) -> None:
         current = await db.scalar(
@@ -28,7 +30,14 @@ class TrainingDataCandidateRepository:
             )
             .with_for_update()
         )
-        if current is not None and current.processing_revision >= processing_revision:
+        if current is not None and (
+            processing_revision < current.processing_revision
+            or (
+                feedback_revision is not None
+                and current.feedback_revision is not None
+                and feedback_revision <= current.feedback_revision
+            )
+        ):
             return
         status = "ready" if not candidate.exclusions else "excluded"
         if current is None:
@@ -38,8 +47,10 @@ class TrainingDataCandidateRepository:
                     task_id=candidate.task_id,
                     output_id=candidate.output_id,
                     processing_revision=processing_revision,
+                    feedback_revision=feedback_revision,
                     status=status,
                     normalized_payload=candidate.payload,
+                    feedback=feedback,
                     redactions=list(candidate.redactions),
                     exclusions=list(candidate.exclusions),
                     completed_at=candidate.completed_at,
@@ -50,8 +61,11 @@ class TrainingDataCandidateRepository:
             )
             return
         current.processing_revision = processing_revision
+        if feedback_revision is not None:
+            current.feedback_revision = feedback_revision
         current.status = status
         current.normalized_payload = candidate.payload
+        current.feedback = feedback
         current.redactions = list(candidate.redactions)
         current.exclusions = list(candidate.exclusions)
         current.completed_at = candidate.completed_at

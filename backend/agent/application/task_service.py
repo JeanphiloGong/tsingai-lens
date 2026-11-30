@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 import logging
 
 from agent.repositories.task_repository import TaskRepository
@@ -39,6 +40,24 @@ class TaskService:
             limit=limit,
             offset=offset,
         )
+
+    async def stream_task(
+        self,
+        *,
+        conversation_id: str,
+        task_id: str,
+        user_id: str,
+        after_revision: int,
+    ) -> AsyncIterator[dict[str, object]]:
+        from agent.application.task_execution import task_execution
+
+        async for event in task_execution.stream_task(
+            conversation_id=conversation_id,
+            task_id=task_id,
+            user_id=user_id,
+            after_revision=after_revision,
+        ):
+            yield event
 
     async def stop(
         self, *, conversation_id: str, task_id: str, user_id: str, request_id: str

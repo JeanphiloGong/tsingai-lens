@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 from datetime import datetime
+from contextlib import suppress
 from hashlib import sha256
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+import asyncio
 from typing import Any
 import json
+import anyio
 from uuid import uuid4
 
 from agent.application.runner import DurableRunner, RunnerState
@@ -18,7 +21,12 @@ from agent.capabilities.research_tools import (
     skill_loader,
 )
 from agent.domain.models import AgentTask, Operation, TaskStep
-from agent.repositories.task_repository import TaskExecutionContext, TaskRepository
+from agent.repositories.task_repository import (
+    CheckpointConflict,
+    TaskBusyError,
+    TaskExecutionContext,
+    TaskRepository,
+)
 from agent.context.builder import ChatContextBuilder, ChatModelContext
 from agent.context.compaction import ContextCompactor
 from agent.context.derived import derive_execution_plan, derive_prior_reading_summary
@@ -111,6 +119,68 @@ class TaskExecution:
     def __init__(self, repository: TaskRepository, registry: CapabilityRegistry) -> None:
         self.repository = repository
         self.registry = registry
+
+    async def stream_task(
+        self,
+        *,
+        task_id: str,
+        user_id: str,
+        conversation_id: str,
+        after_revision: int,
+    ) -> AsyncIterator[dict[str, object]]:
+        snapshot = await self.repository.read_task(
+            conversation_id=conversation_id,
+            task_id=task_id,
+            user_id=user_id,
+            include_operations=True,
+        )
+        activities = []
+        for record in snapshot["operations"]:
+            operation = Operation(**record)
+            activities.append({
+                "operation_id": operation.operation_id,
+                "name": operation.name,
+                "status": operation.status,
+                **(operation_activity(operation) if operation.result else {}),
+            })
+        yield {
+            "event": "task.snapshot",
+            "task_id": task_id,
+            "checkpoint_revision": snapshot["checkpoint_revision"],
+            "status": snapshot["status"],
+            "final_message_id": snapshot["final_message_id"],
+            "operations": activities,
+        }
+        if snapshot["status"] in {"completed", "failed", "cancelled"}:
+            return
+
+        sender, receiver = anyio.create_memory_object_stream(0)
+
+        async def emit(event: dict[str, object]) -> None:
+            await sender.send(event)
+
+        async def execute() -> None:
+            async with sender:
+                try:
+                    await self.run_task(
+                        conversation_id=conversation_id,
+                        task_id=task_id,
+                        user_id=user_id,
+                        emit=emit,
+                    )
+                except (TaskBusyError, CheckpointConflict):
+                    return
+
+        execution = asyncio.create_task(execute())
+        try:
+            async with receiver:
+                async for event in receiver:
+                    yield event
+            await execution
+        finally:
+            execution.cancel()
+            with suppress(asyncio.CancelledError):
+                await execution
 
     async def run_task(
         self, *, task_id: str, user_id: str,

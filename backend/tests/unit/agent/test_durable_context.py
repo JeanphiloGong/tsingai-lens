@@ -101,7 +101,7 @@ class FixtureCompactionModel:
     def __init__(self, *, basis_message_id: str):
         self.basis_message_id = basis_message_id
 
-    async def complete_text(self, *, system_prompt, user_input, max_output_tokens):
+    async def respond_json(self, *, system_prompt, user_input, max_output_tokens):
         assert "OUTPUT_SCHEMA" in system_prompt
         assert max_output_tokens == 8192
         return json.dumps({

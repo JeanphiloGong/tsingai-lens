@@ -15,7 +15,7 @@ from domain.chat import ChatMessage
 
 
 class CompactionModel(Protocol):
-    async def complete_text(
+    async def respond_json(
         self,
         *,
         system_prompt: str,
@@ -52,7 +52,7 @@ class ContextCompactor:
                 for message in archived
             ],
         }
-        raw = await self.model.complete_text(
+        raw = await self.model.respond_json(
             system_prompt=RESEARCH_COMPACTION_SYSTEM_PROMPT,
             user_input=json.dumps(payload, ensure_ascii=False),
             max_output_tokens=8_192,

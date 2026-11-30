@@ -59,18 +59,40 @@ class OpenAIChatModel:
         system_prompt: str,
         user_input: str,
         max_output_tokens: int,
+        response_format: dict[str, str] | None = None,
     ) -> str:
-        completion = await self.client.chat.completions.create(
-            model=self.model,
-            messages=[
+        request: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_input},
             ],
-            max_completion_tokens=max_output_tokens,
-            timeout=min(45.0, self.request_timeout) if self.request_timeout is not None else 45.0,
+            "max_completion_tokens": max_output_tokens,
+            "timeout": min(45.0, self.request_timeout)
+            if self.request_timeout is not None
+            else 45.0,
+        }
+        if response_format is not None:
+            request["response_format"] = response_format
+        completion = await self.client.chat.completions.create(
+            **request,
         )
         record_llm_completion(completion, requested_model=self.model)
         return (completion.choices[0].message.content or "").strip()
+
+    async def respond_json(
+        self,
+        *,
+        system_prompt: str,
+        user_input: str,
+        max_output_tokens: int,
+    ) -> str:
+        return await self.complete_text(
+            system_prompt=system_prompt,
+            user_input=user_input,
+            max_output_tokens=max_output_tokens,
+            response_format={"type": "json_object"},
+        )
 
     async def respond(
         self,

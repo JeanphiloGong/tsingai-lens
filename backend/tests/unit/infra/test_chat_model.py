@@ -102,6 +102,22 @@ async def test_text_generation_passes_generic_prompt_and_input_without_research_
     assert RESEARCH_AGENT_SYSTEM_PROMPT not in request["messages"][0]["content"]
 
 
+async def test_json_generation_requests_object_response_without_tools():
+    client, completions = _client(_completion(content='{"scope":"same question"}'))
+    model = OpenAIChatModel(client=client, model="selected-research-model")
+
+    assert await model.respond_json(
+        system_prompt="Return JSON.",
+        user_input='{"question":"Summarize"}',
+        max_output_tokens=256,
+    ) == '{"scope":"same question"}'
+
+    request = completions.calls[0]
+    assert request["response_format"] == {"type": "json_object"}
+    assert "tools" not in request
+    assert "stream" not in request
+
+
 def _stream_chunk(
     *,
     content: str | None = None,

@@ -18,16 +18,11 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from agent_training_data.common.job_processor import process_job
 from agent_training_data.common.job_worker import run_forever
 from infra.persistence.database import AsyncSessionLocal, DatabaseSettings, build_database_engine
 
 logger = logging.getLogger(__name__)
-
-
-async def process_job(_job) -> None:
-    raise RuntimeError(
-        "training-data processor is not configured; implement Common V4 before enabling this worker"
-    )
 
 
 async def run(*, once: bool, interval_seconds: float, lease_seconds: float, heartbeat_seconds: float) -> None:

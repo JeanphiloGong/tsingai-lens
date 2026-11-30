@@ -39,9 +39,9 @@ cd backend
 ./.venv/bin/python scripts/run_training_data.py
 ```
 
-The entrypoint owns Job claim, heartbeat, retry, and fencing. Its processing
-callback is intentionally unavailable until Common V4 supplies normalization and
-redaction. Do not enable this process in deployment before that callback exists.
+The entrypoint owns Job claim, heartbeat, retry, fencing, normalization, and
+redaction. Enable it after applying the training-data migrations through the
+Candidate schema.
 
 ## Expert Gold Evaluation
 

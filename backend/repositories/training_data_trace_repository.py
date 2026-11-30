@@ -1,0 +1,128 @@
+"""Read completed Agent traces for offline training-data processing."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_training_data.common.trace import CompletedTaskTrace
+from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
+from infra.persistence.postgres.models.conversation import MessageORM
+
+
+class TrainingDataTraceRepository:
+    async def load_completed_output(
+        self,
+        db: AsyncSession,
+        *,
+        task_id: str,
+        output_id: str,
+    ) -> CompletedTaskTrace | None:
+        task = await db.scalar(
+            select(AgentTaskORM).where(
+                AgentTaskORM.task_id == task_id,
+                AgentTaskORM.status == "completed",
+            )
+        )
+        if task is None or task.finished_at is None:
+            return None
+        if task.session_id is not None:
+            return await self._load_conversation_trace(
+                db, task=task, output_id=output_id
+            )
+        return self._load_research_trace(task, output_id=output_id)
+
+    async def _load_conversation_trace(
+        self, db: AsyncSession, *, task: AgentTaskORM, output_id: str
+    ) -> CompletedTaskTrace | None:
+        output = await db.scalar(
+            select(MessageORM).where(
+                MessageORM.conversation_id == task.session_id,
+                MessageORM.message_id == output_id,
+                MessageORM.produced_by_task_id == task.task_id,
+                MessageORM.role == "assistant",
+            )
+        )
+        if output is None or task.final_message_id != output_id:
+            return None
+        messages = (
+            await db.scalars(
+                select(MessageORM)
+                .where(MessageORM.conversation_id == task.session_id)
+                .order_by(MessageORM.created_at, MessageORM.message_id)
+            )
+        ).all()
+        operations = (
+            await db.scalars(
+                select(AgentOperationORM)
+                .where(AgentOperationORM.task_id == task.task_id)
+                .order_by(AgentOperationORM.created_at, AgentOperationORM.operation_id)
+            )
+        ).all()
+        return CompletedTaskTrace(
+            task_id=task.task_id,
+            output_id=output_id,
+            messages=tuple(
+                {
+                    "message_id": item.message_id,
+                    "role": item.role,
+                    "content": item.content,
+                    "source_contexts": item.source_contexts,
+                    "citations": item.citations,
+                    "created_at": item.created_at.isoformat(),
+                }
+                for item in messages
+            ),
+            operations=tuple(
+                {
+                    "operation_id": item.operation_id,
+                    "name": item.name,
+                    "arguments": item.arguments,
+                    "status": item.status,
+                    "result": item.result,
+                    "error_code": item.error_code,
+                }
+                for item in operations
+            ),
+            tool_results=tuple(
+                {"operation_id": item.operation_id, "result": item.result}
+                for item in operations
+                if item.result is not None
+            ),
+            citations=tuple(output.citations or ()),
+            completed_at=task.finished_at,
+            task_family=task.trigger_kind,
+            origin="conversation",
+        )
+
+    @staticmethod
+    def _load_research_trace(
+        task: AgentTaskORM, *, output_id: str
+    ) -> CompletedTaskTrace | None:
+        messages = tuple(task.checkpoint.get("messages") or ())
+        output = next(
+            (item for item in messages if item.get("message_id") == output_id), None
+        )
+        if output is None or output.get("role") != "assistant":
+            return None
+        operations = tuple(task.checkpoint.get("operations") or ())
+        return CompletedTaskTrace(
+            task_id=task.task_id,
+            output_id=output_id,
+            messages=messages,
+            operations=operations,
+            tool_results=tuple(
+                {"operation_id": item.get("operation_id"), "result": item.get("result")}
+                for item in operations
+                if item.get("result") is not None
+            ),
+            citations=tuple(output.get("citations") or ()),
+            completed_at=task.finished_at,
+            task_family=task.trigger_kind,
+            origin="research",
+        )
+
+
+training_data_trace_repository = TrainingDataTraceRepository()
+
+__all__ = ["TrainingDataTraceRepository", "training_data_trace_repository"]

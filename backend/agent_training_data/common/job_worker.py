@@ -8,11 +8,12 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from infra.persistence.database import AsyncSessionLocal
+from sqlalchemy.ext.asyncio import AsyncSession
 from infra.persistence.postgres.models.training_data import TrainingDataJobORM
 from repositories.training_data_job_repository import training_data_job_repository
 
 logger = logging.getLogger(__name__)
-ProcessJob = Callable[[TrainingDataJobORM], Awaitable[None]]
+ProcessJob = Callable[[AsyncSession, TrainingDataJobORM], Awaitable[None]]
 
 
 async def _heartbeat_loop(
@@ -74,7 +75,17 @@ async def run_forever(
             )
         )
         try:
-            await process_job(job)
+            async with AsyncSessionLocal.begin() as db:
+                await process_job(db, job)
+                completed = await training_data_job_repository.complete(
+                    db,
+                    job_id=job.job_id,
+                    worker_id=worker_id,
+                    lease_version=job.lease_version,
+                    now=datetime.now(UTC),
+                )
+                if not completed:
+                    logger.warning("training-data completion lost lease job=%s", job.job_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -93,18 +104,6 @@ async def run_forever(
                 )
             if not updated:
                 logger.warning("training-data failure lost lease job=%s", job.job_id)
-        else:
-            now = datetime.now(UTC)
-            async with AsyncSessionLocal.begin() as db:
-                updated = await training_data_job_repository.complete(
-                    db,
-                    job_id=job.job_id,
-                    worker_id=worker_id,
-                    lease_version=job.lease_version,
-                    now=now,
-                )
-            if not updated:
-                logger.warning("training-data completion lost lease job=%s", job.job_id)
         finally:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)

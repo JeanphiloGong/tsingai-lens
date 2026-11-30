@@ -26,6 +26,7 @@ from infra.persistence.postgres.models.work_item import (
     WorkItemORM,
 )
 from infra.persistence.postgres.models.training_data import (
+    TrainingDataCandidateORM,
     TrainingDataFeedbackEventORM,
     TrainingDataJobORM,
 )
@@ -80,6 +81,7 @@ __all__ = [
     "ResearchWorkItemRevisionORM",
     "TrainingDataJobORM",
     "TrainingDataFeedbackEventORM",
+    "TrainingDataCandidateORM",
     "EvaluationGoldSetORM",
     "EvaluationPredictionSnapshotORM",
     "EvaluationRunORM",

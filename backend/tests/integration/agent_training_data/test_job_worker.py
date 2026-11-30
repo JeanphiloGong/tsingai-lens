@@ -33,7 +33,7 @@ async def test_worker_claims_and_completes_job(postgres_session_factory):
     await _insert_job(postgres_session_factory, job_id="worker-complete")
     processed: list[str] = []
 
-    async def process(job: TrainingDataJobORM) -> None:
+    async def process(_db, job: TrainingDataJobORM) -> None:
         processed.append(job.job_id)
 
     await run_forever(
@@ -60,7 +60,7 @@ async def test_worker_claims_and_completes_job(postgres_session_factory):
 async def test_worker_moves_repeated_failures_to_dead_letter(postgres_session_factory):
     await _insert_job(postgres_session_factory, job_id="worker-failure")
 
-    async def process(_job: TrainingDataJobORM) -> None:
+    async def process(_db, _job: TrainingDataJobORM) -> None:
         raise RuntimeError("normalization failed")
 
     for _ in range(3):

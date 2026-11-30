@@ -122,10 +122,10 @@ async def test_research_task_recovery_reuses_operation(
         handler=read_source,
     ),))
 
-    async def respond(self, context, operations):
+    async def respond(self, context, operations, *, context_state=None, **kwargs):
         assert context.work_item_id == "research-recovery-item"
         assert operations[0].result["data"] == {"hold_time_minutes": 30}
-        return ModelTurn(content="The Source reports a 30-minute hold."), "fixture"
+        return ModelTurn(content="The Source reports a 30-minute hold."), "fixture", context_state
 
     monkeypatch.setattr(TaskExecution, "respond", respond)
     with pytest.raises(ExecutionInterrupted):

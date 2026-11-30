@@ -12,7 +12,7 @@ from application.source.agent_workspace_service import (
 )
 from agent.tools.registry import ToolExecutionContext
 from agent.context.builder import ChatContextBuilder
-from agent.prompts import ResearchWorkingNotesModelOutput
+from agent.prompts.compaction import ResearchWorkingNotesModelOutput
 from domain.chat import ChatMessage, ChatMessageRole, ChatResourceRef, ChatToolResult
 
 

@@ -1,7 +1,7 @@
 from domain.chat import ChatMessage
 
 from agent.context.builder import ChatContextBuilder
-from agent.prompts import RESEARCH_AGENT_SYSTEM_PROMPT
+from agent.prompts.research import RESEARCH_AGENT_SYSTEM_PROMPT
 
 
 def test_agent_context_projects_current_request_and_agent_prompt() -> None:

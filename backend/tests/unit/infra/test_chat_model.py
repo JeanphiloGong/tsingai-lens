@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from agent.tools.registry import ToolSpec
-from agent.prompts import (
+from agent.prompts.research import (
     AGENT_MISSION,
     RESEARCH_AGENT_PROMPT_VERSION,
     RESEARCH_AGENT_SYSTEM_PROMPT,
@@ -166,7 +166,7 @@ async def test_chat_forwards_the_configured_reasoning_effort(monkeypatch, stream
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_context_compaction_uses_json_without_executable_tools(stream):
-    from agent.prompts import RESEARCH_COMPACTION_SYSTEM_PROMPT
+    from agent.prompts.compaction import RESEARCH_COMPACTION_SYSTEM_PROMPT
 
     client, completions = _client([_stream_chunk(content='{"checks": []}')] if stream
                                   else _completion(content='{"checks": []}'))

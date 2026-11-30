@@ -444,12 +444,20 @@ class TaskRepository:
             return revision
 
     async def record_model_failure(
-        self, *, task_id: str, expected_revision: int, error_code: str
+        self,
+        *,
+        task_id: str,
+        expected_revision: int,
+        error_code: str,
+        checkpoint: dict[str, Any] | None = None,
     ) -> None:
         async with AsyncSessionLocal() as db, db.begin():
             task = await self._lock_task_for_checkpoint(db, task_id)
             self._require_revision(task, expected_revision)
-            task.checkpoint = {**task.checkpoint, "error_code": error_code}
+            task.checkpoint = {
+                **(checkpoint if checkpoint is not None else task.checkpoint),
+                "error_code": error_code,
+            }
             task.checkpoint_revision += 1
             task.status = "interrupted"
             task.updated_at = _now()

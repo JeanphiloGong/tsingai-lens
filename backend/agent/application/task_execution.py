@@ -16,11 +16,18 @@ from agent.capabilities.research_tools import registry
 from agent.domain.models import AgentTask, Operation, TaskStep
 from agent.repositories.task_repository import TaskExecutionContext, TaskRepository
 from agent.context.builder import ChatContextBuilder, ChatModelContext
+from agent.context.compaction import ContextCompactor
+from agent.context.derived import derive_execution_plan, derive_prior_reading_summary
+from agent.context.state import ContextState
 from agent.application.answer_citations import bind_answer_citations
 from agent.application.execution_events import EventSink, operation_activity
 from agent.application.model import ModelResponseError, ModelTurn
-from agent.prompts import AGENT_MISSION, ANSWER_CITATION_INSTRUCTIONS, RESEARCH_TASK_MODEL
-from agent.prompts import RESEARCH_AGENT_PROMPT_VERSION
+from agent.prompts.citations import ANSWER_CITATION_INSTRUCTIONS
+from agent.prompts.research import (
+    AGENT_MISSION,
+    RESEARCH_AGENT_PROMPT_VERSION,
+    RESEARCH_TASK_MODEL,
+)
 from domain.chat import ChatMessage, ChatMessageRole
 from infra.llm.chat_model import OpenAIChatModel
 from infra.llm.model_credentials import decrypt_api_key, load_master_key
@@ -124,11 +131,21 @@ class TaskExecution:
                 context.checkpoint_revision,
             )
             checkpoint = context.checkpoint
+            operations = tuple(
+                Operation(**item) for item in checkpoint.get("operations", [])
+            )
+            context_state = ContextState.from_checkpoint(
+                checkpoint.get("context_state")
+            )
+            context_state = context_state.with_plan(
+                context_state.execution_plan or derive_execution_plan(operations)
+            ).with_reading_summary(
+                context_state.prior_reading_summary
+                or derive_prior_reading_summary(operations)
+            )
             state = RunnerState(
                 task=task,
-                operations=tuple(
-                    Operation(**item) for item in checkpoint.get("operations", [])
-                ),
+                operations=operations,
                 steps=tuple(TaskStep(**item) for item in checkpoint.get("steps", [])),
                 messages=tuple(checkpoint.get("messages", [])),
             )
@@ -213,6 +230,7 @@ class TaskExecution:
                         ],
                         "steps": [asdict(item) for item in steps],
                         "messages": checkpoint_messages,
+                        "context_state": context_state.to_checkpoint(),
                     },
                     status=next_state.task.status,
                 )
@@ -282,7 +300,7 @@ class TaskExecution:
                 )
 
             async def respond(operations: tuple[Operation, ...]) -> ModelTurn:
-                nonlocal context, turn_message_id, streamed
+                nonlocal context, context_state, turn_message_id, streamed
                 turn_message_id = f"msg_{uuid4().hex}"
                 streamed = False
 
@@ -292,9 +310,16 @@ class TaskExecution:
                     await publish("message.delta", message_id=turn_message_id, text=text)
 
                 if emit is None:
-                    turn, connection_id = await self.respond(context, operations)
+                    turn, connection_id, context_state = await self.respond(
+                        context, operations, context_state=context_state
+                    )
                 else:
-                    turn, connection_id = await self.respond(context, operations, text_delta_callback=delta)
+                    turn, connection_id, context_state = await self.respond(
+                        context,
+                        operations,
+                        context_state=context_state,
+                        text_delta_callback=delta,
+                    )
                 context = replace(context, model_connection_id=connection_id)
                 return turn
 
@@ -303,16 +328,32 @@ class TaskExecution:
                 final = await runner.run(state, user_id=user_id, workspace_id=context.workspace_id)
             except ModelResponseError as exc:
                 await self.repository.record_model_failure(
-                    task_id=task_id, expected_revision=expected_revision, error_code=exc.reason
+                    task_id=task_id,
+                    expected_revision=expected_revision,
+                    error_code=exc.reason,
+                    checkpoint={
+                        "operations": [asdict(item) for item in previous_state.operations],
+                        "steps": [asdict(item) for item in previous_state.steps],
+                        "messages": list(previous_state.messages),
+                        "context_state": context_state.to_checkpoint(),
+                    },
                 )
                 return "interrupted"
             return final.task.status
 
     async def respond(
         self, context: TaskExecutionContext, operations: tuple[Operation, ...],
-        *, text_delta_callback: Callable[[str], Awaitable[None]] | None = None,
+        *, context_state: ContextState | None = None,
+        text_delta_callback: Callable[[str], Awaitable[None]] | None = None,
         skill_texts: tuple[str, ...] = (),
-    ) -> tuple[ModelTurn, str]:
+    ) -> tuple[ModelTurn, str, ContextState]:
+        context_state = context_state or ContextState()
+        derived_plan = derive_execution_plan(operations)
+        if derived_plan is not None:
+            context_state = context_state.with_plan(derived_plan)
+        derived_reading = derive_prior_reading_summary(operations)
+        if derived_reading != "[]":
+            context_state = context_state.with_reading_summary(derived_reading)
         connection_id = context.model_connection_id
         if connection_id is None:
             choices = await ModelConnectionRepo.list_enabled()
@@ -382,6 +423,9 @@ class TaskExecution:
             max_context_tokens=connection.context_window_tokens or 200_000,
             model_call_session_id=context.conversation_id,
             model_call_work_item_id=context.work_item_id,
+            working_summary=context_state.working_summary,
+            prior_reading_summary=context_state.prior_reading_summary,
+            execution_plan=context_state.execution_plan,
             model_call_observer=RepositoryModelCallObserver(
                 self.repository, model_connection_id=connection.connection_id, task_id=context.task_id,
             ),
@@ -394,12 +438,77 @@ class TaskExecution:
             history = builder.for_model(
                 tuple(messages), active_user_message_id=context.trigger_message_id,
                 max_input_tokens=history_budget,
+                working_summary=context_state.working_summary,
             )
-        except ValueError as exc:
-            raise ModelResponseError(str(exc), reason="context_budget", retryable=False) from exc
+        except ValueError:
+            active_message = next(
+                (
+                    item for item in messages
+                    if item.message_id == context.trigger_message_id
+                ),
+                messages[-1],
+            )
+            batch = builder.compaction_batch(
+                active_message,
+                builder._groups(tuple(messages)),
+                context_limit=required_context.max_context_tokens,
+                system_prompt=system_prompt,
+                working_summary=context_state.working_summary,
+                execution_plan=context_state.execution_plan,
+            )
+            model = OpenAIChatModel(
+                base_url=connection.base_url,
+                api_key=api_key,
+                model=connection.model,
+                request_timeout=connection.request_timeout_seconds or 120,
+            )
+            try:
+                summary, message_ids = await ContextCompactor(model).compact(
+                    active_request=active_message,
+                    archived_messages=batch,
+                    previous_summary=context_state.working_summary,
+                    previous_message_ids=context_state.compacted_message_ids,
+                )
+            except Exception as exc:
+                await model.aclose()
+                raise ModelResponseError(
+                    "The research context could not be compacted.",
+                    reason="context_compaction_failed",
+                    retryable=False,
+                ) from exc
+            await model.aclose()
+            context_state = context_state.with_summary(
+                summary=summary,
+                message_ids=message_ids,
+            )
+            required_context = replace(
+                required_context,
+                working_summary=context_state.working_summary,
+            )
+            history_budget = builder.input_budget(
+                context_limit=required_context.max_context_tokens,
+                output_limit=output_limit,
+                system_prompt=system_prompt,
+                tool_schemas=tool_schemas,
+                required_context=required_context,
+            )
+            try:
+                history = builder.for_model(
+                    tuple(messages),
+                    active_user_message_id=context.trigger_message_id,
+                    max_input_tokens=history_budget,
+                    working_summary=context_state.working_summary,
+                )
+            except ValueError as exc:
+                raise ModelResponseError(
+                    str(exc), reason="context_budget", retryable=False
+                ) from exc
         model_context = replace(
             required_context, messages=history.messages, active_user_message_id=history.active_user_message_id,
             rollover_summary=history.rollover_summary,
+            working_summary=context_state.working_summary,
+            prior_reading_summary=context_state.prior_reading_summary,
+            execution_plan=context_state.execution_plan,
             operation_messages=tuple(operation_messages),
         )
         model = OpenAIChatModel(
@@ -431,7 +540,7 @@ class TaskExecution:
                     usage=turn.usage,
                 )
             turn = replace(turn, content=content, citations=citations)
-        return turn, connection.connection_id
+        return turn, connection.connection_id, context_state
 
 
 task_repository = TaskRepository()

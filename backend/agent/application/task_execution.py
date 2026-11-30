@@ -182,6 +182,63 @@ class TaskExecution:
             with suppress(asyncio.CancelledError):
                 await execution
 
+    async def stream_research_task(
+        self,
+        *,
+        work_item_id: str,
+        task_id: str,
+        user_id: str,
+        after_revision: int,
+    ) -> AsyncIterator[dict[str, object]]:
+        snapshot = await self.repository.read_research_task(
+            work_item_id=work_item_id,
+            task_id=task_id,
+            user_id=user_id,
+        )
+        activities = []
+        for record in snapshot["operations"]:
+            operation = Operation(**record)
+            activities.append({
+                "operation_id": operation.operation_id,
+                "name": operation.name,
+                "status": operation.status,
+                **(operation_activity(operation) if operation.result else {}),
+            })
+        yield {
+            "event": "task.snapshot",
+            "task_id": task_id,
+            "work_item_id": work_item_id,
+            "sequence": 0,
+            "checkpoint_revision": snapshot["checkpoint_revision"],
+            "status": snapshot["status"],
+            "operations": activities,
+        }
+        if snapshot["status"] in {"completed", "failed", "cancelled"}:
+            return
+
+        sender, receiver = anyio.create_memory_object_stream(0)
+
+        async def emit(event: dict[str, object]) -> None:
+            await sender.send({**event, "work_item_id": work_item_id})
+
+        async def execute() -> None:
+            async with sender:
+                try:
+                    await self.run_task(task_id=task_id, user_id=user_id, emit=emit)
+                except (TaskBusyError, CheckpointConflict):
+                    return
+
+        execution = asyncio.create_task(execute())
+        try:
+            async with receiver:
+                async for event in receiver:
+                    yield event
+            await execution
+        finally:
+            execution.cancel()
+            with suppress(asyncio.CancelledError):
+                await execution
+
     async def run_task(
         self, *, task_id: str, user_id: str,
         conversation_id: str | None = None, resume_revision: int | None = None,

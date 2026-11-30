@@ -234,9 +234,24 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
         assert record.action == "discover_candidates"
         assert record.checkpoint == {}
 
+        snapshot = await task_repository.read_research_task(
+            work_item_id=item.work_item_id,
+            task_id="task_research_1",
+            user_id="owner",
+        )
+        assert snapshot["status"] == "accepted"
+        assert snapshot["checkpoint_revision"] == 0
+        assert snapshot["operations"] == []
+
         with pytest.raises(TaskNotFound):
             await task_repository.load_research_for_execution(
                 task_id="task_research_1", user_id="other"
+            )
+        with pytest.raises(TaskNotFound):
+            await task_repository.read_research_task(
+                work_item_id=item.work_item_id,
+                task_id="task_research_1",
+                user_id="other",
             )
 
         with pytest.raises(IntegrityError):

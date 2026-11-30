@@ -333,6 +333,51 @@ class TaskRepository:
                 model_connection_id=task.model_connection_id,
             )
 
+    async def read_research_task(
+        self, *, work_item_id: str, task_id: str, user_id: str
+    ) -> dict[str, object]:
+        async with AsyncSessionLocal() as db:
+            row = (
+                await db.execute(
+                    select(AgentTaskORM, ResearchWorkItemTaskORM, WorkItemORM.workspace_id)
+                    .join(
+                        ResearchWorkItemTaskORM,
+                        ResearchWorkItemTaskORM.task_id == AgentTaskORM.task_id,
+                    )
+                    .join(
+                        WorkItemORM,
+                        WorkItemORM.work_item_id == ResearchWorkItemTaskORM.work_item_id,
+                    )
+                    .join(
+                        WorkspaceORM,
+                        WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
+                    )
+                    .where(
+                        AgentTaskORM.task_id == task_id,
+                        ResearchWorkItemTaskORM.work_item_id == work_item_id,
+                        AgentTaskORM.session_id.is_(None),
+                        WorkspaceORM.owner_user_id == user_id,
+                    )
+                )
+            ).one_or_none()
+            if row is None:
+                raise TaskNotFound("task not found")
+            task, association, workspace_id = row
+            return {
+                "task_id": task.task_id,
+                "work_item_id": association.work_item_id,
+                "workspace_id": workspace_id,
+                "stage": association.stage,
+                "action": association.action,
+                "status": task.status,
+                "error_code": task.checkpoint.get("error_code"),
+                "checkpoint_revision": task.checkpoint_revision,
+                "operations": task.checkpoint.get("operations", []),
+                "final_message_id": None,
+                "started_at": task.started_at,
+                "updated_at": task.updated_at,
+            }
+
     async def load_for_execution(
         self, *, task_id: str, user_id: str
     ) -> TaskExecutionContext:

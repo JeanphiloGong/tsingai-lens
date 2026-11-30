@@ -47,3 +47,13 @@ assistant outputs associated with `task_id` and `work_item_id`, alongside their
 Operation and Tool Result trace. Their model context comes from the Work Item
 inputs, Research revisions, and checkpoint. ModelCall audit rows use
 `work_item_id` when `session_id` is absent.
+
+## Timeline projection
+
+The Work Item timeline reads user Messages from its timeline Conversation and
+assistant output messages from the associated Task checkpoints. It de-duplicates
+by `message_id` and orders the combined read model by creation time. A live
+assistant response is shown through `message.delta`; after refresh, the
+checkpoint projection supplies the committed output. This projection does not
+create a second Conversation message or advance a Research revision. Research
+Service still validates a Task result before accepting a scientific revision.

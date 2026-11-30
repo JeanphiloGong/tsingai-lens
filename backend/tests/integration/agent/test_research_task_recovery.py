@@ -155,3 +155,19 @@ async def test_research_task_recovery_reuses_operation(
     assert task.final_message_id is None
     assert len(operations) == 1
     assert messages == []
+
+    events = [
+        event
+        async for event in TaskExecution(repository, registry).stream_research_task(
+            work_item_id="research-recovery-item",
+            task_id="research-recovery-task",
+            user_id=owner["user_id"],
+            after_revision=0,
+        )
+    ]
+    assert events[0]["event"] == "task.snapshot"
+    assert events[0]["sequence"] == 0
+    assert events[0]["status"] == "completed"
+    assert events[0]["checkpoint_revision"] > 0
+    assert len(events[0]["operations"]) == 1
+    assert len(events) == 1

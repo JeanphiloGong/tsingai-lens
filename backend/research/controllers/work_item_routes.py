@@ -1,9 +1,12 @@
 from typing import Annotated
 from datetime import datetime
+import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from agent.application.task_execution import task_execution
 from controllers.dependencies.auth import get_current_user_id
 from conversation.application.send_message import conversation_service
 from research.repositories.work_item_repository import WorkItemRepository
@@ -141,4 +144,34 @@ async def send_timeline_message(
             "trigger_message_id": accepted.trigger_message_id,
             "status": accepted.status,
         }
+    )
+
+
+@router.get("/research-work-items/{work_item_id}/tasks/{task_id}/events")
+async def work_item_task_events(
+    work_item_id: str,
+    task_id: str,
+    user_id: UserId,
+    after_revision: Annotated[int, Query(ge=0)] = 0,
+) -> StreamingResponse:
+    def frame(event: dict[str, object]) -> str:
+        event_name = str(event["event"])
+        return (
+            f"event: {event_name}\n"
+            f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        )
+
+    async def body():
+        async for event in task_execution.stream_research_task(
+            work_item_id=work_item_id,
+            task_id=task_id,
+            user_id=user_id,
+            after_revision=after_revision,
+        ):
+            yield frame(event)
+
+    return StreamingResponse(
+        body(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

@@ -29,6 +29,7 @@ The Workspace list, expanded detail, activity, and actions belong to the Workben
 | `GET` | `/api/v1/research-work-items/{work_item_id}` | Read Work Item detail |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/activity` | Read stage and Task activity |
 | `POST` | `/api/v1/research-work-items/{work_item_id}/actions` | Select an Objective or advance a stage |
+| `GET` | `/api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events` | Stream one Work Item Task |
 
 ## Create request
 
@@ -83,6 +84,31 @@ content or runtime details.
 List responses may omit activity and internal runtime fields. Detail and
 activity responses must not return raw Operation arguments, ModelCall requests,
 hidden reasoning, or complete tool results.
+
+## Work Item Task events
+
+The Task event route uses Server-Sent Events. Every connection starts with a
+`task.snapshot` containing the current `checkpoint_revision`, status, and safe
+Operation summaries. An active Task then emits events as committed checkpoints
+advance:
+
+| Event | Purpose |
+| --- | --- |
+| `task.snapshot` | Current recoverable Task state |
+| `message.delta` | Assistant text increment |
+| `operation.requested` | A new Operation checkpoint |
+| `operation.started` | Operation execution began |
+| `operation.completed` | Safe Operation summary after commit |
+| `operation.failed` | Operation failure code and summary |
+| `message.citation` | A persisted, authorized citation |
+| `message.completed` | Final assistant output committed to the checkpoint |
+
+`sequence` orders events within one connection. `checkpoint_revision` identifies
+the persisted recovery point and is independent of `sequence`. The route checks
+Work Item ownership and Task association before opening the stream. It never
+returns raw tool arguments, ModelCall requests, hidden reasoning, or full
+checkpoint contents. A terminal Task returns its snapshot and the client reads
+the final assistant output from the Work Item timeline projection.
 
 ## Stage actions
 

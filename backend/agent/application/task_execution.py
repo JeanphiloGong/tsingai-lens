@@ -19,6 +19,7 @@ from agent.context.builder import ChatContextBuilder, ChatModelContext
 from agent.context.compaction import ContextCompactor
 from agent.context.derived import derive_execution_plan, derive_prior_reading_summary
 from agent.context.state import ContextState
+from agent.skills.snapshots import snapshots_from_checkpoint, snapshots_to_checkpoint
 from agent.application.answer_citations import bind_answer_citations
 from agent.application.execution_events import EventSink, operation_activity
 from agent.application.model import ModelResponseError, ModelTurn
@@ -143,6 +144,10 @@ class TaskExecution:
                 context_state.prior_reading_summary
                 or derive_prior_reading_summary(operations)
             )
+            skill_snapshots = snapshots_from_checkpoint(
+                checkpoint.get("skill_snapshots")
+            )
+            skill_texts = tuple(snapshot.text for snapshot in skill_snapshots)
             state = RunnerState(
                 task=task,
                 operations=operations,
@@ -231,6 +236,7 @@ class TaskExecution:
                         "steps": [asdict(item) for item in steps],
                         "messages": checkpoint_messages,
                         "context_state": context_state.to_checkpoint(),
+                        "skill_snapshots": snapshots_to_checkpoint(skill_snapshots),
                     },
                     status=next_state.task.status,
                 )
@@ -311,13 +317,17 @@ class TaskExecution:
 
                 if emit is None:
                     turn, connection_id, context_state = await self.respond(
-                        context, operations, context_state=context_state
+                        context,
+                        operations,
+                        context_state=context_state,
+                        skill_texts=skill_texts,
                     )
                 else:
                     turn, connection_id, context_state = await self.respond(
                         context,
                         operations,
                         context_state=context_state,
+                        skill_texts=skill_texts,
                         text_delta_callback=delta,
                     )
                 context = replace(context, model_connection_id=connection_id)
@@ -336,6 +346,7 @@ class TaskExecution:
                         "steps": [asdict(item) for item in previous_state.steps],
                         "messages": list(previous_state.messages),
                         "context_state": context_state.to_checkpoint(),
+                        "skill_snapshots": snapshots_to_checkpoint(skill_snapshots),
                     },
                 )
                 return "interrupted"

@@ -244,10 +244,16 @@ class ChatModelCallORM(Base):
     )
 
     call_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    session_id: Mapped[str] = mapped_column(
+    session_id: Mapped[str | None] = mapped_column(
         String(128),
         ForeignKey("chat_conversations.conversation_id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+        index=True,
+    )
+    work_item_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("research_work_items.work_item_id", ondelete="CASCADE"),
+        nullable=True,
         index=True,
     )
     trigger_message_id: Mapped[str | None] = mapped_column(

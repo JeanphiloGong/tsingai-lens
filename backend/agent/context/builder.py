@@ -32,6 +32,7 @@ class ChatModelContext:
     model_call_purpose: str = "decision"
     model_call_response_message_id: str | None = None
     model_call_session_id: str | None = None
+    model_call_work_item_id: str | None = None
     operation_messages: tuple[dict[str, Any], ...] = ()
 
     skill_texts: tuple[str, ...] = ()

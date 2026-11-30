@@ -47,8 +47,12 @@ class TaskResumeConflict(ValueError):
 @dataclass(frozen=True)
 class TaskExecutionContext:
     task_id: str
-    conversation_id: str
+    conversation_id: str | None
     workspace_id: str
+    work_item_id: str | None
+    work_item_revision: int | None
+    stage: str | None
+    action: str | None
     trigger_message_id: str | None
     status: str
     checkpoint_revision: int
@@ -121,7 +125,8 @@ class TaskRepository:
         self,
         *,
         task_id: str,
-        conversation_id: str,
+        conversation_id: str | None,
+        work_item_id: str | None = None,
         call_id: str,
         trigger_message_id: str | None,
         response_message_id: str | None,
@@ -130,6 +135,8 @@ class TaskRepository:
         request: dict[str, Any],
         request_digest: str,
     ) -> None:
+        if (conversation_id is None) == (work_item_id is None):
+            raise ValueError("exactly one ModelCall owner is required")
         async with AsyncSessionLocal() as db, db.begin():
             sequence = await db.scalar(
                 select(func.coalesce(func.max(ChatModelCallORM.sequence) + 1, 0))
@@ -139,6 +146,7 @@ class TaskRepository:
                 call_id=call_id,
                 task_id=task_id,
                 session_id=conversation_id,
+                work_item_id=work_item_id,
                 sequence=sequence,
                 trigger_message_id=trigger_message_id,
                 response_message_id=response_message_id,
@@ -312,6 +320,32 @@ class TaskRepository:
     async def load_for_execution(
         self, *, task_id: str, user_id: str
     ) -> TaskExecutionContext:
+        async with AsyncSessionLocal() as db:
+            work_item_id = await db.scalar(
+                select(AgentTaskORM.work_item_id).where(
+                    AgentTaskORM.task_id == task_id
+                )
+            )
+        if work_item_id is not None:
+            record = await self.load_research_for_execution(
+                task_id=task_id,
+                user_id=user_id,
+            )
+            return TaskExecutionContext(
+                task_id=record.task_id,
+                conversation_id=None,
+                workspace_id=record.workspace_id,
+                work_item_id=record.work_item_id,
+                work_item_revision=record.work_item_revision,
+                stage=record.stage,
+                action=record.action,
+                trigger_message_id=None,
+                status=record.status,
+                checkpoint_revision=record.checkpoint_revision,
+                checkpoint=record.checkpoint,
+                model_connection_id=record.model_connection_id,
+                messages=tuple(record.checkpoint.get("messages", [])),
+            )
         async with AsyncSessionLocal() as db, db.begin():
             row = (
                 await db.execute(
@@ -360,6 +394,10 @@ class TaskRepository:
                 task_id=task.task_id,
                 conversation_id=task.session_id,
                 workspace_id=workspace_id,
+                work_item_id=None,
+                work_item_revision=None,
+                stage=None,
+                action=None,
                 trigger_message_id=task.trigger_message_id,
                 status=task.status,
                 checkpoint_revision=task.checkpoint_revision,
@@ -690,6 +728,45 @@ class TaskRepository:
             task.updated_at = _now()
             return self._task_payload(task)
 
+    async def resume_research_task(
+        self,
+        *,
+        task_id: str,
+        user_id: str,
+        expected_checkpoint_revision: int,
+    ) -> dict[str, object]:
+        async with AsyncSessionLocal() as db, db.begin():
+            row = (
+                await db.execute(
+                    select(AgentTaskORM, WorkItemORM.workspace_id)
+                    .join(
+                        WorkItemORM,
+                        WorkItemORM.work_item_id == AgentTaskORM.work_item_id,
+                    )
+                    .join(
+                        WorkspaceORM,
+                        WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
+                    )
+                    .where(
+                        AgentTaskORM.task_id == task_id,
+                        AgentTaskORM.session_id.is_(None),
+                        WorkspaceORM.owner_user_id == user_id,
+                    )
+                    .with_for_update()
+                )
+            ).one_or_none()
+            if row is None:
+                raise TaskNotFound("task not found")
+            task, _ = row
+            if task.checkpoint_revision != expected_checkpoint_revision:
+                raise CheckpointConflict("checkpoint revision is stale")
+            if task.status not in {"interrupted", "accepted", "running"}:
+                raise TaskResumeConflict("task is not resumable")
+            task.status = "running"
+            task.checkpoint_revision += 1
+            task.updated_at = _now()
+            return self._task_payload(task)
+
     @staticmethod
     def _task_payload(
         task: AgentTaskORM, active_operation_id: str | None = None
@@ -697,6 +774,8 @@ class TaskRepository:
         return {
             "task_id": task.task_id,
             "conversation_id": task.session_id,
+            "work_item_id": task.work_item_id,
+            "work_item_revision": task.work_item_revision,
             "trigger_message_id": task.trigger_message_id,
             "final_message_id": task.final_message_id,
             "status": task.status,
@@ -722,7 +801,7 @@ class TaskRepository:
         async with AsyncSessionLocal() as db, db.begin():
             task = await self._lock_task_for_checkpoint(db, task_id)
             self._require_revision(task, expected_revision)
-            if message is not None:
+            if message is not None and task.session_id is not None:
                 await self._insert_message(db, task, message)
                 await db.flush()
             if operation is not None:
@@ -736,7 +815,7 @@ class TaskRepository:
             task.updated_at = _now()
             if status in {"completed", "failed", "cancelled"}:
                 task.finished_at = task.finished_at or _now()
-            if message is not None:
+            if message is not None and task.session_id is not None:
                 task.checkpoint_message_id = message["message_id"]
                 if status == "completed":
                     task.final_message_id = message["message_id"]
@@ -759,7 +838,17 @@ class TaskRepository:
             select(AgentTaskORM.session_id).where(AgentTaskORM.task_id == task_id)
         )
         if conversation_id is None:
-            raise TaskNotFound("task not found")
+            task = await self._locked_task(db, task_id)
+            work_item = await db.scalar(
+                select(WorkItemORM).where(
+                    WorkItemORM.work_item_id == task.work_item_id
+                ).with_for_update()
+            )
+            if work_item is None:
+                raise TaskNotFound("task work item not found")
+            if task.status == "cancelled":
+                raise CheckpointConflict("task was cancelled")
+            return task
         conversation = await db.scalar(
             select(ConversationORM)
             .where(ConversationORM.conversation_id == conversation_id)

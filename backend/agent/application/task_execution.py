@@ -39,7 +39,8 @@ class RepositoryModelCallObserver:
     async def start(
         self,
         *,
-        session_id: str,
+        session_id: str | None,
+        work_item_id: str | None = None,
         trigger_message_id: str | None,
         response_message_id: str | None,
         purpose: str,
@@ -54,6 +55,7 @@ class RepositoryModelCallObserver:
         await self.repository.start_model_call(
             task_id=self.task_id,
             conversation_id=session_id,
+            work_item_id=work_item_id,
             call_id=call_id,
             trigger_message_id=trigger_message_id,
             response_message_id=response_message_id,
@@ -99,10 +101,16 @@ class TaskExecution:
     ) -> str:
         async with self.repository.execution_lock(task_id):
             if resume_revision is not None:
-                await self.repository.resume_task(
-                    conversation_id=conversation_id, task_id=task_id, user_id=user_id,
-                    expected_checkpoint_revision=resume_revision,
-                )
+                if conversation_id is None:
+                    await self.repository.resume_research_task(
+                        task_id=task_id, user_id=user_id,
+                        expected_checkpoint_revision=resume_revision,
+                    )
+                else:
+                    await self.repository.resume_task(
+                        conversation_id=conversation_id, task_id=task_id, user_id=user_id,
+                        expected_checkpoint_revision=resume_revision,
+                    )
             context = await self.repository.load_for_execution(
                 task_id=task_id, user_id=user_id
             )
@@ -373,6 +381,7 @@ class TaskExecution:
             skill_texts=skill_texts,
             max_context_tokens=connection.context_window_tokens or 200_000,
             model_call_session_id=context.conversation_id,
+            model_call_work_item_id=context.work_item_id,
             model_call_observer=RepositoryModelCallObserver(
                 self.repository, model_connection_id=connection.connection_id, task_id=context.task_id,
             ),

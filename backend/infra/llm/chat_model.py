@@ -122,7 +122,7 @@ class OpenAIChatModel:
             session_id = context.model_call_session_id or next(
                 (message.session_id for message in context.messages), ""
             )
-            if not session_id:
+            if not session_id and not context.model_call_work_item_id:
                 raise ModelResponseError(
                     "The model call has no conversation identity.",
                     reason="model_call_identity_missing",
@@ -130,7 +130,8 @@ class OpenAIChatModel:
                 )
             request_snapshot = _json_snapshot(provider_request)
             call_id = await observer.start(
-                session_id=session_id,
+                session_id=session_id or None,
+                work_item_id=context.model_call_work_item_id,
                 trigger_message_id=context.active_user_message_id,
                 response_message_id=context.model_call_response_message_id,
                 purpose=context.model_call_purpose,

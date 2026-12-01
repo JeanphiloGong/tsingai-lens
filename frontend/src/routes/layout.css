@@ -46,6 +46,30 @@
 	--shadow-sm: 0 4px 12px rgba(15, 23, 42, 0.06);
 	--shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
 
+	--font-ui:
+		'Inter', 'Manrope', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Avenir Next', 'Segoe UI',
+		sans-serif;
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 20px;
+	--space-6: 24px;
+	--focus-ring: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 28%, transparent);
+	--motion-fast: 140ms;
+	--motion-normal: 220ms;
+	--ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--evidence-verified-text: var(--success-text);
+	--evidence-verified-bg: var(--success-bg);
+	--evidence-preview-text: var(--warning-text);
+	--evidence-preview-bg: var(--warning-bg);
+	--evidence-unconfirmed-text: var(--warning-text);
+	--evidence-unconfirmed-bg: var(--warning-bg);
+	--evidence-failed-text: var(--danger-text);
+	--evidence-failed-bg: var(--danger-bg);
+	--evidence-active-text: var(--info-text);
+	--evidence-active-bg: var(--info-bg);
+
 	--color-ink: var(--text-primary);
 	--color-muted: var(--text-secondary);
 	--color-subtle: var(--text-tertiary);
@@ -108,6 +132,7 @@
 	--color-line: rgba(122, 145, 185, 0.2);
 	--shadow-soft: 0 24px 60px rgba(4, 8, 16, 0.65);
 	--shadow-tight: 0 12px 30px rgba(4, 8, 16, 0.45);
+	--focus-ring: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 42%, transparent);
 	color-scheme: dark;
 }
 
@@ -120,9 +145,7 @@
 body {
 	margin: 0;
 	min-height: 100%;
-	font-family:
-		'Inter', 'Manrope', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Avenir Next', 'Segoe UI',
-		sans-serif;
+	font-family: var(--font-ui);
 	color: var(--color-ink);
 	background: var(--color-bg);
 	line-height: 1.6;
@@ -164,6 +187,7 @@ textarea {
 :focus-visible {
 	outline: 2px solid var(--brand-primary);
 	outline-offset: 2px;
+	box-shadow: var(--focus-ring);
 }
 
 .app-shell {
@@ -381,7 +405,7 @@ textarea {
 
 .data-row--clickable {
 	cursor: pointer;
-	transition: background 0.2s ease;
+	transition: background var(--motion-normal) var(--ease-standard);
 }
 
 .data-row--clickable:hover {
@@ -481,7 +505,7 @@ textarea {
 	justify-content: center;
 	font-size: 0.85rem;
 	cursor: pointer;
-	transition: all 0.2s ease;
+	transition: all var(--motion-normal) var(--ease-standard);
 }
 
 .modal-close:hover {
@@ -1077,9 +1101,9 @@ textarea {
 .link-card {
 	cursor: pointer;
 	transition:
-		transform 0.2s ease,
-		box-shadow 0.2s ease,
-		border-color 0.2s ease;
+		transform var(--motion-normal) var(--ease-standard),
+		box-shadow var(--motion-normal) var(--ease-standard),
+		border-color var(--motion-normal) var(--ease-standard);
 }
 
 .link-card:hover {
@@ -1134,8 +1158,8 @@ textarea {
 	border: 1px solid var(--border-strong);
 	background: #fff;
 	transition:
-		border 0.2s ease,
-		box-shadow 0.2s ease;
+		border var(--motion-normal) var(--ease-standard),
+		box-shadow var(--motion-normal) var(--ease-standard);
 }
 
 :root[data-theme='dark'] .subnav,
@@ -1239,9 +1263,9 @@ textarea {
 	font-weight: 600;
 	cursor: pointer;
 	transition:
-		transform 0.2s ease,
-		box-shadow 0.2s ease,
-		background 0.2s ease;
+		transform var(--motion-normal) var(--ease-standard),
+		box-shadow var(--motion-normal) var(--ease-standard),
+		background var(--motion-normal) var(--ease-standard);
 	background: #fff;
 	color: var(--color-ink);
 }
@@ -1668,9 +1692,9 @@ textarea {
 	justify-content: center;
 	cursor: pointer;
 	transition:
-		background 0.18s ease,
-		border-color 0.18s ease,
-		box-shadow 0.18s ease;
+		background var(--motion-fast) var(--ease-standard),
+		border-color var(--motion-fast) var(--ease-standard),
+		box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .login-shell {
@@ -1993,8 +2017,8 @@ textarea {
 	cursor: pointer;
 	list-style: none;
 	transition:
-		background 0.18s ease,
-		color 0.18s ease;
+		background var(--motion-fast) var(--ease-standard),
+		color var(--motion-fast) var(--ease-standard);
 }
 
 .workspace-tabs a:hover,
@@ -2914,6 +2938,11 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
+	:root {
+		--motion-fast: 1ms;
+		--motion-normal: 1ms;
+	}
+
 	.fade-up {
 		animation: none;
 	}

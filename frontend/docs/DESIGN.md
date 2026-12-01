@@ -40,6 +40,11 @@ spacing:
   control: '12px'
   group: '16px'
   panel: '20px'
+runtimeTokens:
+  spacing: '--space-1 through --space-6'
+  focus: '--focus-ring'
+  motion: '--motion-fast, --motion-normal, --ease-standard'
+  evidence: '--evidence-verified-*, --evidence-preview-*, --evidence-unconfirmed-*, --evidence-failed-*, --evidence-active-*'
 components:
   button-primary:
     backgroundColor: '{colors.brand-primary}'
@@ -69,10 +74,9 @@ source locations carry the product's character; the application shell should
 make those artifacts easy to reach.
 
 This is an extraction from the current implementation, not a new visual identity.
-[layout.css](../src/routes/layout.css) owns runtime tokens and global primitives;
-this document records their use. The frontmatter records observed values, not an
-additional stylesheet. Spacing names describe recurring measurements rather than
-new CSS variables. The [component sidecar](.impeccable/design.json) contains
+`layout.css` owns the runtime spacing, focus, motion and evidence-state tokens
+listed in the frontmatter, and this document records their use. The frontmatter
+records observed values, not an additional stylesheet. The [component sidecar](.impeccable/design.json) contains
 illustrative snippets; application code remains in its existing owning files.
 
 ## Colors

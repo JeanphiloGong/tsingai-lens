@@ -16,6 +16,7 @@
 		type Workspace
 	} from '$lib/workspace/workspaces';
 	import { language, t } from './_shared/i18n';
+	import { permissionState } from './_shared/permissions';
 	import { prepareWorkspaceDocument } from './_shared/pipelineRuns';
 
 	const statusFilters = ['all', 'complete', 'ready', 'processing', 'attention'] as const;
@@ -64,6 +65,9 @@
 	$: locale = $language === 'zh' ? 'zh-CN' : 'en-US';
 	$: sortedWorkspaces = [...$workspaces].sort(compareWorkspacesByUpdated);
 	$: latestWorkspaceId = sortedWorkspaces[0]?.workspace_id ?? '';
+	$: canReadDataset =
+		$permissionState.status === 'ready' &&
+		$permissionState.codes.includes('training_data.read');
 	$: visibleWorkspaces = sortedWorkspaces.filter((workspace) => {
 		const query = searchTerm.trim().toLowerCase();
 		const matchesQuery =
@@ -635,7 +639,7 @@
 	</summary>
 	<div class="future-grid">
 		{#each futureCards as card (card.key)}
-			{#if card.key === 'dataset'}
+			{#if card.key === 'dataset' && canReadDataset}
 				<a class="future-card future-card--link" href={resolve('/dataset')}>
 					<div class="future-card__icon" aria-hidden="true">{card.icon}</div>
 					<h3>{$t(`home.future.${card.key}.title`)}</h3>

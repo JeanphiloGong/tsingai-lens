@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { errorMessage } from '../_shared/api';
 	import {
 		createSftExport,
@@ -9,6 +10,7 @@
 		type SftCandidateFilters
 	} from '../_shared/trainingData';
 	import { t } from '../_shared/i18n';
+	import { permissionState } from '../_shared/permissions';
 
 	const PAGE_SIZE = 25;
 	let candidates: SftCandidate[] = [];
@@ -23,15 +25,26 @@
 	let requestToken = 0;
 	let exporting = false;
 	let exportError = '';
+	let hasLoaded = false;
+	let accessRedirected = false;
+
+	$: permissionsReady = $permissionState.status !== 'loading';
+	$: canReadDataset =
+		$permissionState.status === 'ready' &&
+		$permissionState.codes.includes('training_data.read');
+	$: if (permissionsReady && !canReadDataset && !accessRedirected) {
+		accessRedirected = true;
+		void goto(resolve('/'), { replaceState: true });
+	}
+	$: if (permissionsReady && canReadDataset && !hasLoaded) {
+		hasLoaded = true;
+		void loadCandidates();
+	}
 
 	$: pageStart = totalCount ? offset + 1 : 0;
 	$: pageEnd = Math.min(offset + PAGE_SIZE, totalCount);
 	$: hasPrevious = offset > 0;
 	$: hasNext = offset + PAGE_SIZE < totalCount;
-	onMount(() => {
-		void loadCandidates();
-	});
-
 	function isoDate(value: string) {
 		return value ? new Date(value).toISOString() : undefined;
 	}
@@ -52,6 +65,7 @@
 	}
 
 	async function loadCandidates() {
+		if (!canReadDataset) return;
 		const token = ++requestToken;
 		loading = true;
 		error = '';
@@ -115,23 +129,46 @@
 		return new Date(value).toLocaleString();
 	}
 
-	function formatJson(value: unknown) {
-		if (value === null || value === undefined) return '—';
-		return JSON.stringify(value);
+	function annotationSummary(candidate: SftCandidate) {
+		const annotation = candidate.annotation;
+		if (!annotation) return $t('workspace.dataset.pending');
+		const satisfaction = typeof annotation.satisfaction === 'string' ? annotation.satisfaction : '';
+		const family = typeof annotation.task_family === 'string' ? annotation.task_family : '';
+		return [satisfaction, family].filter(Boolean).join(' · ') || $t('workspace.dataset.ready');
+	}
+
+	function decisionSummary(candidate: SftCandidate) {
+		const decision = candidate.decision;
+		if (!decision) return $t('workspace.dataset.pending');
+		return typeof decision.status === 'string' ? decision.status : $t('workspace.dataset.pending');
 	}
 </script>
 
 <svelte:head><title>{$t('workspace.dataset.title')}</title></svelte:head>
 
+{#if !permissionsReady}
+	<section class="dataset-access-state" aria-live="polite">
+		<div class="state-mark">•••</div>
+		<p class="eyebrow">{$t('workspace.dataset.eyebrow')}</p>
+		<h2>{$t('workspace.dataset.permissionLoading')}</h2>
+	</section>
+{:else if !canReadDataset}
+	<section class="dataset-access-state" aria-live="polite">
+		<div class="state-mark">×</div>
+		<p class="eyebrow">{$t('workspace.dataset.eyebrow')}</p>
+		<h2>{$t('workspace.dataset.permissionDenied')}</h2>
+		<p>{$t('workspace.dataset.permissionDeniedDescription')}</p>
+	</section>
+{:else}
 <section class="dataset-page" aria-labelledby="dataset-title">
 	<header class="page-heading">
-		<div>
+		<div class="heading-copy">
 			<p class="eyebrow">{$t('workspace.dataset.eyebrow')}</p>
 			<h2 id="dataset-title">{$t('workspace.dataset.title')}</h2>
 			<p>{$t('workspace.dataset.description')}</p>
 		</div>
 		<div class="header-actions">
-			<div class="dataset-version">{$t('workspace.dataset.version')}: <strong>sft-v1</strong></div>
+			<div class="dataset-version"><span>{$t('workspace.dataset.version')}</span><strong>sft-v1</strong></div>
 			<button
 				class="btn btn--primary"
 				type="button"
@@ -142,6 +179,16 @@
 			</button>
 		</div>
 	</header>
+	<div class="dataset-summary">
+		<div>
+			<span>{$t('workspace.dataset.totalCandidates')}</span>
+			<strong>{totalCount}</strong>
+		</div>
+		<div>
+			<span>{$t('workspace.dataset.pageSummary')}</span>
+			<strong>{pageStart}–{pageEnd}</strong>
+		</div>
+	</div>
 	{#if exportError}<div class="status status--error" role="alert">{exportError}</div>{/if}
 
 	<form class="filters" on:submit|preventDefault={applyFilters}>
@@ -208,9 +255,9 @@
 								></td
 							>
 							<td>{candidate.task_family || '—'}</td>
-							<td><span class="json-value">{formatJson(candidate.feedback)}</span></td>
-							<td><span class="json-value">{formatJson(candidate.annotation)}</span></td>
-							<td><span class="json-value">{formatJson(candidate.decision)}</span></td>
+						<td><span class="value-chip">{candidate.feedback.length ? `${candidate.feedback.length} ${$t('workspace.dataset.feedbackItems')}` : $t('workspace.dataset.noFeedback')}</span></td>
+						<td><span class="value-chip">{annotationSummary(candidate)}</span></td>
+						<td><span class="value-chip value-chip--decision">{decisionSummary(candidate)}</span></td>
 							<td><span class={`split split--${candidate.split}`}>{candidate.split}</span></td>
 						</tr>
 					{/each}
@@ -247,11 +294,43 @@
 		</div>
 	</footer>
 </section>
+{/if}
 
 <style>
+	.dataset-access-state {
+		max-width: 620px;
+		margin: 12vh auto;
+		padding: 48px;
+		border: 1px solid var(--border-default);
+		border-radius: 20px;
+		background: linear-gradient(145deg, var(--surface-raised), var(--surface-default));
+		box-shadow: 0 18px 50px rgb(24 39 58 / 8%);
+		text-align: center;
+	}
+	.dataset-access-state h2 {
+		margin: 8px 0;
+	}
+	.dataset-access-state p:last-child {
+		margin: 0;
+		color: var(--text-secondary);
+	}
+	.state-mark {
+		display: grid;
+		place-items: center;
+		width: 52px;
+		height: 52px;
+		margin: 0 auto 20px;
+		border-radius: 16px;
+		background: var(--surface-accent, #e8f0f5);
+		color: var(--text-accent);
+		font-size: 24px;
+		font-weight: 700;
+	}
 	.dataset-page {
 		display: grid;
-		gap: 20px;
+		gap: 18px;
+		max-width: 1280px;
+		margin: 0 auto;
 	}
 	.page-heading {
 		display: flex;
@@ -260,6 +339,12 @@
 		gap: 20px;
 		padding-bottom: 16px;
 		border-bottom: 1px solid var(--border-default);
+		background: radial-gradient(circle at 0% 0%, rgb(61 126 137 / 12%), transparent 42%);
+	}
+	.heading-copy h2 {
+		margin-top: 8px;
+		font-size: clamp(28px, 4vw, 42px);
+		letter-spacing: -0.04em;
 	}
 	h2,
 	h3,
@@ -278,9 +363,40 @@
 		letter-spacing: 0.08em;
 	}
 	.dataset-version {
+		display: grid;
+		gap: 3px;
+		padding: 10px 14px;
+		border: 1px solid var(--border-default);
+		border-radius: 12px;
+		background: var(--surface-default);
 		color: var(--text-secondary);
-		font-size: 13px;
+		font-size: 12px;
 		white-space: nowrap;
+	}
+	.dataset-version strong {
+		color: var(--text-primary);
+		font-size: 16px;
+	}
+	.dataset-summary {
+		display: flex;
+		gap: 12px;
+	}
+	.dataset-summary > div {
+		display: grid;
+		gap: 4px;
+		min-width: 150px;
+		padding: 14px 16px;
+		border: 1px solid var(--border-default);
+		border-radius: 14px;
+		background: var(--surface-raised);
+	}
+	.dataset-summary span {
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
+	.dataset-summary strong {
+		font-size: 22px;
+		letter-spacing: -0.03em;
 	}
 	.header-actions {
 		display: grid;
@@ -294,8 +410,9 @@
 		gap: 12px;
 		padding: 16px;
 		border: 1px solid var(--border-default);
-		border-radius: 8px;
+		border-radius: 14px;
 		background: var(--surface-raised);
+		box-shadow: 0 8px 22px rgb(24 39 58 / 5%);
 	}
 	.filters label {
 		display: grid;
@@ -358,15 +475,21 @@
 	tbody tr:last-child td {
 		border-bottom: 0;
 	}
-	.json-value {
+	.value-chip {
 		display: block;
-		max-width: 250px;
+		max-width: 260px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		padding: 5px 8px;
+		border: 1px solid var(--border-default);
+		border-radius: 999px;
+		background: var(--surface-default);
 		color: var(--text-secondary);
-		font-family: var(--font-mono, monospace);
 		font-size: 12px;
+	}
+	.value-chip--decision {
+		color: var(--text-primary);
 	}
 	.split {
 		font-weight: 600;
@@ -403,6 +526,9 @@
 		}
 		.dataset-version {
 			white-space: normal;
+		}
+		.dataset-summary {
+			flex-direction: column;
 		}
 		.filter-actions {
 			width: 100%;

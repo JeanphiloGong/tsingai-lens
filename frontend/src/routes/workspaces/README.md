@@ -166,7 +166,8 @@ The visual rules are documented in [DESIGN.md](../../../docs/DESIGN.md).
   task-family, status, and offset pagination filters, and displays feedback,
   annotation, decision, and deterministic train/validation/test split fields.
   Loading, empty, request failure, and unauthorized states remain visible. This
-  page does not replace the Research Finding Dataset export inside an Objective,
+  entry is shown only to users with `training_data.read`; direct navigation is
+  redirected before candidate data is requested. This page does not replace the Research Finding Dataset export inside an Objective,
   which remains the owning surface for scientific Finding training records. The
   former SFT, preference, and evaluation analysis workbench is retired from
   Workspace navigation. Candidate processing and later export generation are

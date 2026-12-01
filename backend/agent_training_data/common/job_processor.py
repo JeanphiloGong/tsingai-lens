@@ -10,6 +10,7 @@ from agent_training_data.common.redaction import redact_and_validate
 from agent_training_data.common.trace_normalization import normalize_trace
 from infra.persistence.postgres.models.training_data import TrainingDataJobORM
 from repositories.training_data_candidate_repository import training_data_candidate_repository
+from repositories.training_data_job_repository import training_data_job_repository
 from repositories.training_data_trace_repository import training_data_trace_repository
 
 
@@ -34,11 +35,19 @@ async def process_job(db: AsyncSession, job: TrainingDataJobORM) -> None:
         candidate=candidate,
         processing_revision=job.trigger_revision,
         feedback_revision=(
-            job.trigger_revision if job.trigger_kind == "feedback_changed" else None
+            job.trigger_revision if job.job_type == "feedback_changed" else None
         ),
         feedback=feedback,
         now=datetime.now(UTC),
     )
+    if not candidate.exclusions:
+        await training_data_job_repository.enqueue_annotation(
+            db,
+            task_id=job.task_id,
+            output_id=job.output_id,
+            revision=job.trigger_revision,
+            now=datetime.now(UTC),
+        )
 
 
 __all__ = ["CompletedOutputUnavailable", "process_job"]

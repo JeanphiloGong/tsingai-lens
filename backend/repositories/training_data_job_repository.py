@@ -25,7 +25,7 @@ class TrainingDataJobRepository:
             job_id=f"training_job_{task_id}_{output_id}_{revision}",
             task_id=task_id,
             output_id=output_id,
-            trigger_kind="task_completed",
+            job_type="task_completed",
             trigger_revision=revision,
             status="queued",
             attempts=0,
@@ -48,8 +48,31 @@ class TrainingDataJobRepository:
             job_id=f"training_feedback_{task_id}_{output_id}_{feedback_revision}",
             task_id=task_id,
             output_id=output_id,
-            trigger_kind="feedback_changed",
+            job_type="feedback_changed",
             trigger_revision=feedback_revision,
+            status="queued",
+            attempts=0,
+            available_at=now,
+            created_at=now,
+            updated_at=now,
+        ).on_conflict_do_nothing(constraint="uq_training_data_job_trigger")
+        await db.execute(statement)
+
+    async def enqueue_annotation(
+        self,
+        db: AsyncSession,
+        *,
+        task_id: str,
+        output_id: str,
+        revision: int,
+        now: datetime,
+    ) -> None:
+        statement = insert(TrainingDataJobORM).values(
+            job_id=f"training_annotation_{task_id}_{output_id}_{revision}",
+            task_id=task_id,
+            output_id=output_id,
+            job_type="annotation",
+            trigger_revision=revision,
             status="queued",
             attempts=0,
             available_at=now,
@@ -63,12 +86,14 @@ class TrainingDataJobRepository:
         db: AsyncSession,
         *,
         worker_id: str,
+        job_types: tuple[str, ...],
         now: datetime,
         lease_duration: timedelta,
     ) -> TrainingDataJobORM | None:
         job = await db.scalar(
             select(TrainingDataJobORM)
             .where(
+                TrainingDataJobORM.job_type.in_(job_types),
                 or_(
                     and_(
                         TrainingDataJobORM.status == "queued",

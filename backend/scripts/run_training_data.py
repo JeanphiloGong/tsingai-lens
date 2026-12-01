@@ -20,6 +20,9 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from agent_training_data.common.job_processor import process_job
 from agent_training_data.common.job_worker import run_forever
+from agent_training_data.sft.annotation_processor import process_annotation_job
+from infra.llm.chat_model import OpenAIChatModel
+from agent.application.model import ModelTurn
 from infra.persistence.database import AsyncSessionLocal, DatabaseSettings, build_database_engine
 
 logger = logging.getLogger(__name__)
@@ -30,16 +33,49 @@ async def run(*, once: bool, interval_seconds: float, lease_seconds: float, hear
     AsyncSessionLocal.configure(bind=engine)
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
-    try:
+    model = OpenAIChatModel()
+
+    async def model_call(system_prompt: str, user_prompt: str) -> ModelTurn:
+        return ModelTurn(
+            content=await model.respond_json(
+                system_prompt=system_prompt,
+                user_input=user_prompt,
+                max_output_tokens=1200,
+            )
+        )
+
+    async def candidate_loop(worker_id: str) -> None:
         await run_forever(
             process_job,
-            worker_id=f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex}",
+            job_types=("task_completed", "feedback_changed"),
+            worker_id=f"{worker_id}:candidate",
             lease_duration=timedelta(seconds=lease_seconds),
             heartbeat_interval=heartbeat_seconds,
             interval_seconds=interval_seconds,
             once=once,
         )
+
+    async def annotation_loop(worker_id: str) -> None:
+        async def process(db, job):
+            await process_annotation_job(db, job=job, model_call=model_call)
+
+        await run_forever(
+            process,
+            job_types=("annotation",),
+            worker_id=f"{worker_id}:annotation",
+            lease_duration=timedelta(seconds=lease_seconds),
+            heartbeat_interval=heartbeat_seconds,
+            interval_seconds=interval_seconds,
+            once=once,
+        )
+
+    try:
+        await asyncio.gather(
+            candidate_loop(f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex}"),
+            annotation_loop(f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex}"),
+        )
     finally:
+        await model.aclose()
         await engine.dispose()
         loop.remove_signal_handler(signal.SIGTERM)
 

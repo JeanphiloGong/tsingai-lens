@@ -120,6 +120,22 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  training-data-worker:
+    image: ${LENS_BACKEND_IMAGE:-jeanphilo/tsingai-lens-backend}:${LENS_VERSION:?Set LENS_VERSION in .env}
+    env_file:
+      - ./backend.env
+    environment:
+      LENS_DATABASE_URL: "postgresql+psycopg://lens:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/lens"
+      LENS_MODEL_KEY_FILE: /run/lens-secrets/model-key
+    volumes:
+      - ./data/backend:/app/data:z
+      - ./model-secrets/model-key:/run/lens-secrets/model-key:ro,z
+    command: ["python", "scripts/run_training_data.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend:
     image: ${LENS_FRONTEND_IMAGE:-jeanphilo/tsingai-lens-frontend}:${LENS_VERSION:?Set LENS_VERSION in .env}
     ports:

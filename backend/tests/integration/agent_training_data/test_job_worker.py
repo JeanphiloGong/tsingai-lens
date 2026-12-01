@@ -18,7 +18,7 @@ async def _insert_job(postgres_session_factory, *, job_id: str) -> None:
                 job_id=job_id,
                 task_id=f"task-{job_id}",
                 output_id=f"output-{job_id}",
-                trigger_kind="task_completed",
+                job_type="task_completed",
                 trigger_revision=1,
                 status="queued",
                 attempts=0,

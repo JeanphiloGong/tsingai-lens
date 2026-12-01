@@ -118,7 +118,7 @@ async def test_feedback_changes_enqueue_ordered_jobs(
                 select(TrainingDataJobORM)
                 .where(
                     TrainingDataJobORM.output_id == "training-feedback-answer",
-                    TrainingDataJobORM.trigger_kind == "feedback_changed",
+                    TrainingDataJobORM.job_type == "feedback_changed",
                 )
                 .order_by(TrainingDataJobORM.trigger_revision)
             )

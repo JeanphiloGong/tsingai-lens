@@ -11,6 +11,15 @@ from repositories.training_data_annotation_repository import (
 from repositories.training_data_candidate_repository import training_data_candidate_repository
 
 
+async def process_annotation_job(db, *, job, model_call: AnnotationCall) -> None:
+    await annotate_candidate(
+        db,
+        task_id=job.task_id,
+        output_id=job.output_id,
+        model_call=model_call,
+    )
+
+
 async def annotate_candidate(db, *, task_id: str, output_id: str, model_call: AnnotationCall) -> None:
     candidate = await training_data_candidate_repository.read_current(
         db, task_id=task_id, output_id=output_id

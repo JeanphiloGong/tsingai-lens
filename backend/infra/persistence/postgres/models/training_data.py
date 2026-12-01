@@ -19,7 +19,7 @@ class TrainingDataJobORM(Base):
         UniqueConstraint(
             "task_id",
             "output_id",
-            "trigger_kind",
+            "job_type",
             "trigger_revision",
             name="uq_training_data_job_trigger",
         ),
@@ -29,7 +29,7 @@ class TrainingDataJobORM(Base):
     job_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(128), nullable=False)
     output_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    trigger_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    job_type: Mapped[str] = mapped_column(String(32), nullable=False)
     trigger_revision: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -20,6 +20,7 @@ async def _heartbeat_loop(
     job: TrainingDataJobORM,
     *,
     worker_id: str,
+    job_types: tuple[str, ...] = ("task_completed", "feedback_changed", "annotation"),
     lease_version: int,
     lease_duration: timedelta,
     heartbeat_interval: float,
@@ -56,6 +57,7 @@ async def run_forever(
             job = await training_data_job_repository.claim_one(
                 db,
                 worker_id=worker_id,
+                job_types=job_types,
                 now=now,
                 lease_duration=lease_duration,
             )

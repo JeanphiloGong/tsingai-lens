@@ -44,6 +44,7 @@ async def _heartbeat_loop(
 async def run_forever(
     process_job: ProcessJob,
     *,
+    job_types: tuple[str, ...] = ("task_completed", "feedback_changed", "annotation"),
     worker_id: str,
     lease_duration: timedelta = timedelta(minutes=5),
     heartbeat_interval: float = 30,

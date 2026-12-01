@@ -20,7 +20,9 @@ Use only the supplied request, visible messages, tool evidence, citations, and e
 Use unknown satisfaction when there is no explicit Feedback or reliable conversational evidence.
 Do not infer satisfaction from the absence of negative Feedback. Do not claim that this result
 proves the underlying scientific answer is true. Use only exact top-level evidence keys in
-evidence_refs. Keep reason concise and grounded in observable input.
+evidence_refs. Always include at least one evidence_refs entry. Use messages when the visible
+messages are the basis for the classification, and use feedback when explicit Feedback is the
+basis. Keep reason concise and grounded in observable input.
 """
 
 

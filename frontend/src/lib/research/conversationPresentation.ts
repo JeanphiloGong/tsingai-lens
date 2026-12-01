@@ -323,19 +323,21 @@ export type ToolActivityOperation = {
 	resultMessage: ConversationMessage | null;
 };
 
+export type ToolActivityGroup = {
+	kind: 'activity';
+	id: string;
+	operations: ToolActivityOperation[];
+	artifacts: ToolActivityOperation[];
+	status: 'completed' | 'in_progress' | 'pending' | 'failed';
+};
+
 export type ChatPresentationItem =
 	| {
 			kind: 'message';
 			id: string;
 			message: ConversationMessage;
 	  }
-	| {
-			kind: 'activity';
-			id: string;
-			operations: ToolActivityOperation[];
-			artifacts: ToolActivityOperation[];
-			status: 'completed' | 'in_progress' | 'pending' | 'failed';
-	  };
+	| ToolActivityGroup;
 
 function isToolActivity(message: ConversationMessage) {
 	return Boolean(message.tool_calls.length || message.tool_result);
@@ -386,6 +388,33 @@ function activityStatus(operations: ToolActivityOperation[]) {
 	return 'completed' as const;
 }
 
+function appendActivity(
+	items: ChatPresentationItem[],
+	activityMessages: ConversationMessage[],
+	pendingApprovalToolCallId: string | null
+) {
+	if (!activityMessages.length) return;
+	const operations = operationsFrom(activityMessages).filter(
+		(operation) =>
+			operation.toolCallId !== pendingApprovalToolCallId &&
+			!hiddenPresentationTools.has(operation.toolName ?? '')
+	);
+	if (!operations.length) return;
+	const artifacts = operations.filter(
+		(operation) =>
+			operation.resultMessage !== null &&
+			operation.toolName !== null &&
+			reviewableResultTools.has(operation.toolName)
+	);
+	items.push({
+		kind: 'activity',
+		id: `activity-${activityMessages[0].message_id}`,
+		operations,
+		artifacts,
+		status: activityStatus(operations.filter((operation) => !artifacts.includes(operation)))
+	});
+}
+
 export function buildChatPresentation(
 	messages: ConversationMessage[],
 	pendingApprovalToolCallId: string | null = null
@@ -395,28 +424,7 @@ export function buildChatPresentation(
 
 	const flushActivity = () => {
 		if (!activityMessages.length) return;
-		const operations = operationsFrom(activityMessages).filter(
-			(operation) =>
-				operation.toolCallId !== pendingApprovalToolCallId &&
-				!hiddenPresentationTools.has(operation.toolName ?? '')
-		);
-		if (!operations.length) {
-			activityMessages = [];
-			return;
-		}
-		const artifacts = operations.filter(
-			(operation) =>
-				operation.resultMessage !== null &&
-				operation.toolName !== null &&
-				reviewableResultTools.has(operation.toolName)
-		);
-		items.push({
-			kind: 'activity',
-			id: `activity-${activityMessages[0].message_id}`,
-			operations,
-			artifacts,
-			status: activityStatus(operations.filter((operation) => !artifacts.includes(operation)))
-		});
+		appendActivity(items, activityMessages, pendingApprovalToolCallId);
 		activityMessages = [];
 	};
 

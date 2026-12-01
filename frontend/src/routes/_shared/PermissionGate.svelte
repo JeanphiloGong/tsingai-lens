@@ -3,6 +3,7 @@
 	import { authState } from './authState';
 	import { t } from './i18n';
 	import { permissionState, refreshPermissions } from './permissions';
+	import Button from './Button.svelte';
 	export let code: string;
 </script>
 
@@ -11,17 +12,13 @@
 {:else if $permissionState.status === 'unavailable'}
 	<div class="status status--error" role="alert">
 		<p>{$t('admin.unavailable')}</p>
-		<button class="btn btn--ghost" type="button" on:click={refreshPermissions}
-			>{$t('admin.retry')}</button
-		>
+		<Button label={$t('admin.retry')} variant="quiet" onClick={refreshPermissions} />
 	</div>
 {:else if !$permissionState.codes.includes(code)}
 	<div class="status status--error" role="alert">
 		<p>403 · {$t('admin.denied')}</p>
 		<a class="btn btn--ghost" href={resolve('/')}>{$t('admin.back')}</a>
-		<button class="btn btn--ghost" type="button" on:click={refreshPermissions}
-			>{$t('admin.retry')}</button
-		>
+		<Button label={$t('admin.retry')} variant="quiet" onClick={refreshPermissions} />
 	</div>
 {:else}
 	<slot />

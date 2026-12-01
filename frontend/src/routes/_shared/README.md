@@ -66,6 +66,11 @@ finding_id)`. Dataset URLs preserve the selected label and dataset-use
   The gate controls SPA presentation. User-service authorizes its account APIs;
   Lens independently checks model administration through the existing gRPC
   permission service.
+- `Button.svelte`, `IconButton.svelte`
+  Shared controls own visual variants, accessible names, disabled and busy
+  states. They do not fetch data, decide permissions, or contain research
+  domain logic. Use `Button` for labeled actions and `IconButton` for compact
+  icon actions that need a tooltip or explicit `aria-label`.
 
 There is one browser contract. Do not add alternate API origins, compatibility
 normalizers, or parallel Objective result types.

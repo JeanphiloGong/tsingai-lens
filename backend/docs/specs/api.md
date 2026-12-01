@@ -114,6 +114,33 @@ policy/prompt versions.
 One failed or processing Document does not block upload, preparation, Objective
 discovery, or analysis over other ready Documents.
 
+### SFT Dataset Candidates
+
+`GET /api/v1/sft/candidates` returns the global training-data candidate
+projection. The endpoint requires the global `training_data.read` permission.
+It is a read-only Dataset workbench surface and does not start candidate
+processing or export generation.
+
+Required query parameter:
+
+- `dataset_version=sft-v1`
+
+Optional filters:
+
+- `completed_from` and `completed_to` use ISO 8601 timestamps, with the upper
+  bound exclusive;
+- repeated `task_families` values filter task families;
+- `status` accepts `ready`, `excluded`, or `failed`;
+- `offset` defaults to `0` and `limit` defaults to `50`, with a maximum limit
+  of `200`.
+
+The successful response uses the normal API envelope. Its data contains
+`items`, `total_count`, `offset`, and `limit`. Each item contains the candidate
+identity, source task and output identity, completion time, task family,
+feedback, annotation, decision, and deterministic `split`. The response does
+not expose processing-job counts or an opaque cursor. Research Finding Dataset
+exports remain separate Objective and Workspace research APIs.
+
 PDF uploads are opened with the Source PDF engine before persistence. A damaged,
 incomplete, password-protected, or otherwise unreadable PDF returns `200100` and is
 not added to the workspace. This check establishes parser readability only;

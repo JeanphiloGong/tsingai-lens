@@ -3,8 +3,9 @@
 This node owns the Workspace route family.
 
 The Workspace is the current research workspace boundary. Shared navigation
-keeps Overview, Papers, Objectives, and AI Copilot directly visible; Evidence Map,
-Feedback, and Settings live under More. Active routes expose `aria-current` and
+keeps Overview, Papers, Objectives, and AI Copilot directly visible. Dataset is
+entered from the homepage Workspace extensions area. Evidence Map and Settings
+live under More. Active routes expose `aria-current` and
 an underline. Objective list and detail routes use compact workspace context.
 Findings remain inside their Objective results, with exact Source return context.
 The visual rules are documented in [DESIGN.md](../../../docs/DESIGN.md).
@@ -157,35 +158,17 @@ The visual rules are documented in [DESIGN.md](../../../docs/DESIGN.md).
   The composer also provides a Codex-style local slash-command menu.
   `/status`, `/new`, `/history`, `/tree`, and `/help` act on the current
   conversation. The composer handles these commands locally.
-- `workspaces/[id]/feedback/+page.svelte`
-  Fixed task workbenches for the current Workspace: SFT, preference, and
-  evaluation. Analysis workers continuously turn new feedback cases into
-  candidate samples; opening a task takes the user directly to its queue. The
-  dataset workbench keeps SFT, preference, and evaluation task tabs together,
-  exposes status filters and question search, and provides a header shortcut
-  that selects every confirmed sample before opening the existing export
-  preflight flow.
-  The entry and all three annotation editors use the application's shared
-  brand, surface, text, and state tokens in both light and dark themes. The
-  entry uses a compact task selector. Feedback routes use a flat, compact
-  application header and a contiguous queue, answer editor, and evidence
-  layout. Sample questions sit above the answer editor, while evidence remains
-  alongside it in an independently scrollable column on desktop; narrow screens stack the editor and evidence below
-  a horizontally scrollable queue. Evaluation criteria are independent editable
-  rows: adding a row requires completing it before saving, deleting a row
-  removes only that criterion, and reloading restores each saved criterion once.
-  Rebuild, discard, restore, and retry
-  controls stay available in the expandable additional-actions section.
-  Candidate analysis stays inside the workbench as an internal review signal;
-  only a confirmed sample revision can be published as model-facing JSONL.
-  The validation scenario uses two open-access Nature Communications papers:
-  Martin et al. (2019), DOI `10.1038/s41467-019-10009-2`, on keyhole pore
-  formation at scan-velocity changes, and Pham et al. (2020), DOI
-  `10.1038/s41467-020-14453-3`, on scan strategy and side-branching. The
-  detail view keeps their material, process variable, outcome, page, DOI, and
-  Source excerpt together so a reviewer can judge comparability from the
-  papers themselves. Workers identify missing inputs instead of pretending they
-  are confirmed training examples.
+  The global `/dataset` route is the Dataset workbench for the SFT candidate
+  projection. It reads the `sft-v1` candidate API, supports completion-time,
+  task-family, status, and offset pagination filters, and displays feedback,
+  annotation, decision, and deterministic train/validation/test split fields.
+  Loading, empty, request failure, and unauthorized states remain visible. This
+  page does not replace the Research Finding Dataset export inside an Objective,
+  which remains the owning surface for scientific Finding training records. The
+  former SFT, preference, and evaluation analysis workbench is retired from
+  Workspace navigation. Candidate processing and later export generation are
+  backend training-data operations, while this page is a read-only review and
+  filtering surface.
 
 ## Objective Interaction
 

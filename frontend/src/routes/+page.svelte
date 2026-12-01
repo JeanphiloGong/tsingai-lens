@@ -23,6 +23,10 @@
 
 	const futureCards = [
 		{
+			key: 'dataset',
+			icon: 'DS'
+		},
+		{
 			key: 'researchFactDb',
 			icon: 'DB'
 		},
@@ -631,12 +635,21 @@
 	</summary>
 	<div class="future-grid">
 		{#each futureCards as card (card.key)}
-			<article class="future-card">
-				<div class="future-card__icon" aria-hidden="true">{card.icon}</div>
-				<h3>{$t(`home.future.${card.key}.title`)}</h3>
-				<p>{$t(`home.future.${card.key}.desc`)}</p>
-				<span>{$t('home.comingSoon')}</span>
-			</article>
+			{#if card.key === 'dataset'}
+				<a class="future-card future-card--link" href={resolve('/dataset')}>
+					<div class="future-card__icon" aria-hidden="true">{card.icon}</div>
+					<h3>{$t(`home.future.${card.key}.title`)}</h3>
+					<p>{$t(`home.future.${card.key}.desc`)}</p>
+					<span>{$t('home.openExtension')}</span>
+				</a>
+			{:else}
+				<article class="future-card">
+					<div class="future-card__icon" aria-hidden="true">{card.icon}</div>
+					<h3>{$t(`home.future.${card.key}.title`)}</h3>
+					<p>{$t(`home.future.${card.key}.desc`)}</p>
+					<span>{$t('home.comingSoon')}</span>
+				</article>
+			{/if}
 		{/each}
 	</div>
 </details>
@@ -1210,6 +1223,11 @@
 		border-color: #d0dbea;
 		box-shadow: var(--shadow-sm);
 		transform: translateY(-2px);
+	}
+
+	.future-card--link {
+		color: inherit;
+		text-decoration: none;
 	}
 
 	.future-card__icon {

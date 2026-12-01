@@ -4,70 +4,32 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
-
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_training_data.common.trace import RedactedCandidate
 from infra.persistence.postgres.models.training_data import TrainingDataCandidateORM
-from infra.persistence.postgres.models.chat import AgentTaskORM
-from infra.persistence.postgres.models.conversation import ConversationORM
-from infra.persistence.postgres.models.training_data import TrainingDataJobORM
-from infra.persistence.postgres.models.work_item import WorkItemORM
-from infra.persistence.postgres.models.workspace import WorkspaceORM
 
 
 @dataclass(frozen=True)
 class CandidateQueryPage:
     items: tuple[TrainingDataCandidateORM, ...]
-    processing_count: int
-    next_cursor: tuple[datetime, str] | None
+    total_count: int
 
 
 class TrainingDataCandidateRepository:
-    async def list_for_workspace(
+    async def list_all(
         self,
         db: AsyncSession,
         *,
-        workspace_id: str,
-        user_id: str,
         completed_from: datetime | None,
         completed_to: datetime | None,
         task_families: tuple[str, ...],
         status: str | None,
-        cursor: tuple[datetime, str] | None,
+        offset: int,
         limit: int,
-    ) -> CandidateQueryPage | None:
-        workspace = await db.scalar(
-            select(WorkspaceORM.workspace_id).where(
-                WorkspaceORM.workspace_id == workspace_id,
-                WorkspaceORM.owner_user_id == user_id,
-            )
-        )
-        if workspace is None:
-            return None
-        scope = (
-            select(TrainingDataCandidateORM)
-            .join(AgentTaskORM, AgentTaskORM.task_id == TrainingDataCandidateORM.task_id)
-            .outerjoin(
-                ConversationORM,
-                ConversationORM.conversation_id == AgentTaskORM.session_id,
-            )
-            .outerjoin(
-                WorkItemORM,
-                WorkItemORM.work_item_id == AgentTaskORM.work_item_id,
-            )
-            .join(
-                WorkspaceORM,
-                WorkspaceORM.workspace_id
-                == func.coalesce(ConversationORM.workspace_id, WorkItemORM.workspace_id),
-            )
-            .where(
-                WorkspaceORM.workspace_id == workspace_id,
-                WorkspaceORM.owner_user_id == user_id,
-            )
-        )
+    ) -> CandidateQueryPage:
+        scope = select(TrainingDataCandidateORM)
         if completed_from is not None:
             scope = scope.where(TrainingDataCandidateORM.completed_at >= completed_from)
         if completed_to is not None:
@@ -76,49 +38,20 @@ class TrainingDataCandidateRepository:
             scope = scope.where(TrainingDataCandidateORM.task_family.in_(task_families))
         if status is not None:
             scope = scope.where(TrainingDataCandidateORM.status == status)
-        if cursor is not None:
-            scope = scope.where(
-                or_(
-                    TrainingDataCandidateORM.completed_at > cursor[0],
-                    and_(
-                        TrainingDataCandidateORM.completed_at == cursor[0],
-                        TrainingDataCandidateORM.candidate_id > cursor[1],
-                    ),
-                )
-            )
         rows = (
             await db.scalars(
                 scope.order_by(
                     TrainingDataCandidateORM.completed_at,
                     TrainingDataCandidateORM.candidate_id,
-                ).limit(limit + 1)
+                )
+                .offset(offset)
+                .limit(limit)
             )
         ).all()
-        processing = await db.scalar(
-            select(func.count(TrainingDataJobORM.job_id))
-            .join(AgentTaskORM, AgentTaskORM.task_id == TrainingDataJobORM.task_id)
-            .outerjoin(
-                ConversationORM,
-                ConversationORM.conversation_id == AgentTaskORM.session_id,
-            )
-            .outerjoin(WorkItemORM, WorkItemORM.work_item_id == AgentTaskORM.work_item_id)
-            .join(
-                WorkspaceORM,
-                WorkspaceORM.workspace_id
-                == func.coalesce(ConversationORM.workspace_id, WorkItemORM.workspace_id),
-            )
-            .where(
-                WorkspaceORM.workspace_id == workspace_id,
-                WorkspaceORM.owner_user_id == user_id,
-                TrainingDataJobORM.status.in_(("queued", "running")),
-            )
+        total_count = await db.scalar(
+            select(func.count()).select_from(scope.order_by(None).subquery())
         )
-        next_cursor = None
-        if len(rows) > limit:
-            rows = rows[:limit]
-            last = rows[-1]
-            next_cursor = (last.completed_at, last.candidate_id)
-        return CandidateQueryPage(tuple(rows), int(processing or 0), next_cursor)
+        return CandidateQueryPage(tuple(rows), int(total_count or 0))
 
     async def read_current(
         self, db: AsyncSession, *, task_id: str, output_id: str

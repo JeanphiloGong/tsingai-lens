@@ -1,0 +1,45 @@
+import { requestJson } from './api';
+
+export type SftCandidate = {
+	candidate_id: string;
+	task_id: string;
+	output_id: string;
+	task_family: string | null;
+	completed_at: string;
+	feedback: Array<Record<string, unknown>>;
+	annotation: Record<string, unknown> | null;
+	decision: Record<string, unknown> | null;
+	split: string;
+};
+
+export type SftCandidatePage = {
+	items: SftCandidate[];
+	total_count: number;
+	offset: number;
+	limit: number;
+};
+
+export type SftCandidateFilters = {
+	dataset_version?: string;
+	completed_from?: string;
+	completed_to?: string;
+	task_families?: string[];
+	status?: 'ready' | 'excluded' | 'failed';
+	offset?: number;
+	limit?: number;
+};
+
+export async function listSftCandidates(
+	filters: SftCandidateFilters = {}
+): Promise<SftCandidatePage> {
+	const params = new URLSearchParams({
+		dataset_version: filters.dataset_version ?? 'sft-v1',
+		offset: String(filters.offset ?? 0),
+		limit: String(filters.limit ?? 25)
+	});
+	if (filters.completed_from) params.set('completed_from', filters.completed_from);
+	if (filters.completed_to) params.set('completed_to', filters.completed_to);
+	for (const taskFamily of filters.task_families ?? []) params.append('task_families', taskFamily);
+	if (filters.status) params.set('status', filters.status);
+	return requestJson(`/sft/candidates?${params.toString()}`) as Promise<SftCandidatePage>;
+}

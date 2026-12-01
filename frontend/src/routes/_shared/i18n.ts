@@ -532,10 +532,16 @@ const translations: Record<Language, Translations> = {
 			deleted: 'Deleted workspace: {name}',
 			deleteConfirm:
 				'Delete workspace "{name}"? This removes app-layer metadata, uploaded files, and generated outputs.',
-			futureTitle: 'Future workspace',
-			futureSubtitle: 'Reserved entrances for later capability expansion.',
+			futureTitle: 'Workspace extensions',
+			futureSubtitle: 'Open secondary tools without crowding the research flow.',
+			openExtension: 'Open extension',
+			createWorkspaceForExtension: 'Create a workspace first',
 			comingSoon: 'Coming soon',
 			future: {
+				dataset: {
+					title: 'SFT Dataset',
+					desc: 'Review completed assistant outputs and prepare supervised fine-tuning data.'
+				},
 				researchFactDb: {
 					title: 'Research fact database',
 					desc: 'Structure and reuse extracted research facts as long-lived knowledge assets.'
@@ -589,6 +595,32 @@ const translations: Record<Language, Translations> = {
 				assistant: 'AI Copilot',
 				feedback: 'Feedback',
 				settings: 'Settings'
+			},
+			dataset: {
+				eyebrow: 'Training data',
+				title: 'SFT Dataset',
+				description: 'Review completed assistant outputs prepared for supervised fine-tuning.',
+				version: 'Version',
+				completedFrom: 'Completed from',
+				completedTo: 'Completed to',
+				taskFamily: 'Task family',
+				taskFamilyHint: 'Comma-separated families',
+				status: 'Status',
+				allStatuses: 'All statuses',
+				apply: 'Apply filters',
+				clear: 'Clear',
+				loading: 'Loading dataset…',
+				emptyTitle: 'No candidates found',
+				emptyDescription:
+					'Completed outputs matching these filters will appear here after processing.',
+				completedAt: 'Completed',
+				feedback: 'Feedback',
+				annotation: 'Annotation',
+				decision: 'Decision',
+				split: 'Split',
+				pageRange: '{start}–{end} of {total}',
+				previous: 'Previous',
+				next: 'Next'
 			},
 			actionsLabel: 'Workspace actions',
 			backToWorkspaces: 'Back to workspaces',
@@ -3894,10 +3926,16 @@ const translations: Record<Language, Translations> = {
 			deleting: '正在删除集合...',
 			deleted: '已删除集合：{name}',
 			deleteConfirm: '确定删除集合“{name}”吗？这会删除集合元数据、已上传文件和生成产物。',
-			futureTitle: '未来工作区',
-			futureSubtitle: '为后续能力扩展预留入口。',
+			futureTitle: '工作区扩展',
+			futureSubtitle: '从这里进入辅助工具，不打断主要研究流程。',
+			openExtension: '进入扩展',
+			createWorkspaceForExtension: '请先创建工作区',
 			comingSoon: 'Coming soon',
 			future: {
+				dataset: {
+					title: 'SFT 数据集',
+					desc: '查看已完成的助手回答，准备监督微调数据。'
+				},
 				researchFactDb: {
 					title: '研究事实库',
 					desc: '结构化沉淀研究事实，构建可复用知识资产。'
@@ -3951,6 +3989,31 @@ const translations: Record<Language, Translations> = {
 				assistant: 'AI 助手',
 				feedback: '反馈工作台',
 				settings: '设置'
+			},
+			dataset: {
+				eyebrow: '训练数据',
+				title: 'SFT 数据集',
+				description: '查看已准备好的助手回答，用于监督微调数据筛选。',
+				version: '版本',
+				completedFrom: '完成时间起点',
+				completedTo: '完成时间终点',
+				taskFamily: '任务类型',
+				taskFamilyHint: '多个类型用逗号分隔',
+				status: '状态',
+				allStatuses: '全部状态',
+				apply: '应用筛选',
+				clear: '清除',
+				loading: '正在加载数据集…',
+				emptyTitle: '没有匹配的候选记录',
+				emptyDescription: '完成的回答经过处理后，会按照当前筛选条件显示在这里。',
+				completedAt: '完成时间',
+				feedback: '用户反馈',
+				annotation: '标注',
+				decision: '决策',
+				split: '数据分片',
+				pageRange: '第 {start}–{end} 项，共 {total} 项',
+				previous: '上一页',
+				next: '下一页'
 			},
 			actionsLabel: '集合操作',
 			backToWorkspaces: '返回集合列表',

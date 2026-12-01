@@ -190,6 +190,7 @@ class TaskExecution:
         task_id: str,
         user_id: str,
         after_revision: int,
+        on_completed: Callable[[TaskExecutionContext], Awaitable[None]] | None = None,
     ) -> AsyncIterator[dict[str, object]]:
         snapshot = await self.repository.read_research_task(
             work_item_id=work_item_id,
@@ -226,7 +227,12 @@ class TaskExecution:
         async def execute() -> None:
             async with sender:
                 try:
-                    await self.run_task(task_id=task_id, user_id=user_id, emit=emit)
+                    await self.run_task(
+                        task_id=task_id,
+                        user_id=user_id,
+                        emit=emit,
+                        on_completed=on_completed,
+                    )
                 except (TaskBusyError, CheckpointConflict):
                     return
 
@@ -245,6 +251,7 @@ class TaskExecution:
         self, *, task_id: str, user_id: str,
         conversation_id: str | None = None, resume_revision: int | None = None,
         emit: EventSink | None = None,
+        on_completed: Callable[[TaskExecutionContext], Awaitable[None]] | None = None,
     ) -> str:
         async with self.repository.execution_lock(task_id):
             if resume_revision is not None:
@@ -547,7 +554,14 @@ class TaskExecution:
                     },
                 )
                 return "interrupted"
-            return final.task.status
+            status = final.task.status
+            if status == "completed" and on_completed is not None:
+                completed_context = await self.repository.load_for_execution(
+                    task_id=task_id,
+                    user_id=user_id,
+                )
+                await on_completed(completed_context)
+            return status
 
     async def respond(
         self, context: TaskExecutionContext, operations: tuple[Operation, ...],

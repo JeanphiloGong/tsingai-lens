@@ -569,3 +569,87 @@ class WorkItemRepository:
             parent.updated_at = datetime.now(UTC)
             await db.flush()
             return await _detail(db, parent)
+
+    async def commit_task_revisions(
+        self,
+        db,
+        *,
+        work_item_id: str,
+        user_id: str,
+        task_id: str,
+        expected_revision: int,
+        revision_ids: tuple[tuple[str, str], ...],
+        next_stage: str,
+    ) -> WorkItemDetail:
+        item = await db.scalar(
+            select(WorkItemORM)
+            .join(WorkspaceORM)
+            .where(
+                WorkItemORM.work_item_id == work_item_id,
+                WorkspaceORM.owner_user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if item is None:
+            raise ResourceNotFoundException(
+                data={"code": "research_work_item_not_found"}
+            )
+        if item.revision != expected_revision:
+            raise ResourceConflictException(
+                "research Work Item revision is stale",
+                data={
+                    "code": "research_revision_conflict",
+                    "revision": item.revision,
+                },
+            )
+        task = await db.scalar(
+            select(AgentTaskORM)
+            .join(
+                ResearchWorkItemTaskORM,
+                ResearchWorkItemTaskORM.task_id == AgentTaskORM.task_id,
+            )
+            .where(
+                ResearchWorkItemTaskORM.work_item_id == work_item_id,
+                ResearchWorkItemTaskORM.task_id == task_id,
+                ResearchWorkItemTaskORM.work_item_revision == expected_revision,
+                AgentTaskORM.status == "completed",
+            )
+        )
+        if task is None:
+            raise RequestInvalidException(
+                data={"code": "research_stage_result_invalid"}
+            )
+        completed_stage = item.current_stage
+        for revision_kind, revision_id in revision_ids:
+            existing = await db.scalar(
+                select(ResearchWorkItemRevisionORM).where(
+                    ResearchWorkItemRevisionORM.work_item_id == work_item_id,
+                    ResearchWorkItemRevisionORM.stage == completed_stage,
+                    ResearchWorkItemRevisionORM.revision_kind == revision_kind,
+                    ResearchWorkItemRevisionORM.revision_id == revision_id,
+                    ResearchWorkItemRevisionORM.role == "output",
+                )
+            )
+            if existing is None:
+                db.add(
+                    ResearchWorkItemRevisionORM(
+                        work_item_id=work_item_id,
+                        stage=completed_stage,
+                        revision_kind=revision_kind,
+                        revision_id=revision_id,
+                        role="output",
+                    )
+                )
+        item.output_revision_ids = list(
+            dict.fromkeys(
+                [
+                    *(item.output_revision_ids or []),
+                    *(revision_id for _kind, revision_id in revision_ids),
+                ]
+            )
+        )
+        item.current_stage = next_stage
+        item.revision += 1
+        item.updated_at = datetime.now(UTC)
+        await db.flush()
+        return await _detail(db, item)

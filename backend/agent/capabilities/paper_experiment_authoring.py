@@ -757,6 +757,10 @@ class ProposePaperExperimentDraftCapability:
                 "experiments": [
                     item.payload for item in prepared.output.output.experiments
                 ],
+                "source_labels": {
+                    label: dict(reference)
+                    for label, reference in prepared.output.output.source_labels.items()
+                },
                 "source_fingerprint": prepared.source_fingerprint,
                 "objective_id": arguments.objective_id,
                 "document_id": arguments.document_id,

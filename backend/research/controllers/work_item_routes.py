@@ -10,12 +10,21 @@ from agent.application.task_execution import task_execution
 from controllers.dependencies.auth import get_current_user_id
 from conversation.application.send_message import conversation_service
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
+from research.application.experiment_evidence_service import ExperimentEvidenceService
+from research.application.task_execution_service import ResearchTaskExecution
+from repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from utils.response import ApiResponse, make_api_response
 
 router = APIRouter(tags=["research-work-items"])
 work_items = WorkItemRepository()
 discovery = DiscoveryRepository()
+evidence = ExperimentEvidenceService(work_items, PaperExperimentRepository())
+research_execution = ResearchTaskExecution(
+    agent_execution=task_execution,
+    agent_tasks=task_execution.repository,
+    accept_task_output=evidence.accept_task_output,
+)
 UserId = Annotated[str, Depends(get_current_user_id)]
 
 
@@ -24,6 +33,12 @@ class IntakeRequest(BaseModel):
 
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     document_ids: list[str] = Field(default_factory=list)
+
+
+class ResearchTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = Field(ge=0)
 
 
 class ScopeResponse(BaseModel):
@@ -194,6 +209,23 @@ async def send_timeline_message(
     )
 
 
+@router.post(
+    "/research-work-items/{work_item_id}/tasks",
+    response_model=ApiResponse[dict[str, str]],
+)
+async def create_research_task(
+    work_item_id: str,
+    request: ResearchTaskRequest,
+    user_id: UserId,
+):
+    task_id = await research_execution.create_task(
+        work_item_id=work_item_id,
+        user_id=user_id,
+        expected_revision=request.expected_revision,
+    )
+    return make_api_response(data={"task_id": task_id, "status": "accepted"})
+
+
 @router.get("/research-work-items/{work_item_id}/tasks/{task_id}/events")
 async def work_item_task_events(
     work_item_id: str,
@@ -209,11 +241,16 @@ async def work_item_task_events(
         )
 
     async def body():
+        async def on_completed(context):
+            if context.action == "reconstruct_experiments":
+                await evidence.accept_task_output(context, user_id)
+
         async for event in task_execution.stream_research_task(
             work_item_id=work_item_id,
             task_id=task_id,
             user_id=user_id,
             after_revision=after_revision,
+            on_completed=on_completed,
         ):
             yield frame(event)
 

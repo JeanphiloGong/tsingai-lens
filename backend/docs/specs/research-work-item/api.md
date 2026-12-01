@@ -29,6 +29,7 @@ The Workspace list, expanded detail, activity, and actions belong to the Workben
 | `GET` | `/api/v1/research-work-items/{work_item_id}` | Read Work Item detail |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/discovery` | Read materialized Discovery Objectives |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/activity` | Read stage and Task activity |
+| `POST` | `/api/v1/research-work-items/{work_item_id}/tasks` | Create the Agent Task for the current Research stage |
 | `POST` | `/api/v1/research-work-items/{work_item_id}/actions` | Select an Objective or advance a stage |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events` | Stream one Work Item Task |
 
@@ -122,6 +123,27 @@ creates all child Work Items, records output revision links, and advances the
 parent revision together.
 
 ## Work Item Task events
+
+### Start a Research Task
+
+```http
+POST /api/v1/research-work-items/{work_item_id}/tasks
+```
+
+```json
+{
+  "expected_revision": 1
+}
+```
+
+The server locks the Work Item, chooses the action from its current Research
+stage, creates the Agent Task, and commits the transaction before execution
+starts. The client does not submit `stage`, `action`, or Research revision IDs.
+The response contains the accepted `task_id`. The client then opens the Task
+events route. For the `reconstructing_experiments` action, completion invokes
+Research validation, which parses the accumulated draft, persists immutable
+PaperExperiment revisions, links them to the Work Item, and advances its stage
+in one PostgreSQL transaction.
 
 The Task event route uses Server-Sent Events. Every connection starts with a
 `task.snapshot` containing the current `checkpoint_revision`, status, and safe

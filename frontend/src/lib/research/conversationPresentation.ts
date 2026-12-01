@@ -48,6 +48,7 @@ export function getModelServiceErrorKey(errorCode: string | null | undefined): s
 		case 'model_unavailable':
 		case 'final_answer_unavailable':
 		case 'provider_error':
+		case 'http_status':
 		case 'provider_connection_error':
 		case 'provider_rate_limited':
 		case 'transient_provider_error':

@@ -1797,7 +1797,7 @@
 		{#if responseSnapshot?.status === 'interrupted'}
 			<div class="status" role="status">
 				<button type="button" disabled={recoveryLoading} on:click={resumeInterruptedTask}>
-					{$t('researchAgent.revision.resume')}
+					{$t('researchAgent.task.resume')}
 				</button>
 			</div>
 		{/if}

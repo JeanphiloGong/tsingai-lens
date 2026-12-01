@@ -117,6 +117,14 @@ async def task_events(
     user_id: CurrentUserId,
     after_revision: Annotated[int, Query(ge=0)] = 0,
 ) -> StreamingResponse:
+    # Resolve ownership before starting the streaming response so a missing or
+    # unauthorized task can use the normal JSON error contract.
+    await service.read_task(
+        conversation_id=conversation_id,
+        task_id=task_id,
+        user_id=user_id,
+    )
+
     def frame(event: dict[str, object]) -> str:
         return f"event: {event['event']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 

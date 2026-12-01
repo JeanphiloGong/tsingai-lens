@@ -81,6 +81,7 @@ describe('getTurnNotice', () => {
 	it.each([
 		['provider_timeout', 'researchAgent.modelServiceTimeout'],
 		['model_unavailable', 'researchAgent.modelServiceUnavailable'],
+		['http_status', 'researchAgent.modelServiceUnavailable'],
 		['model_response_invalid', 'researchAgent.modelServiceInvalidResponse'],
 		['context_window_exceeded', 'researchAgent.contextRecoveryFailed'],
 		['private_internal_error', 'researchAgent.turnFailed']

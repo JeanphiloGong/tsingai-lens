@@ -759,6 +759,9 @@ const translations: Record<Language, Translations> = {
 					draft: 'Unsent'
 				}
 			},
+			task: {
+				resume: 'Continue research'
+			},
 			revision: {
 				edit: 'Edit message',
 				regenerate: 'Regenerate response',
@@ -4106,6 +4109,9 @@ const translations: Record<Language, Translations> = {
 					incomplete: '未完成',
 					draft: '尚未发送'
 				}
+			},
+			task: {
+				resume: '继续研究'
 			},
 			revision: {
 				edit: '编辑消息',

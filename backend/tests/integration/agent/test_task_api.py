@@ -103,7 +103,9 @@ async def test_task_api_approval_resume_and_sse(
             )
         )
 
-    async def execute_without_provider(*, task_id, user_id, conversation_id=None, resume_revision=None):
+    async def execute_without_provider(
+        *, task_id, user_id, conversation_id=None, resume_revision=None, emit=None
+    ):
         if resume_revision is not None:
             await TaskRepository().resume_task(
                 conversation_id=conversation_id,
@@ -175,7 +177,7 @@ async def test_task_api_approval_resume_and_sse(
         assert events.status_code == 200
         assert events.headers["content-type"].startswith("text/event-stream")
         assert "event: task.snapshot\n" in events.text
-        assert '"revision": 1' in events.text
+        assert '"checkpoint_revision": 1' in events.text
         assert (await client.get(f"{task_path}/events?after_revision=1")).text == ""
         hidden_events = await other.get(f"{task_path}/events?after_revision=0")
         assert hidden_events.status_code == 404

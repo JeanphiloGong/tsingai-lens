@@ -634,6 +634,7 @@ class TaskExecution:
             working_summary=context_state.working_summary,
             prior_reading_summary=context_state.prior_reading_summary,
             execution_plan=context_state.execution_plan,
+            current_step=context_state.current_step,
             model_call_observer=RepositoryModelCallObserver(
                 self.repository, model_connection_id=connection.connection_id, task_id=context.task_id,
             ),
@@ -717,6 +718,7 @@ class TaskExecution:
             working_summary=context_state.working_summary,
             prior_reading_summary=context_state.prior_reading_summary,
             execution_plan=context_state.execution_plan,
+            current_step=context_state.current_step,
             operation_messages=tuple(operation_messages),
         )
         model = OpenAIChatModel(

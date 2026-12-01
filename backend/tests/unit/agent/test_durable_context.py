@@ -3,6 +3,7 @@ import json
 import pytest
 
 from agent.context.compaction import ContextCompactor
+from agent.context.builder import ChatModelContext
 from agent.context.derived import derive_execution_plan, derive_prior_reading_summary
 from agent.context.state import ContextState
 from agent.domain.models import Operation
@@ -48,6 +49,27 @@ def test_context_state_round_trips_checkpoint_shape():
 
     assert ContextState.from_checkpoint(state.to_checkpoint()) == state
     assert ContextState.from_checkpoint(None) == ContextState()
+
+
+def test_context_state_derives_current_step_and_exposes_it_to_model():
+    state = ContextState(
+        execution_plan={
+            "plan_id": "plan-1",
+            "steps": [
+                {"step_id": "methods", "status": "completed"},
+                {"step_id": "results", "status": "in_progress"},
+            ],
+        }
+    )
+
+    restored = ContextState.from_checkpoint(state.to_checkpoint())
+    assert restored.current_step == "results"
+    messages = ChatModelContext(
+        (),
+        execution_plan=restored.execution_plan,
+        current_step=restored.current_step,
+    ).provider_messages("system")
+    assert '"current_step": "results"' in messages[-1]["content"]
 
 
 def test_derived_state_reads_chat_tool_result_data():

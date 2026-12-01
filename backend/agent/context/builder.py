@@ -27,6 +27,7 @@ class ChatModelContext:
     max_context_tokens: int = 200_000
     prior_reading_summary: str = ""
     execution_plan: Mapping[str, Any] | None = None
+    current_step: str | None = None
     # Runtime-only audit metadata. These fields never enter provider_messages.
     model_call_observer: Any | None = None
     model_call_purpose: str = "decision"
@@ -68,13 +69,12 @@ class ChatModelContext:
                 "needed; current-request Evidence authoring checks remain independent.\n"
                 + self.prior_reading_summary
             )})
-        visible_plan = any(
-            call.name == "update_execution_plan"
-            for message in self.messages for call in message.tool_calls
-        )
-        if self.execution_plan is not None and not visible_plan:
+        if self.execution_plan is not None:
             messages.append({"role": "user", "content": (
-                "[EXECUTION STATE]\n" + json.dumps(self.execution_plan, ensure_ascii=False)
+                "[EXECUTION STATE]\n" + json.dumps({
+                    "current_step": self.current_step,
+                    "execution_plan": self.execution_plan,
+                }, ensure_ascii=False)
             )})
         if self.compacting:
             messages.append({"role": "user", "content": json.dumps([

@@ -93,7 +93,7 @@ service behavior, persistence, locking, constraints and rollback.
 The [ObjectStore contract](object_store.py) describes uploaded/extracted bytes,
 not database rows; its existing file implementation remains infrastructure.
 [ConversationRepository](../conversation/repositories/conversation_repository.py)
-owns message paths. [TaskRepository](../agent/repositories/task_repository.py)
+owns message paths. [AgentTaskRepository](../agent_core/repositories/agent_task_repository.py)
 owns execution checkpoints and receives audit events from the Agent model-call
 observer.
 

@@ -52,8 +52,12 @@ reuse revisions from one or more papers.
   run state, and Source reads.
 - `application/core/`: Document profiling, Paper Map creation, Objective
   discovery, PaperExperiment extraction, selection, and Finding synthesis.
-- `conversation/`: Workspace-owned conversation paths, forks, and answer ratings.
-- `agent/`: Task execution, registered tools, approvals, and ModelCall audit.
+- `conversation/`: Workspace-owned conversation paths, forks, answer ratings, and
+  the user-facing Conversation Agent composition.
+- `agent_core/`: Generic Task execution, checkpoints, tools protocol, approvals,
+  and ModelCall audit.
+- `conversation/agent/`: Conversation Agent Registry, prompt profile, and task API.
+- `research/agent/`: Research Agent Registry, prompt profile, and research capabilities.
 - `pipeline/application/`: Technical execution creation and node transitions.
 - `domain/`: Business objects, invariants, and state transitions.
 - [`repositories/`](repositories/README.md): Concrete PostgreSQL

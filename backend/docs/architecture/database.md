@@ -95,7 +95,7 @@ class is in `infra/persistence/postgres/models`.
 | Parse and analyze a paper | `infra/source`, `application/source`, `application/core/document_profiles` | `document_preparations` | One document-keyed preparation aggregate containing Source, Profile, Paper Map, and the provenance for each generated section. |
 | Triage papers and discover Objectives | `application/core/document_profiles`, `application/core/objectives/discovery`, `application/core/objectives` | `workspaces`, `document_preparations`, `research_objectives` | Workspace-owned discovery state, current paper triage, embedded navigation-map cache, selected inputs, and Objective candidates. |
 | Inspect experiments and compare papers | `application/core/objectives`, `application/core/paper_facts` | `paper_experiment`, `objective_experiment_selection`, `comparison_group`, `experiment_finding`, `objective_analyses` | Automatic analysis stores immutable experiment revisions, explicit selections, optional cross-paper groups, and Finding references. `paper_facts` is an extraction helper, not a separate persisted aggregate. |
-| Run workspace-bound Agent Chat | `conversation/`, `agent/` | `chat_conversations`, `chat_messages`, `agent_tasks`, `agent_operations` | Auditable conversation, capability calls, approval decisions, embedded structured results, and selected Source context. |
+| Run workspace-bound Agent Chat | `conversation/`, `agent_core/`, `conversation/agent/`, `research/agent/` | `chat_conversations`, `chat_messages`, `agent_tasks`, `agent_operations` | Auditable conversation, capability calls, approval decisions, embedded structured results, and selected Source context. |
 | Assess an answer's usefulness | `conversation/feedback/` | `chat_message_feedback` | One mutable user assessment of a saved answer, separate from scientific Finding review and model context. |
 | Plan a follow-up experiment | `application/goal`, `controllers/goal` | `objective_experiment_plans` | Objective-scoped plan revisions with Source/Finding links and author provenance. |
 | Review and evaluate outputs | `application/evaluation`, `controllers/core/finding_review` | `finding_feedback_records`, `finding_curation_records`, `evaluation_gold_sets`, `evaluation_prediction_snapshots`, `evaluation_runs` | Human review of exact Finding versions and reproducible prediction/gold evaluation lineage. Evaluation items, scores, and failures remain inside their aggregate payloads. |
@@ -495,7 +495,7 @@ identity used by the Evidence or Finding.
 | `ObjectiveRepository` | `workspaces.discovery_*`, `research_objectives`, and `objective_analyses` lifecycle metadata; authored snapshots remain in the analysis payload |
 | `PaperExperimentRepository` / `ObjectiveExperimentSelectionRepository` | Immutable automatic experiment revisions and Objective-scoped selections |
 | `ComparisonGroupRepository` / `ExperimentFindingRepository` | Optional comparison groups and Findings that reference fixed selections |
-| `TaskRepository` | `agent_tasks`, `agent_operations`, `agent_task_steps`, `chat_model_calls` |
+| `AgentTaskRepository` | `agent_tasks`, `agent_operations`, `agent_task_steps`, `chat_model_calls` |
 | `FeedbackRepository` | `chat_message_feedback` |
 | `ConversationRepository` | `chat_conversations`, `chat_messages`, `chat_message_feedback`, `agent_tasks`, `workspaces` for the selected path read |
 | `ExperimentPlanRepository` | `objective_experiment_plans` |

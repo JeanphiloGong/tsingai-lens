@@ -17,7 +17,7 @@ from infra.persistence.postgres.models.objective import ObjectiveResearchORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
-from agent.repositories.task_repository import TaskNotFound, TaskRepository
+from agent_core.repositories.agent_task_repository import TaskNotFound, AgentTaskRepository
 from conversation.application.conversation_service import ConversationService
 from conversation.repositories.conversation_repository import ConversationRepository
 from research.repositories.work_item_repository import WorkItemRepository
@@ -208,7 +208,7 @@ def test_http_accept_and_reopen(workspaces):
 def test_research_task_identity_and_owner_scope(workspaces) -> None:
     async def check() -> None:
         work_item_repository = WorkItemRepository()
-        task_repository = TaskRepository()
+        task_repository = AgentTaskRepository()
         item = await work_item_repository.accept(
             workspace_id="ws",
             user_id="owner",
@@ -273,7 +273,7 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
 def test_stage_commit_records_revision_lineage(workspaces) -> None:
     async def check() -> None:
         work_item_repository = WorkItemRepository()
-        task_repository = TaskRepository()
+        task_repository = AgentTaskRepository()
         item = await work_item_repository.accept(
             workspace_id="ws",
             user_id="owner",
@@ -340,7 +340,7 @@ def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(works
             )
             assert first.conversation_id == second.conversation_id
 
-        service = ConversationService(ConversationRepository(), TaskRepository())
+        service = ConversationService(ConversationRepository(), AgentTaskRepository())
         accepted = await service.accept_work_item_message(
             work_item_id=item.work_item_id,
             user_id="owner",

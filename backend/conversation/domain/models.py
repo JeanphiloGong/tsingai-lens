@@ -5,21 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from agent_core.domain.citations import AnswerCitation
+
 
 Role = Literal["user", "assistant", "tool"]
-
-
-@dataclass(frozen=True)
-class AnswerCitation:
-    offset: int
-    document_id: str
-    source_ref: str
-    source_kind: str
-    document_title: str
-    page: int | str | None
-    heading_path: str | None
-    caption: str | None
-    figure_label: str | None
 
 
 # declares the domain type representing one conversation message

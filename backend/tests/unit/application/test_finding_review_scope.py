@@ -1,4 +1,4 @@
-from agent.capabilities import published_findings
+from conversation.agent.capabilities import published_findings
 import json
 from copy import deepcopy
 from dataclasses import replace
@@ -6,11 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.published_findings import (
+from agent_core.tools.registry import ToolExecutionContext
+from conversation.agent.capabilities.published_findings import (
     InspectPublishedFindingCapability,
 )
-from agent.context.builder import ChatContextBuilder
+from agent_core.context.builder import ChatContextBuilder
 from domain.evaluation import FindingFeedback
 
 

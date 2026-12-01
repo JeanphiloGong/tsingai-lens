@@ -14,9 +14,9 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, AsyncOpenAI
 
-from agent.tools.registry import ToolSpec
-from agent.context.builder import ChatContextBuilder, ChatModelContext
-from agent.application.model import ModelResponseError, ModelToolCall, ModelTurn, ModelUsage
+from agent_core.tools.registry import ToolSpec
+from agent_core.context.builder import ChatContextBuilder, ChatModelContext
+from agent_core.application.model import ModelResponseError, ModelToolCall, ModelTurn, ModelUsage
 from infra.llm.usage import record_llm_completion
 
 logger = logging.getLogger(__name__)

@@ -1,11 +1,11 @@
-from agent.capabilities import finding_authoring
+from research.agent.capabilities import finding_authoring
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.finding_authoring import (
+from agent_core.tools.registry import ToolExecutionContext
+from research.agent.capabilities.finding_authoring import (
     CreateFindingDraftCapability,
     CreateFindingDraftToolRequest,
     CreateFindingVersionCapability,

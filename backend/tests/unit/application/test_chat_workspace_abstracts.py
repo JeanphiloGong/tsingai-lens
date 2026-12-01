@@ -1,5 +1,5 @@
 from dataclasses import replace
-from agent.tools.document import InspectDocumentSourcesCapability
+from research.agent.tools.document import InspectDocumentSourcesCapability
 from application.source import agent_workspace_service as workspace_context
 from infra.persistence import database
 from copy import deepcopy
@@ -17,7 +17,7 @@ from application.source.agent_workspace_service import (
     BrowseWorkspacePapersService,
     BrowseWorkspacePapersToolRequest,
 )
-from agent.tools.registry import ToolExecutionContext
+from agent_core.tools.registry import ToolExecutionContext
 from document.application.source_reading import (
     InspectDocumentSourcesToolRequest,
 )
@@ -268,7 +268,7 @@ def test_browse_can_continue_to_source_read_when_optional_metadata_is_missing(*,
     workspace_context.PaperMapRepo = PaperMapRepository()
     workspace_context.SourceRepo = sources
     browse = BrowseWorkspacePapersService()
-    monkeypatch.setattr("agent.tools.document.workspace_service", workspace_service)
+    monkeypatch.setattr("research.agent.tools.document.workspace_service", workspace_service)
 
     inspect = InspectDocumentSourcesCapability()
     context = ToolExecutionContext(

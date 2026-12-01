@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-from agent.capabilities import research_planning
+from research.agent.capabilities import research_planning
 
 import pytest
-from agent.capabilities.research_planning import (
+from research.agent.capabilities.research_planning import (
     CreateResearchPlanCapability,
     InspectResearchPlansCapability,
     ProposeResearchPlanCapability,
     ReviseResearchPlanCapability,
 )
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.research_planning import (
+from agent_core.tools.registry import ToolExecutionContext
+from research.agent.capabilities.research_planning import (
     ProposeResearchPlanToolRequest,
 )
 from domain.goal import ExperimentPlanRecord

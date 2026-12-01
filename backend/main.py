@@ -37,8 +37,8 @@ from conversation.repositories.conversation_repository import (
     ConversationPathConflict,
     ConversationWriteConflict,
 )
-from agent.controllers.routes import agent_router, task_error_handler
-from agent.repositories.task_repository import (
+from conversation.agent.controllers.routes import agent_router, task_error_handler
+from agent_core.repositories.agent_task_repository import (
     CheckpointConflict,
     OperationDecisionConflict,
     TaskBusyError,

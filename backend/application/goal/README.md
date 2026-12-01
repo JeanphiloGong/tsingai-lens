@@ -1,9 +1,11 @@
 # Goal Application Layer
 
 This package owns Goal intake and Objective-scoped experiment plans. It does not
-own assistant conversation state. Workspace-bound conversation, capability
-execution, structured results, and write approval live in `agent/`
-and `domain/chat/`.
+own assistant conversation state. Workspace-bound conversation state lives in
+`conversation/`, generic capability execution and write approval live in
+`agent_core/`, and the Conversation and Research Agent compositions live in
+`conversation/agent/` and `research/agent/`. Structured results remain in
+`domain/chat/`.
 
 - `experiment_plan_service.py`
   Persists manually authored Objective-scoped drafts and explicitly approved
@@ -38,5 +40,5 @@ and `domain/chat/`.
   and creates an empty `Workspace` directly. Papers become `Document` members
   only when the user uploads or imports them; Goal owns no handoff record.
 
-Future research-assistant capabilities belong in `agent/` and must
+Future research-assistant capabilities belong in `research/agent/` and must
 consume Core artifacts without creating a parallel fact model.

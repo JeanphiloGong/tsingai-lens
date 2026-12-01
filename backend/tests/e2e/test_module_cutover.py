@@ -7,8 +7,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from agent.application.task_execution import task_execution
-from agent.tools.registry import CapabilityRegistry, ToolSpec
+from conversation.agent.runtime import conversation_task_execution as task_execution
+from agent_core.tools.registry import CapabilityRegistry, ToolSpec
 from domain.chat import ChatToolResult, ToolResultStatus
 from infra.identity.client import SESSION_COOKIE_NAME
 from infra.persistence.postgres.models.chat import (
@@ -87,7 +87,7 @@ async def test_module_cutover_uses_one_task_and_final_tables(
             assert {item["function"]["name"] for item in tools} == {"read_source", "review_source"}
             if messages[-1]["role"] == "tool" and fail_once:
                 fail_once = False
-                from agent.application.model import ModelResponseError
+                from agent_core.application.model import ModelResponseError
                 raise ModelResponseError("Connection lost.", reason="transport_error")
             if messages[-1]["role"] == "tool":
                 assert '"hold_minutes": 30' in messages[-1]["content"]

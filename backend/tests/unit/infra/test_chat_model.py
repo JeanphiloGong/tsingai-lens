@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent.context.builder import ChatModelContext
+from agent_core.context.builder import ChatModelContext
 
 import asyncio
 import logging
@@ -11,13 +11,13 @@ from openai import AsyncOpenAI
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from agent.tools.registry import ToolSpec
-from agent.prompts.research import (
+from agent_core.tools.registry import ToolSpec
+from research.agent.prompts.research import (
     AGENT_MISSION,
     RESEARCH_AGENT_PROMPT_VERSION,
     RESEARCH_AGENT_SYSTEM_PROMPT,
 )
-from agent.application.model import ModelResponseError, ModelTurn, ModelUsage
+from agent_core.application.model import ModelResponseError, ModelTurn, ModelUsage
 from domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext
 from infra.llm.chat_model import OpenAIChatModel
 
@@ -182,7 +182,7 @@ async def test_chat_forwards_the_configured_reasoning_effort(monkeypatch, stream
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_context_compaction_uses_json_without_executable_tools(stream):
-    from agent.prompts.compaction import RESEARCH_COMPACTION_SYSTEM_PROMPT
+    from research.agent.prompts.compaction import RESEARCH_COMPACTION_SYSTEM_PROMPT
 
     client, completions = _client([_stream_chunk(content='{"checks": []}')] if stream
                                   else _completion(content='{"checks": []}'))

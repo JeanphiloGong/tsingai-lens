@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent.tools import objective as objective_candidate
+from conversation.agent.tools import objective as objective_candidate
 
 from application.core.objectives.analysis import analysis_record_source
 
@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from agent.tools.registry import ToolExecutionContext
-from agent.tools.objective import (
+from agent_core.tools.registry import ToolExecutionContext
+from conversation.agent.tools.objective import (
     CreateObjectiveCandidateCapability,
     CreateObjectiveCandidateToolRequest,
 )

@@ -1,4 +1,4 @@
-from agent.tools.document import InspectDocumentSourcesCapability
+from research.agent.tools.document import InspectDocumentSourcesCapability
 from document.repositories.document_repository import DocumentRepo
 from dataclasses import replace
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from application.source import workspace_service
-from agent.tools.registry import ToolExecutionContext
+from agent_core.tools.registry import ToolExecutionContext
 from document.application.source_reading import InspectDocumentSourcesToolRequest
 from domain.chat import ToolResultStatus
 from document.domain.source import SourceBlock, SourceDocument
@@ -61,7 +61,7 @@ async def test_full_document_read_exposes_exact_pending_arguments(monkeypatch):
 
 @pytest.mark.anyio
 async def test_exact_read_continues_on_the_same_version(monkeypatch):
-    from agent.tools.document import ReadSourceCapability, ReadSourceInput
+    from research.agent.tools.document import ReadSourceCapability, ReadSourceInput
 
     text = "Measured IN718 elongation and test conditions. " * 100
     document = SourceDocument("paper", 0, "IN718", "", metadata={"source_fingerprint": "v1"}, blocks=(

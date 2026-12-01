@@ -181,8 +181,11 @@ analysis of an explicitly selected ready subset.
 - `application/source/` owns Workspace and Document preparation use cases.
 - `application/core/` owns scientific preparation, Objective discovery, and
   Objective analysis.
-- `conversation/` owns message paths and answer ratings. `agent/` owns Task execution, tools, and approvals.
-  it references rather than duplicates scientific records.
+- `conversation/` owns message paths, answer ratings, and Conversation Agent composition.
+- `agent_core/` owns generic Task execution, checkpoints, tools protocol, and
+  approvals. `conversation/agent/` and `research/agent/` own their separate
+  Registries and prompt profiles. Conversation and Research records reference
+  the scientific domain objects owned by `application/core/`.
 - `domain/` owns business objects, evidence, invariants, and business transitions.
 - [`repositories/`](../../repositories/README.md) owns concrete PostgreSQL
   repositories, their query results, and storage mappings. Application operations
@@ -207,7 +210,7 @@ but have separate owners.
 | --- | --- | --- |
 | Source and Workspace | Current paper membership, readable document structure, complete tables, source identities and preparation provenance | Repositories map ORM rows and artifact payloads; controllers own HTTP fields |
 | Core | Research questions, paper experiments, selections, comparison groups, evidence and Findings with their scientific rules | `ObjectiveAnalysis` and its execution status live in `repositories/objective_repository.py` |
-| Conversation and Agent | Owned message paths, Workspace scope, selected Sources, execution state and Operation decisions | ConversationRepository owns paths. TaskRepository owns checkpoints, Operations and ModelCall audit. |
+| Conversation and Agent | Owned message paths, Workspace scope, selected Sources, execution state and Operation decisions | ConversationRepository owns paths. AgentTaskRepository owns checkpoints, Operations and ModelCall audit. |
 | Feedback | User ratings on saved Conversation answers, keyed by user and message with a response digest | Conversation Feedback owns synchronous rating writes and reads |
 | Goal | Authored experiment-plan content, immutable revision identity and revision-conflict rules | Repositories own record persistence; controllers validate requests and format responses |
 | Evaluation | Reference items, prediction snapshots, scores, failure judgments and expert Finding review | `evaluation_repository.py` owns persistence; controllers own review response schemas |

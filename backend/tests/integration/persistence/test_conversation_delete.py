@@ -4,7 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from agent.repositories.task_repository import CheckpointConflict, TaskRepository
+from agent_core.repositories.agent_task_repository import CheckpointConflict, AgentTaskRepository
 from conversation.repositories.conversation_repository import ConversationRepository
 from infra.identity.client import SESSION_COOKIE_NAME
 from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
@@ -212,7 +212,7 @@ async def test_deleted_conversation_rejects_checkpoint_and_marks_tree_source(
     assert source_node.edge_kind == "fork_deleted_source"
     assert source_node.preview == "已删除的 Conversation"
 
-    task_repository = TaskRepository()
+    task_repository = AgentTaskRepository()
     with pytest.raises(CheckpointConflict, match="conversation was deleted"):
         await task_repository.write_checkpoint_bundle(
             task_id="delete-tree-task",

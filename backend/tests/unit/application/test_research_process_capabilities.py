@@ -5,12 +5,12 @@ from dataclasses import replace
 
 import pytest
 
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.research_process import (
+from agent_core.tools.registry import ToolExecutionContext
+from conversation.agent.capabilities.research_process import (
     InspectResearchProcessCapability,
     InspectResearchProcessToolRequest,
 )
-from agent.capabilities.research_process_start import (
+from conversation.agent.capabilities.research_process_start import (
     StartResearchProcessCapability,
     StartResearchProcessToolRequest,
 )

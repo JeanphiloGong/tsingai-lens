@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from agent.application.model import ModelTurn
+from agent_core.application.model import ModelTurn
 
 from agent_training_data.sft.annotation import TaskAnnotation, decide
 from agent_training_data.sft.model import annotate

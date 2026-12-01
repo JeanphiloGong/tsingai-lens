@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent.capabilities import paper_experiment_authoring
+from research.agent.capabilities import paper_experiment_authoring
 
 import json
 from contextlib import asynccontextmanager
@@ -11,8 +11,8 @@ from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.paper_experiment_authoring import (
+from agent_core.tools.registry import ToolExecutionContext
+from research.agent.capabilities.paper_experiment_authoring import (
     CreatePaperExperimentRevisionCapability,
     PaperExperimentDraftToolRequest,
     PaperExperimentRevisionToolRequest,

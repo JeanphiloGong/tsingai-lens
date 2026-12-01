@@ -9,8 +9,8 @@ from domain.chat import ChatToolRequest
 
 from domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext, ChatToolResult
 
-from agent.context.builder import ChatContextBuilder
-from agent.application.model import ModelResponseError
+from agent_core.context.builder import ChatContextBuilder
+from agent_core.application.model import ModelResponseError
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_recent_user_scope_survives_larger_tool_results():
 
 
 def test_current_request_follows_old_scope_and_runtime_hints_in_provider_context():
-    from agent.context.builder import ChatModelContext
+    from agent_core.context.builder import ChatModelContext
 
     prior = _user("prior", "Identify paper A only; do not read its results yet.")
     active = _user("active", "Now inspect its treatment conditions and tensile measurements.")

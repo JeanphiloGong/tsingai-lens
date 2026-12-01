@@ -4,6 +4,12 @@ This is the target contract for Research stages that run without a
 Conversation. The Work Item directly owns the stage action, while Agent Runtime
 owns execution facts and recovery.
 
+Research Tasks are executed by the Research Agent composition in
+`backend/research/agent/`. It uses the generic runtime from `backend/agent_core/`
+with a Research-only Registry and prompt profile. Conversation Tasks use the
+separate `backend/conversation/agent/` composition and cannot access Research
+stage capabilities such as experiment or Evidence extraction.
+
 ## Task identity
 
 ```text
@@ -15,7 +21,7 @@ stage
 action
 ```
 
-The Task Repository resolves the Work Item's Workspace and authorizes the
+`AgentTaskRepository` resolves the Work Item's Workspace and authorizes the
 authenticated user. It does not infer Research context from a Message or
 create a hidden Conversation.
 
@@ -23,7 +29,7 @@ create a hidden Conversation.
 
 1. Research Service locks the Work Item and checks its current revision and stage.
 2. Agent Repository creates an accepted Task and its immutable Work Item association.
-3. Task Execution loads the Work Item input revisions and any checkpoint.
+3. `AgentTaskExecution` loads the Work Item input revisions and any checkpoint.
 4. Durable Runner executes Operations, ModelCalls, and registered tools.
 5. Checkpoints save recoverable execution facts.
 6. Research Service validates the Task output and writes the scientific revision.

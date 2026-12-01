@@ -4,7 +4,7 @@ import asyncio
 import pytest
 from sqlalchemy import select, update
 
-from agent.repositories.task_repository import TaskRepository
+from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
 from infra.persistence.postgres.models.workspace import WorkspaceORM
@@ -49,7 +49,7 @@ def evidence_work_item(postgres_session_factory):
 
 def test_completed_evidence_task_commits_work_item_revision(evidence_work_item):
     async def check() -> None:
-        task_repository = TaskRepository()
+        task_repository = AgentTaskRepository()
         work_items = WorkItemRepository()
         async with evidence_work_item() as db, db.begin():
             await task_repository.insert_research_task(

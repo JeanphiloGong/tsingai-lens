@@ -10,9 +10,9 @@ from application.source.agent_workspace_service import (
     BrowseWorkspacePapersService,
     BrowseWorkspacePapersToolRequest,
 )
-from agent.tools.registry import ToolExecutionContext
-from agent.context.builder import ChatContextBuilder
-from agent.prompts.compaction import ResearchWorkingNotesModelOutput
+from agent_core.tools.registry import ToolExecutionContext
+from agent_core.context.builder import ChatContextBuilder
+from research.agent.prompts.compaction import ResearchWorkingNotesModelOutput
 from domain.chat import ChatMessage, ChatMessageRole, ChatResourceRef, ChatToolResult
 
 

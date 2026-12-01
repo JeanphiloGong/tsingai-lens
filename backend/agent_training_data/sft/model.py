@@ -6,7 +6,7 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import Literal
 
-from agent.application.model import ModelTurn
+from agent_core.application.model import ModelTurn
 from agent_training_data.sft.annotation import TaskAnnotation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 

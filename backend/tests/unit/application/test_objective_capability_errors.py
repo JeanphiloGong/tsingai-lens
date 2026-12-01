@@ -3,12 +3,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.objective_analysis import (
+from agent_core.tools.registry import ToolExecutionContext
+from research.agent.capabilities.objective_analysis import (
     ConfirmObjectiveCapability,
     ConfirmObjectiveToolRequest,
 )
-from agent.tools.objective import (
+from conversation.agent.tools.objective import (
     CreateObjectiveCandidateCapability,
     CreateObjectiveCandidateToolRequest,
 )

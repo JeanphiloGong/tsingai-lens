@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from domain.chat.source_context import ChatSourceContext
-from agent.repositories.task_repository import TaskRepository
+from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from conversation.application.conversation_service import AcceptedTask, ConversationService
 from conversation.repositories.conversation_repository import ConversationRepository
 
@@ -36,7 +36,7 @@ class SendConversationMessage:
 
 conversation_service = ConversationService(
     repository=ConversationRepository(),
-    task_repository=TaskRepository(),
+    task_repository=AgentTaskRepository(),
 )
 send_conversation_message = SendConversationMessage(conversation_service)
 

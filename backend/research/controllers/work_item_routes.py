@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from agent.application.task_execution import task_execution
+from research.agent.runtime import research_task_execution
 from controllers.dependencies.auth import get_current_user_id
 from conversation.application.send_message import conversation_service
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
@@ -21,8 +21,8 @@ work_items = WorkItemRepository()
 discovery = DiscoveryRepository()
 evidence = ExperimentEvidenceService(work_items, PaperExperimentRepository())
 research_execution = ResearchTaskExecution(
-    agent_execution=task_execution,
-    agent_tasks=task_execution.repository,
+    agent_execution=research_task_execution,
+    agent_tasks=research_task_execution.repository,
     accept_task_output=evidence.accept_task_output,
 )
 UserId = Annotated[str, Depends(get_current_user_id)]
@@ -245,7 +245,7 @@ async def work_item_task_events(
             if context.action == "reconstruct_experiments":
                 await evidence.accept_task_output(context, user_id)
 
-        async for event in task_execution.stream_research_task(
+        async for event in research_task_execution.stream_research_task(
             work_item_id=work_item_id,
             task_id=task_id,
             user_id=user_id,

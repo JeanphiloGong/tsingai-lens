@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from tests.support.research_jobs import analysis_job_fixture, claim_analysis_fixture
 
-from agent.capabilities import finding_review
+from research.agent.capabilities import finding_review
 
 from application.core.objectives.analysis import analysis_record_source
 
@@ -11,8 +11,8 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from agent.tools.registry import ToolExecutionContext
-from agent.capabilities.finding_review import (
+from agent_core.tools.registry import ToolExecutionContext
+from research.agent.capabilities.finding_review import (
     CurateFindingCapability,
     CurateFindingToolRequest,
 )

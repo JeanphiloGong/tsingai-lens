@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent.application.task_execution import task_execution
+from conversation.agent.runtime import conversation_task_execution as task_execution
 
 import asyncio
 import json

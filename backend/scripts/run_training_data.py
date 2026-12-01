@@ -22,7 +22,7 @@ from agent_training_data.common.job_processor import process_job
 from agent_training_data.common.job_worker import run_forever
 from agent_training_data.sft.annotation_processor import process_annotation_job
 from infra.llm.chat_model import OpenAIChatModel
-from agent.application.model import ModelTurn
+from agent_core.application.model import ModelTurn
 from infra.persistence.database import AsyncSessionLocal, DatabaseSettings, build_database_engine
 
 logger = logging.getLogger(__name__)

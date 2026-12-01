@@ -86,7 +86,7 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
             "conversation.repositories.conversation_repository.AsyncSessionLocal", factory,
         )
         monkeypatch.setattr(
-            "agent.repositories.task_repository.AsyncSessionLocal", factory,
+            "agent_core.repositories.agent_task_repository.AsyncSessionLocal", factory,
         )
         monkeypatch.setattr(
             "pipeline.application.pipeline_run_service.AsyncSessionLocal", factory
@@ -186,7 +186,7 @@ def workspace_service(postgres_session_factory):
 def _isolate_application_module_dependencies(monkeypatch):
     """Restore directly patched singleton dependencies and per-test task state."""
     from application.source import agent_workspace_service as workspace_context
-    from agent.capabilities import research_scope
+    from conversation.agent.capabilities import research_scope
     import application.core.objectives.analysis.analysis_record_source as _test_analysis_record_source
     import document.application.profile_service as _test_document_profile_service
     import application.core.objectives.analysis.experiment_analysis_writer as _test_experiment_analysis_writer
@@ -223,20 +223,18 @@ def _isolate_application_module_dependencies(monkeypatch):
     from controllers.source import workspace_routes
     from pipeline.controllers import pipeline_run_routes
 
-    from agent.tools import objective as objective_candidate
-    from agent.capabilities import (
-        objective_proposal,
-        objective_analysis,
-        objective_derivation,
-    )
+    from conversation.agent.tools import objective as objective_candidate
+    from conversation.agent.capabilities import objective_proposal, objective_derivation
+    from research.agent.capabilities import objective_analysis
 
-    from agent.capabilities import (
+    from research.agent.capabilities import (
         finding_authoring,
         finding_review,
         paper_experiment_authoring,
     )
 
-    from agent.capabilities import published_findings, research_planning
+    from conversation.agent.capabilities import published_findings
+    from research.agent.capabilities import research_planning
 
     dependencies = (
         (

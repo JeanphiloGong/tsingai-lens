@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from agent.repositories.task_repository import TaskRepository
+from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from conversation.feedback.repository import FeedbackRepository
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence.postgres.models.training_data import (
@@ -51,7 +51,7 @@ async def test_feedback_changes_enqueue_ordered_jobs(
             )
         )
 
-    repository = TaskRepository()
+    repository = AgentTaskRepository()
     async with postgres_session_factory.begin() as db:
         await repository.insert_accepted_task(
             db,

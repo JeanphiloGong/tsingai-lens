@@ -92,7 +92,7 @@ this state at the next checkpoint boundary and ends. A response state of
 ### `POST /api/v1/conversations/{conversation_id}/tasks/{task_id}/resume`
 
 Use this after a process interruption, network disconnect, or reopening the page.
-After submitting the resume request, the caller invokes `TaskExecution.run_task()`
+After submitting the resume request, the caller invokes `AgentTaskExecution.run_task()`
 again with the original `task_id` and latest `checkpoint_revision`.
 
 Request body:
@@ -152,7 +152,7 @@ can be considered for another execution.
 | State | Description |
 | --- | --- |
 | `accepted` | The Task is persisted and has not started execution |
-| `running` | `TaskExecution` is executing the Task |
+| `running` | `AgentTaskExecution` is executing the Task |
 | `approval_required` | Waiting for the user to decide an Operation |
 | `completed` | A final answer has been produced |
 | `failed` | An unrecoverable error occurred |

@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from agent.application.task_execution import TaskExecution
-from agent.repositories.task_repository import TaskExecutionContext, TaskRepository
+from agent_core.application.agent_task_execution import AgentTaskExecution
+from agent_core.repositories.agent_task_repository import (
+    AgentTaskRepository,
+    TaskExecutionContext,
+)
 from exceptions import RequestInvalidException, ResourceConflictException, ResourceNotFoundException
 from infra.persistence import database
 from infra.persistence.postgres.models.work_item import WorkItemORM
@@ -23,8 +26,8 @@ AcceptTaskOutput = Callable[[TaskExecutionContext, str], Awaitable[None]]
 class ResearchTaskExecution:
     """Run an Agent Task and hand completed output to Research validation."""
 
-    agent_execution: TaskExecution
-    agent_tasks: TaskRepository
+    agent_execution: AgentTaskExecution
+    agent_tasks: AgentTaskRepository
     accept_task_output: AcceptTaskOutput
 
     async def create_task(

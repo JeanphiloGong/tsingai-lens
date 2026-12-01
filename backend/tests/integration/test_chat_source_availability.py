@@ -5,16 +5,16 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from agent.tools.document import InspectDocumentSourcesCapability, InspectTableCapability
+from research.agent.tools.document import InspectDocumentSourcesCapability, InspectTableCapability
 from document.repositories.document_repository import DocumentRepo
-from agent.tools.registry import ToolExecutionContext
+from agent_core.tools.registry import ToolExecutionContext
 from document.application.source_reading import (
     InspectDocumentSourcesToolRequest,
     InspectTableToolRequest,
 )
 from document.domain.document import Document
 from repositories.workspace_repository import StoredDocument
-from agent.tools.document import ReadSourceCapability, ReadSourceInput, SearchSourcesCapability, SearchSourcesInput
+from research.agent.tools.document import ReadSourceCapability, ReadSourceInput, SearchSourcesCapability, SearchSourcesInput
 
 
 pytestmark = pytest.mark.anyio

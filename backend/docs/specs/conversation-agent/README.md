@@ -21,9 +21,11 @@ target runtime has already replaced the legacy Chat implementation.
 ## Ownership
 
 Conversation owns Conversations, Messages, parent chains, active paths, Fork,
-and Feedback. Agent owns Tasks, ModelCalls, Operations, TaskSteps, checkpoints,
-direct execution, recovery, SSE, and approval execution. Workspace and Document/Source
-ownership remain external contracts.
+Feedback, and the user-facing Conversation Agent composition. `agent_core` owns
+Tasks, ModelCalls, Operations, TaskSteps, checkpoints, direct execution, recovery,
+SSE, and approval execution. `conversation/agent` registers user-facing tools,
+while `research/agent` registers research execution tools. Workspace and
+Document/Source ownership remain external contracts.
 
 The implementation tutorials remain in the separate tutorial workspace. They
 must link back to these files instead of maintaining another API or database

@@ -13,6 +13,7 @@ from exceptions import (
     ResourceNotFoundException,
 )
 from infra.persistence.postgres.models.workspace import DocumentORM, WorkspaceORM
+from infra.persistence.postgres.models.objective import ObjectiveResearchORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
@@ -20,6 +21,7 @@ from agent.repositories.task_repository import TaskNotFound, TaskRepository
 from conversation.application.conversation_service import ConversationService
 from conversation.repositories.conversation_repository import ConversationRepository
 from research.repositories.work_item_repository import WorkItemRepository
+from research.discovery.repositories.discovery_repository import DiscoveryRepository
 
 
 def _document(document_id: str, order: int) -> DocumentORM:
@@ -372,5 +374,75 @@ def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(works
         assert tuple(item.message_id for item in timeline_messages) == (
             accepted.trigger_message_id,
         )
+
+    asyncio.run(check())
+
+
+def test_discovery_results_read_parent_objectives_and_child_work_items(workspaces) -> None:
+    async def check() -> None:
+        work_item_repository = WorkItemRepository()
+        parent = await work_item_repository.accept(
+            workspace_id="ws",
+            user_id="owner",
+            title="Discovery",
+            document_ids=["A", "B"],
+        )
+        now = datetime.now(UTC)
+        async with workspaces() as db, db.begin():
+            parent_row = await db.scalar(
+                select(WorkItemORM).where(
+                    WorkItemORM.work_item_id == parent.work_item_id
+                )
+            )
+            assert parent_row is not None
+            parent_row.current_stage = "objectives_created"
+            parent_row.revision = 1
+            db.add(
+                ObjectiveResearchORM(
+                    workspace_id="ws",
+                    objective_id="objective-1",
+                    rank=1,
+                    origin="system_discovered",
+                    payload={
+                        "question": "Does power affect porosity?",
+                        "source_relationship_ids": ["relationship-1"],
+                    },
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            db.add(
+                WorkItemORM(
+                    work_item_id="research-child-1",
+                    workspace_id="ws",
+                    title="Does power affect porosity?",
+                    kind="objective_research",
+                    status="active",
+                    current_stage="defining_scope",
+                    objective_id="objective-1",
+                    parent_work_item_id=parent.work_item_id,
+                    document_ids=["A", "B"],
+                    input_revision_ids=[],
+                    output_revision_ids=[],
+                    requires_user_confirmation=False,
+                    revision=0,
+                )
+            )
+
+        result = await DiscoveryRepository().read_discovery_results(
+            work_item_id=parent.work_item_id,
+            user_id="owner",
+        )
+        assert result.revision == 1
+        assert len(result.objectives) == 1
+        assert result.objectives[0].objective_id == "objective-1"
+        assert result.objectives[0].child_work_item_id == "research-child-1"
+        assert result.objectives[0].source_relationship_ids == ("relationship-1",)
+
+        with pytest.raises(ResourceNotFoundException):
+            await DiscoveryRepository().read_discovery_results(
+                work_item_id=parent.work_item_id,
+                user_id="other",
+            )
 
     asyncio.run(check())

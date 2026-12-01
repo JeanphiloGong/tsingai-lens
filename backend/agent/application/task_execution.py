@@ -143,14 +143,15 @@ class TaskExecution:
                 "status": operation.status,
                 **(operation_activity(operation) if operation.result else {}),
             })
-        yield {
-            "event": "task.snapshot",
-            "task_id": task_id,
-            "checkpoint_revision": snapshot["checkpoint_revision"],
-            "status": snapshot["status"],
-            "final_message_id": snapshot["final_message_id"],
-            "operations": activities,
-        }
+        if snapshot["checkpoint_revision"] > after_revision:
+            yield {
+                "event": "task.snapshot",
+                "task_id": task_id,
+                "checkpoint_revision": snapshot["checkpoint_revision"],
+                "status": snapshot["status"],
+                "final_message_id": snapshot["final_message_id"],
+                "operations": activities,
+            }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
             return
 
@@ -204,15 +205,16 @@ class TaskExecution:
                 "status": operation.status,
                 **(operation_activity(operation) if operation.result else {}),
             })
-        yield {
-            "event": "task.snapshot",
-            "task_id": task_id,
-            "work_item_id": work_item_id,
-            "sequence": 0,
-            "checkpoint_revision": snapshot["checkpoint_revision"],
-            "status": snapshot["status"],
-            "operations": activities,
-        }
+        if snapshot["checkpoint_revision"] > after_revision:
+            yield {
+                "event": "task.snapshot",
+                "task_id": task_id,
+                "work_item_id": work_item_id,
+                "sequence": 0,
+                "checkpoint_revision": snapshot["checkpoint_revision"],
+                "status": snapshot["status"],
+                "operations": activities,
+            }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
             return
 

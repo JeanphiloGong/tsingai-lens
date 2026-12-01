@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,9 +21,40 @@ class DocumentNotFound(FileNotFoundError):
     """The Document is absent or outside the requested Workspace."""
 
 
+@dataclass(frozen=True)
+class DocumentPreparation:
+    status: str
+    preparation_fingerprint: str | None
+
+
 class DocumentRepository:
     def __init__(self, source_repository: SourceRepository | None = None) -> None:
         self.sources = source_repository or SourceRepository()
+
+    async def read_preparation(
+        self,
+        workspace_id: str,
+        document_id: str,
+        *,
+        db: AsyncSession | None = None,
+    ) -> DocumentPreparation:
+        context = AsyncSessionLocal() if db is None else nullcontext(db)
+        async with context as session:
+            row = await session.scalar(
+                select(DocumentORM).where(
+                    DocumentORM.document_id == document_id,
+                    DocumentORM.workspace_id == workspace_id,
+                )
+            )
+            if row is None:
+                raise DocumentNotFound(document_id)
+            preparation = await session.get(DocumentPreparationORM, document_id)
+            return DocumentPreparation(
+                status=row.status,
+                preparation_fingerprint=(
+                    preparation.source_fingerprint if preparation is not None else None
+                ),
+            )
 
     async def read(
         self,
@@ -96,4 +128,9 @@ class DocumentRepository:
 
 DocumentRepo = DocumentRepository()
 
-__all__ = ["DocumentNotFound", "DocumentRepository", "DocumentRepo"]
+__all__ = [
+    "DocumentNotFound",
+    "DocumentPreparation",
+    "DocumentRepository",
+    "DocumentRepo",
+]

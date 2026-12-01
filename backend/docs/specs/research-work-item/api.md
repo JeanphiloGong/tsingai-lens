@@ -27,6 +27,7 @@ The Workspace list, expanded detail, activity, and actions belong to the Workben
 | `POST` | `/api/v1/workspaces/{workspace_id}/research-work-items` | Accept a fixed document scope |
 | `GET` | `/api/v1/workspaces/{workspace_id}/research-work-items` | List visible Work Items |
 | `GET` | `/api/v1/research-work-items/{work_item_id}` | Read Work Item detail |
+| `GET` | `/api/v1/research-work-items/{work_item_id}/discovery` | Read materialized Discovery Objectives |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/activity` | Read stage and Task activity |
 | `POST` | `/api/v1/research-work-items/{work_item_id}/actions` | Select an Objective or advance a stage |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events` | Stream one Work Item Task |
@@ -84,6 +85,41 @@ content or runtime details.
 List responses may omit activity and internal runtime fields. Detail and
 activity responses must not return raw Operation arguments, ModelCall requests,
 hidden reasoning, or complete tool results.
+
+## Discovery result projection
+
+```http
+GET /api/v1/research-work-items/{work_item_id}/discovery
+```
+
+The response lists every Objective materialized from the parent
+`workspace_analysis` Work Item and the corresponding `objective_research` child
+Work Item. It is a read projection and does not select, delete, or modify an
+Objective.
+
+```json
+{
+  "work_item_id": "research_parent",
+  "revision": 2,
+  "status": "active",
+  "current_stage": "objectives_created",
+  "objectives": [
+    {
+      "objective_id": "objective_42",
+      "question": "How does laser power affect porosity in the selected alloy?",
+      "source_relationship_ids": ["relationship_abc"],
+      "child_work_item_id": "research_child_42",
+      "child_stage": "defining_scope"
+    }
+  ]
+}
+```
+
+The Objective IDs and Source relationship IDs are references. Scientific
+Evidence is not inferred from this projection. Objective materialization is a
+separate Research transaction that validates the completed Discovery Task,
+creates all child Work Items, records output revision links, and advances the
+parent revision together.
 
 ## Work Item Task events
 

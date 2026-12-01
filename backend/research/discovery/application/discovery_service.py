@@ -14,9 +14,8 @@ from hashlib import sha256
 from threading import Lock
 from typing import Any, Callable
 
-from application.core.objectives import objective_input_service
 from domain.core import ObjectiveFactSet
-from research.discovery.application import candidate_formation
+from research.discovery.application import candidate_formation, input_service
 from application.core.objectives.discovery.question_formation import QUESTION_FORMATION_PROMPT_VERSION
 from application.core.objectives.discovery.paper_understanding.workflow import (
     PaperResearchMapExtractor,
@@ -24,9 +23,7 @@ from application.core.objectives.discovery.paper_understanding.workflow import (
 from application.core.objectives.llm.structured_response import (
     StructuredResponseClient, build_research_response_client,
 )
-from application.core.objectives.objective_input_service import (
-    PAPER_RESEARCH_MAP_POLICY_VERSION,
-)
+from research.discovery.application.input_service import PAPER_RESEARCH_MAP_POLICY_VERSION
 from pipeline.application import pipeline_run_service
 from application.source import workspace_service
 from research.discovery.domain.paper_map import PreparedDocumentInput
@@ -46,6 +43,34 @@ logger = logging.getLogger(__name__)
 ProgressCallback = Callable[[dict[str, Any]], None]
 
 
+def form_candidates(
+    workspace_id: str,
+    *,
+    document_inputs: tuple[PreparedDocumentInput, ...],
+    paper_maps,
+    source_inputs,
+    response_client: StructuredResponseClient,
+) -> tuple[ObjectiveFactSet, str | None]:
+    """Turn prepared Paper Maps into source-backed candidate Objectives."""
+    excerpts = candidate_formation.candidate_excerpts(paper_maps, source_inputs)
+    batch = candidate_formation.propose_candidate_questions(
+        workspace_id,
+        paper_maps=paper_maps,
+        source_texts=excerpts,
+        response_client=response_client,
+    )
+    return (
+        ObjectiveFactSet(
+            research_objectives_ready=bool(batch.candidates),
+            document_inputs=document_inputs,
+            research_objectives=tuple(
+                candidate.objective for candidate in batch.candidates
+            ),
+        ),
+        batch.abstention_reason,
+    )
+
+
 async def start_objective_discovery(
     workspace_id: str,
     document_ids: tuple[str, ...],
@@ -55,7 +80,7 @@ async def start_objective_discovery(
     """Queue or reuse one workspace-level Objective Discovery run."""
     await workspace_service.get_workspace_for_user(workspace_id, user_id)
 
-    document_inputs = await objective_input_service.resolve_prepared_document_inputs(
+    document_inputs = await input_service.resolve_prepared_document_inputs(
         workspace_id,
         document_ids,
     )
@@ -113,12 +138,12 @@ async def execute_objective_discovery_job(
             await pipeline_run_service.update_run(
                 run_id, job=job, db=db, current_node="paper_map", progress_percent=5
             )
-        source_inputs = await objective_input_service.load_source_inputs(
+        source_inputs = await input_service.load_source_inputs(
             workspace_id, document_inputs=document_inputs
         )
         if client is None:
             client = await build_research_response_client()
-        paper_maps = await objective_input_service.load_or_build_paper_maps(
+        paper_maps = await input_service.load_or_build_paper_maps(
             workspace_id,
             document_inputs=document_inputs,
             source_inputs=source_inputs,
@@ -129,28 +154,21 @@ async def execute_objective_discovery_job(
             await _check_discovery_inputs(db, job)
             for paper_map in paper_maps:
                 await PaperMapRepo.replace(workspace_id, paper_map, db=db)
-        excerpts = candidate_formation.candidate_excerpts(paper_maps, source_inputs)
         candidate_task = asyncio.create_task(
             to_thread(
-                candidate_formation.propose_candidate_questions,
+                form_candidates,
                 workspace_id,
+                document_inputs=document_inputs,
                 paper_maps=paper_maps,
-                source_texts=excerpts,
+                source_inputs=source_inputs,
                 response_client=client,
             )
         )
         try:
-            batch = await asyncio.shield(candidate_task)
+            facts, abstention_reason = await asyncio.shield(candidate_task)
         except asyncio.CancelledError:
             await asyncio.gather(candidate_task, return_exceptions=True)
             raise
-        facts = ObjectiveFactSet(
-            research_objectives_ready=True,
-            document_inputs=document_inputs,
-            research_objectives=tuple(
-                candidate.objective for candidate in batch.candidates
-            ),
-        )
         await _flush_progress_updates(pending_progress_updates)
         async with AsyncSessionLocal() as db, db.begin():
             await _check_discovery_inputs(db, job)
@@ -169,7 +187,7 @@ async def execute_objective_discovery_job(
                     "total": len(document_inputs),
                     "message": "Candidate research questions are ready for review.",
                     "objective_count": len(facts.research_objectives),
-                    "abstention_reason": batch.abstention_reason,
+                    "abstention_reason": abstention_reason,
                     "incomplete_coverage_document_ids": [
                         paper_map.document_id
                         for paper_map in paper_maps

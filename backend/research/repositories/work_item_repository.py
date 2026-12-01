@@ -13,6 +13,7 @@ from exceptions import (
     ResourceConflictException,
     ResourceNotFoundException,
 )
+from domain.core import ObjectiveFactSet
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence import database
@@ -22,6 +23,7 @@ from infra.persistence.postgres.models.work_item import (
     WorkItemORM,
 )
 from infra.persistence.postgres.models.workspace import DocumentORM, WorkspaceORM
+from repositories.objective_repository import ObjectiveRepo
 
 
 @dataclass(frozen=True)
@@ -432,3 +434,138 @@ class WorkItemRepository:
                     )
                 )
             return await _detail(db, row)
+
+    async def materialize_discovery(
+        self,
+        *,
+        work_item_id: str,
+        user_id: str,
+        task_id: str,
+        expected_revision: int,
+        facts: ObjectiveFactSet,
+    ) -> WorkItemDetail:
+        async with database.AsyncSessionLocal() as db, db.begin():
+            parent = await db.scalar(
+                select(WorkItemORM)
+                .join(WorkspaceORM)
+                .where(
+                    WorkItemORM.work_item_id == work_item_id,
+                    WorkItemORM.kind == "workspace_analysis",
+                    WorkspaceORM.owner_user_id == user_id,
+                )
+                .with_for_update()
+            )
+            if parent is None:
+                raise ResourceNotFoundException(
+                    data={"code": "research_work_item_not_found"}
+                )
+            if parent.revision != expected_revision:
+                raise ResourceConflictException(
+                    "research Work Item revision is stale",
+                    data={
+                        "code": "research_revision_conflict",
+                        "revision": parent.revision,
+                    },
+                )
+            if parent.current_stage != "discovering_objectives":
+                raise RequestInvalidException(
+                    data={"code": "research_stage_invalid"}
+                )
+            task = await db.scalar(
+                select(AgentTaskORM)
+                .join(
+                    ResearchWorkItemTaskORM,
+                    ResearchWorkItemTaskORM.task_id == AgentTaskORM.task_id,
+                )
+                .where(
+                    ResearchWorkItemTaskORM.work_item_id == work_item_id,
+                    ResearchWorkItemTaskORM.task_id == task_id,
+                    ResearchWorkItemTaskORM.work_item_revision == expected_revision,
+                    AgentTaskORM.status == "completed",
+                )
+                .with_for_update()
+            )
+            if task is None:
+                raise RequestInvalidException(
+                    data={"code": "research_stage_result_invalid"}
+                )
+
+            expected_document_ids = tuple(parent.document_ids or ())
+            fact_document_ids = tuple(
+                item.document_id for item in facts.document_inputs
+            )
+            if fact_document_ids != expected_document_ids:
+                raise ResourceConflictException(
+                    "discovery inputs do not match the Work Item scope",
+                    data={"code": "prepared_document_input_stale"},
+                )
+
+            await ObjectiveRepo.replace(parent.workspace_id, facts, db=db)
+            if not facts.research_objectives:
+                parent.status = "blocked"
+                parent.blocked_reason = "research_evidence_insufficient"
+                parent.revision += 1
+                parent.updated_at = datetime.now(UTC)
+                await db.flush()
+                return await _detail(db, parent)
+
+            for objective in facts.research_objectives:
+                child = await db.scalar(
+                    select(WorkItemORM)
+                    .where(
+                        WorkItemORM.parent_work_item_id == parent.work_item_id,
+                        WorkItemORM.objective_id == objective.objective_id,
+                    )
+                    .with_for_update()
+                )
+                if child is None:
+                    db.add(
+                        WorkItemORM(
+                            work_item_id=f"research_{uuid4().hex}",
+                            workspace_id=parent.workspace_id,
+                            title=objective.question,
+                            kind="objective_research",
+                            status="active",
+                            current_stage="defining_scope",
+                            objective_id=objective.objective_id,
+                            parent_work_item_id=parent.work_item_id,
+                            document_ids=list(expected_document_ids),
+                            input_revision_ids=[],
+                            output_revision_ids=[],
+                            requires_user_confirmation=False,
+                            revision=0,
+                        )
+                    )
+                revision = await db.scalar(
+                    select(ResearchWorkItemRevisionORM).where(
+                        ResearchWorkItemRevisionORM.work_item_id == parent.work_item_id,
+                        ResearchWorkItemRevisionORM.stage == parent.current_stage,
+                        ResearchWorkItemRevisionORM.revision_kind == "objective",
+                        ResearchWorkItemRevisionORM.revision_id == objective.objective_id,
+                        ResearchWorkItemRevisionORM.role == "output",
+                    )
+                )
+                if revision is None:
+                    db.add(
+                        ResearchWorkItemRevisionORM(
+                            work_item_id=parent.work_item_id,
+                            stage=parent.current_stage,
+                            revision_kind="objective",
+                            revision_id=objective.objective_id,
+                            role="output",
+                        )
+                    )
+
+            parent.output_revision_ids = list(
+                dict.fromkeys(
+                    [
+                        *(parent.output_revision_ids or []),
+                        *(objective.objective_id for objective in facts.research_objectives),
+                    ]
+                )
+            )
+            parent.current_stage = "objectives_created"
+            parent.revision += 1
+            parent.updated_at = datetime.now(UTC)
+            await db.flush()
+            return await _detail(db, parent)

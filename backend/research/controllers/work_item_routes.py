@@ -9,11 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from agent.application.task_execution import task_execution
 from controllers.dependencies.auth import get_current_user_id
 from conversation.application.send_message import conversation_service
+from research.discovery.repositories.discovery_repository import DiscoveryRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from utils.response import ApiResponse, make_api_response
 
 router = APIRouter(tags=["research-work-items"])
 work_items = WorkItemRepository()
+discovery = DiscoveryRepository()
 UserId = Annotated[str, Depends(get_current_user_id)]
 
 
@@ -70,6 +72,22 @@ class WorkItemTimelineResponse(BaseModel):
     task_ids: list[str]
 
 
+class DiscoveryObjectiveResponse(BaseModel):
+    objective_id: str
+    question: str
+    source_relationship_ids: list[str]
+    child_work_item_id: str
+    child_stage: str
+
+
+class DiscoveryResultResponse(BaseModel):
+    work_item_id: str
+    revision: int
+    status: str
+    current_stage: str
+    objectives: list[DiscoveryObjectiveResponse]
+
+
 @router.post("/workspaces/{workspace_id}/research-work-items", response_model=ApiResponse[ScopeResponse])
 async def accept_scope(workspace_id: str, request: IntakeRequest, user_id: UserId):
     scope = await work_items.accept(
@@ -119,6 +137,35 @@ async def read_timeline(work_item_id: str, user_id: UserId):
                 for item in messages
             ],
             task_ids=list(detail.task_ids),
+        )
+    )
+
+
+@router.get(
+    "/research-work-items/{work_item_id}/discovery",
+    response_model=ApiResponse[DiscoveryResultResponse],
+)
+async def read_discovery(work_item_id: str, user_id: UserId):
+    result = await discovery.read_discovery_results(
+        work_item_id=work_item_id,
+        user_id=user_id,
+    )
+    return make_api_response(
+        data=DiscoveryResultResponse(
+            work_item_id=result.work_item_id,
+            revision=result.revision,
+            status=result.status,
+            current_stage=result.current_stage,
+            objectives=[
+                DiscoveryObjectiveResponse(
+                    objective_id=item.objective_id,
+                    question=item.question,
+                    source_relationship_ids=list(item.source_relationship_ids),
+                    child_work_item_id=item.child_work_item_id,
+                    child_stage=item.child_stage,
+                )
+                for item in result.objectives
+            ],
         )
     )
 

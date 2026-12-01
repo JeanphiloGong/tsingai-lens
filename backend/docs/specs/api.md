@@ -141,6 +141,17 @@ feedback, annotation, decision, and deterministic `split`. The response does
 not expose processing-job counts or an opaque cursor. Research Finding Dataset
 exports remain separate Objective and Workspace research APIs.
 
+SFT export uses the global `training_data.export` permission:
+
+- `POST /api/v1/sft/exports` creates an immutable Candidate ID snapshot;
+- `GET /api/v1/sft/exports/{export_id}` returns ExportRun status and digest;
+- `GET /api/v1/sft/exports/{export_id}/download` returns the ZIP artifact.
+
+The ZIP contains `dataset.jsonl`, `manifest.json`, and `quality-report.json`.
+Small artifacts are regenerated from the fixed Candidate IDs for download.
+Large artifacts are stored through the existing object store and read by their
+immutable artifact key. ExportRun records contain no `workspace_id`.
+
 PDF uploads are opened with the Source PDF engine before persistence. A damaged,
 incomplete, password-protected, or otherwise unreadable PDF returns `200100` and is
 not added to the workspace. This check establishes parser readability only;

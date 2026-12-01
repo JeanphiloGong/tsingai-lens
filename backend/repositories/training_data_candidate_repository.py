@@ -53,6 +53,32 @@ class TrainingDataCandidateRepository:
         )
         return CandidateQueryPage(tuple(rows), int(total_count or 0))
 
+    async def list_exportable(
+        self,
+        db: AsyncSession,
+        *,
+        completed_from: datetime | None,
+        completed_to: datetime | None,
+        task_families: tuple[str, ...],
+    ) -> tuple[TrainingDataCandidateORM, ...]:
+        statement = select(TrainingDataCandidateORM).where(
+            TrainingDataCandidateORM.status == "ready",
+            TrainingDataCandidateORM.decision["status"].as_string() == "eligible",
+        )
+        if completed_from is not None:
+            statement = statement.where(TrainingDataCandidateORM.completed_at >= completed_from)
+        if completed_to is not None:
+            statement = statement.where(TrainingDataCandidateORM.completed_at < completed_to)
+        if task_families:
+            statement = statement.where(TrainingDataCandidateORM.task_family.in_(task_families))
+        rows = await db.scalars(
+            statement.order_by(
+                TrainingDataCandidateORM.completed_at,
+                TrainingDataCandidateORM.candidate_id,
+            )
+        )
+        return tuple(rows.all())
+
     async def read_current(
         self, db: AsyncSession, *, task_id: str, output_id: str
     ) -> TrainingDataCandidateORM | None:
@@ -62,6 +88,19 @@ class TrainingDataCandidateRepository:
                 TrainingDataCandidateORM.output_id == output_id,
             )
         )
+
+    async def read_by_ids(
+        self, db: AsyncSession, *, candidate_ids: tuple[str, ...]
+    ) -> tuple[TrainingDataCandidateORM, ...]:
+        if not candidate_ids:
+            return ()
+        rows = await db.scalars(
+            select(TrainingDataCandidateORM).where(
+                TrainingDataCandidateORM.candidate_id.in_(candidate_ids)
+            )
+        )
+        by_id = {row.candidate_id: row for row in rows.all()}
+        return tuple(by_id[candidate_id] for candidate_id in candidate_ids if candidate_id in by_id)
 
     async def replace_current(
         self,

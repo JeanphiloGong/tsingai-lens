@@ -29,6 +29,7 @@ from infra.persistence.postgres.models.training_data import (
     TrainingDataCandidateORM,
     TrainingDataFeedbackEventORM,
     TrainingDataJobORM,
+    SftExportRunORM,
 )
 from infra.persistence.postgres.models.evaluation import EvaluationGoldSetORM, EvaluationPredictionSnapshotORM, EvaluationRunORM
 from infra.persistence.postgres.models.finding import (
@@ -82,6 +83,7 @@ __all__ = [
     "TrainingDataJobORM",
     "TrainingDataFeedbackEventORM",
     "TrainingDataCandidateORM",
+    "SftExportRunORM",
     "EvaluationGoldSetORM",
     "EvaluationPredictionSnapshotORM",
     "EvaluationRunORM",

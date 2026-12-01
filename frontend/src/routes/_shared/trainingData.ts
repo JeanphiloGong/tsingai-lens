@@ -1,4 +1,4 @@
-import { requestJson } from './api';
+import { downloadBlob, requestJson } from './api';
 
 export type SftCandidate = {
 	candidate_id: string;
@@ -29,6 +29,16 @@ export type SftCandidateFilters = {
 	limit?: number;
 };
 
+export type SftExport = {
+	export_id: string;
+	mode: string;
+	status: string;
+	row_count: number;
+	digest: string | null;
+	download_expires_at: string | null;
+	error: string | null;
+};
+
 export async function listSftCandidates(
 	filters: SftCandidateFilters = {}
 ): Promise<SftCandidatePage> {
@@ -42,4 +52,23 @@ export async function listSftCandidates(
 	for (const taskFamily of filters.task_families ?? []) params.append('task_families', taskFamily);
 	if (filters.status) params.set('status', filters.status);
 	return requestJson(`/sft/candidates?${params.toString()}`) as Promise<SftCandidatePage>;
+}
+
+export async function createSftExport(filters: SftCandidateFilters = {}): Promise<SftExport> {
+	return requestJson('/sft/exports', {
+		method: 'POST',
+		body: JSON.stringify({
+			completed_from: filters.completed_from,
+			completed_to: filters.completed_to,
+			task_families: filters.task_families ?? [],
+			dataset_version: filters.dataset_version ?? 'sft-v1'
+		})
+	}) as Promise<SftExport>;
+}
+
+export function downloadSftExport(exportId: string) {
+	return downloadBlob(
+		`/sft/exports/${encodeURIComponent(exportId)}/download`,
+		`sft-${exportId}.zip`
+	);
 }

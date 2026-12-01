@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import { errorMessage } from '../_shared/api';
 	import {
+		createSftExport,
+		downloadSftExport,
 		listSftCandidates,
 		type SftCandidate,
 		type SftCandidateFilters
@@ -19,6 +21,8 @@
 	let taskFamily = '';
 	let status: SftCandidateFilters['status'] | '' = '';
 	let requestToken = 0;
+	let exporting = false;
+	let exportError = '';
 
 	$: pageStart = totalCount ? offset + 1 : 0;
 	$: pageEnd = Math.min(offset + PAGE_SIZE, totalCount);
@@ -82,6 +86,19 @@
 		void loadCandidates();
 	}
 
+	async function exportDataset() {
+		exporting = true;
+		exportError = '';
+		try {
+			const exportRun = await createSftExport(filters());
+			await downloadSftExport(exportRun.export_id);
+		} catch (err) {
+			exportError = errorMessage(err);
+		} finally {
+			exporting = false;
+		}
+	}
+
 	function previousPage() {
 		if (!hasPrevious || loading) return;
 		offset = Math.max(0, offset - PAGE_SIZE);
@@ -113,8 +130,19 @@
 			<h2 id="dataset-title">{$t('workspace.dataset.title')}</h2>
 			<p>{$t('workspace.dataset.description')}</p>
 		</div>
-		<div class="dataset-version">{$t('workspace.dataset.version')}: <strong>sft-v1</strong></div>
+		<div class="header-actions">
+			<div class="dataset-version">{$t('workspace.dataset.version')}: <strong>sft-v1</strong></div>
+			<button
+				class="btn btn--primary"
+				type="button"
+				on:click={exportDataset}
+				disabled={exporting || loading}
+			>
+				{exporting ? $t('workspace.dataset.exporting') : $t('workspace.dataset.export')}
+			</button>
+		</div>
 	</header>
+	{#if exportError}<div class="status status--error" role="alert">{exportError}</div>{/if}
 
 	<form class="filters" on:submit|preventDefault={applyFilters}>
 		<label>
@@ -254,6 +282,11 @@
 		font-size: 13px;
 		white-space: nowrap;
 	}
+	.header-actions {
+		display: grid;
+		justify-items: end;
+		gap: 10px;
+	}
 	.filters {
 		display: flex;
 		flex-wrap: wrap;
@@ -364,6 +397,9 @@
 		.pagination {
 			flex-direction: column;
 			align-items: stretch;
+		}
+		.header-actions {
+			justify-items: stretch;
 		}
 		.dataset-version {
 			white-space: normal;

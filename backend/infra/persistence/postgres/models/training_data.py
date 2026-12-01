@@ -99,3 +99,24 @@ class TrainingDataCandidateORM(Base):
     task_family: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SftExportRunORM(Base):
+    __tablename__ = "sft_export_runs"
+
+    export_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    filters: Mapped[dict] = mapped_column(_JSON_DOCUMENT, nullable=False)
+    candidate_ids: Mapped[list[str]] = mapped_column(_JSON_DOCUMENT, nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    artifact_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    download_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

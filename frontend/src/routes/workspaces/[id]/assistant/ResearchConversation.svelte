@@ -170,7 +170,7 @@
 	let settledTurn: AgentTurn | null = null;
 	let progressHistory: ChatProgress[] = [];
 	let streamingText = '';
-	let executionEvents: TaskExecutionEvent[] = [];
+	let liveOperations: TaskExecutionEvent[] = [];
 	let responseSnapshot: TaskSnapshot | null = null;
 	let modelConnections: ModelConnectionChoice[] = [];
 	let selectedModelConnectionId = '';
@@ -708,7 +708,8 @@
 		sending = false;
 		submitting = false;
 		streamingText = '';
-		executionEvents = [];
+
+		liveOperations = [];
 		deciding = false;
 		progressHistory = [];
 		failedSessionId = null;
@@ -808,7 +809,7 @@
 
 	function scheduleRecovery() {
 		clearTimeout(recoveryTimer);
-		if ((responseSnapshot && responseSnapshot.status !== 'running') || settledTurn) {
+		if ((responseSnapshot && !running) || settledTurn) {
 			recoveringCallId = null;
 			return;
 		}
@@ -824,7 +825,7 @@
 				)?.tool_call_id ?? null;
 		if (
 			running &&
-			responseSnapshot?.status === 'running' &&
+			responseSnapshot &&
 			!pendingApproval &&
 			!sending &&
 			!recoveryError
@@ -866,6 +867,7 @@
 		recoveryError = '';
 		turnRequestError = '';
 		retryableDecision = trajectory.retryable_decision ?? null;
+		if (!trajectory.running) liveOperations = [];
 		if (trajectory.response) {
 			acceptSnapshot(trajectory.response);
 			running = responseSnapshot?.status === 'running' || responseSnapshot?.status === 'accepted';
@@ -876,15 +878,43 @@
 		if (!running) void refreshSessionTitle();
 	}
 
-	function acceptTaskEvent(event: TaskExecutionEvent) {
-		if (event.task_id !== responseSnapshot?.task_id) return;
-		if (event.sequence !== undefined && executionEvents.some((item) => item.sequence === event.sequence)) return;
-		executionEvents = [...executionEvents, event].sort(
-			(left, right) => (left.sequence ?? 0) - (right.sequence ?? 0)
-		);
-		if (event.event === 'message.delta' && typeof event.text === 'string') {
-			streamingText += event.text;
-		}
+	function taskEventListener(taskId: string, signal?: AbortSignal) {
+		let lastSequence = -1;
+		let messageId: string | undefined;
+		const generation = sessionGeneration;
+		return (event: TaskExecutionEvent) => {
+			if (signal?.aborted || sessionGeneration !== generation || event.task_id !== taskId) return;
+			if (event.sequence !== undefined) {
+				if (event.sequence <= lastSequence) return;
+				lastSequence = event.sequence;
+			}
+			if (event.event === 'message.completed' || (event.event === 'task.snapshot' && event.status !== 'running')) {
+				liveOperations = [];
+				return;
+			}
+			if (event.event === 'message.delta' && typeof event.text === 'string') {
+				if (messageId !== event.message_id) streamingText = '';
+				messageId = event.message_id;
+				streamingText += event.text;
+			} else if (event.event === 'task.snapshot' && Array.isArray(event.operations)) {
+				liveOperations = [];
+				for (const operation of event.operations) {
+					const phase = { requested: 'requested', running: 'started', failed: 'failed', succeeded: 'completed' }[String(operation?.status)];
+					if (phase) updateLiveOperation({ ...operation, event: 'operation.' + phase, task_id: taskId });
+				}
+			} else if (event.event.startsWith('operation.')) {
+				updateLiveOperation(event);
+			}
+		};
+	}
+
+	function updateLiveOperation(event: TaskExecutionEvent) {
+		if (typeof event.operation_id !== 'string') return;
+		const previous = liveOperations.find(item => item.operation_id === event.operation_id);
+		liveOperations = [
+			...liveOperations.filter(item => item.operation_id !== event.operation_id),
+			{ ...previous, ...event }
+		];
 	}
 
 	async function resumeResponse() {
@@ -900,7 +930,7 @@
 		try {
 			const trajectory = await readTaskUpdates(
 				session.conversation_id, responseSnapshot.task_id,
-				responseSnapshot.checkpoint_revision, controller.signal, acceptTaskEvent
+				liveOperations.length ? responseSnapshot.checkpoint_revision : 0, controller.signal, taskEventListener(responseSnapshot.task_id, controller.signal)
 			);
 			if (!current()) return;
 			acceptTrajectory(trajectory);
@@ -1241,7 +1271,7 @@
 			const branch = await fetchConversation(message.conversation_id, sessionController?.signal);
 			const trajectory = await readTaskUpdates(
 				branch.conversation_id, accepted.task_id, 0, sessionController?.signal,
-				acceptTaskEvent
+				taskEventListener(accepted.task_id, sessionController?.signal)
 			);
 			if (!isCurrentSession(generation, ownerWorkspaceId)) return false;
 			clearTimeout(recoveryTimer);
@@ -1256,7 +1286,8 @@
 			feedbackByMessage = {};
 			responseSnapshot = null;
 			streamingText = '';
-			executionEvents = [];
+
+			liveOperations = [];
 			acceptTrajectory(trajectory);
 			storeSessionId(branch.conversation_id);
 			upsertHistory(branch, content ?? message.content);
@@ -1346,7 +1377,8 @@
 		responseSnapshot = null;
 		settledTurn = null;
 		streamingText = '';
-		executionEvents = [];
+
+		liveOperations = [];
 		if (!isRevision) input = '';
 		sending = true;
 		submitting = true;
@@ -1379,7 +1411,7 @@
 				accepted.task_id,
 				0,
 				signal,
-				acceptTaskEvent
+				taskEventListener(accepted.task_id, signal)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			returnToLatest();
@@ -1822,7 +1854,7 @@
 			pendingApproval={checkpointId ? null : pendingApproval}
 			progress={checkpointId ? null : progress}
 			progressHistory={checkpointId ? [] : progressHistory}
-			executionEvents={checkpointId ? [] : executionEvents}
+			liveOperations={checkpointId ? [] : liveOperations}
 			settledTurn={checkpointId ? null : settledTurn}
 			requestError={checkpointId ? '' : turnRequestError}
 			approvalError={checkpointId ? '' : error}

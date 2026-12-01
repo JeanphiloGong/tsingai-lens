@@ -8,9 +8,7 @@
 	import MessageFeedback from './MessageFeedback.svelte';
 	import ResearchProgress from './ResearchProgress.svelte';
 	import MessageContent from './MessageContent.svelte';
-	import LiveExecutionTrace from './LiveExecutionTrace.svelte';
 	import { formatTime, type CurrentReading } from '$lib/research/conversationPresentation';
-	import type { TaskExecutionEvent } from '$lib/agent/api';
 	export let message: ConversationMessage;
 	export let disabled = false;
 	export let onRegenerate: (() => void) | undefined = undefined;
@@ -23,7 +21,6 @@
 	export let progress: ChatProgress | null = null;
 	export let progressHistory: ChatProgress[] = [];
 	export let readings: CurrentReading[] = [];
-	export let executionEvents: TaskExecutionEvent[] = [];
 </script>
 
 <article
@@ -34,9 +31,6 @@
 >
 	<div class="assistant-mark" aria-hidden="true">AI</div>
 	<div class="assistant-content">
-		{#if streaming && executionEvents.length}
-			<LiveExecutionTrace events={executionEvents} />
-		{/if}
 		{#if (streaming || recovering) && progress}
 			<ResearchProgress {progress} {progressHistory} {readings} />
 		{/if}

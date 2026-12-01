@@ -94,7 +94,10 @@ The visual rules are documented in [DESIGN.md](../../../docs/DESIGN.md).
 - `workspaces/[id]/assistant/+page.svelte`
   Workspace-bound Research Agent conversation with transient streamed text,
   capability activity, structured results, canonical resource links, and exact
-  write approval. Resource-budget completion, stalled progress, and technical
+  write approval. During a Task, a single timeline row updates with the latest tool
+  name, state and result summary above the streamed answer. When the stream ends,
+  the conversation reloads its saved messages and citations.
+  Resource-budget completion, stalled progress, and technical
   failure have distinct notices and a Continue research action, even without
   an execution plan. Completion reason, not the presence of arbitrary warnings,
   determines these notices. Continuing sends a new message in the same session

@@ -342,6 +342,82 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		fetchMock.mockReset();
 	});
 
+	it('updates one live activity row before replacing the streamed answer', async () => {
+		installApi();
+		const base = fetchMock.getMockImplementation()!;
+		let stream: ReadableStreamDefaultController<Uint8Array>;
+		let finished = false;
+		fetchMock.mockImplementation((input, init) => {
+			const path = requestPath(input);
+			if (path.endsWith('/messages') && requestMethod(input, init) === 'POST')
+				return jsonResponse({ task_id: 'task_live', status: 'accepted' });
+			if (path.endsWith('/events')) return new Response(new ReadableStream({
+				start(controller) { stream = controller; }
+			}), { headers: { 'Content-Type': 'text/event-stream' } });
+			if (finished && path.endsWith('/messages')) return jsonResponse({
+				conversation: session, items: [message('answer', 'assistant', 'Saved answer.')]
+			});
+			if (path.endsWith('/tasks/task_live')) return jsonResponse({
+				task_id: 'task_live', checkpoint_revision: 5, status: 'completed', final_message_id: 'answer'
+			});
+			return base(input, init);
+		});
+		await send('Read the methods.');
+		await vi.waitFor(() => expect(stream).toBeDefined());
+		const emit = (event: string, sequence: number, fields: object) => stream.enqueue(
+			new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify({ task_id: 'task_live', sequence, ...fields })}\n\n`)
+		);
+		emit('operation.requested', 1, { operation_id: 'op_private', name: 'read_source' });
+		const row = browserPage.getByTestId('live-activity-row');
+		await expect.element(row).toHaveTextContent('Research action prepared');
+		const node = row.element();
+		emit('operation.started', 2, { operation_id: 'op_private' });
+		emit('operation.completed', 3, { operation_id: 'op_private', summary: 'Read Methods' });
+		emit('message.delta', 4, { message_id: 'answer', text: 'Partial answer.' });
+		await expect.element(row).toHaveTextContent('Read Methods');
+		await expect.element(browserPage.getByText('Partial answer.', { exact: true })).toBeVisible();
+		expect(row.element()).toBe(node);
+		expect(node.textContent).not.toContain('op_private');
+		finished = true;
+		emit('message.completed', 5, { message_id: 'answer' });
+		stream!.close();
+		await expect.element(browserPage.getByText('Saved answer.', { exact: true })).toBeVisible();
+		await expect.element(row).not.toBeInTheDocument();
+	});
+
+	it('restores the live activity row from a running Task checkpoint', async () => {
+		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
+		installApi();
+		const base = fetchMock.getMockImplementation()!;
+		let finished = false;
+		let stream: ReadableStreamDefaultController<Uint8Array>;
+		fetchMock.mockImplementation((input, init) => {
+			const path = requestPath(input);
+			if (path.endsWith('/messages')) return jsonResponse({
+				conversation: { ...session, current_task_id: 'task_saved' },
+				items: [message('question', 'user', 'Compare the papers.')]
+			});
+			if (path.endsWith('/tasks/task_saved')) return jsonResponse({
+				task_id: 'task_saved', status: finished ? 'completed' : 'running', checkpoint_revision: 4
+			});
+			if (path.endsWith('/events')) return new Response(new ReadableStream({
+				start(controller) {
+					stream = controller;
+					const snapshot = { task_id: 'task_saved', status: 'running', checkpoint_revision: 4,
+						operations: [{ operation_id: 'op_saved', name: 'search_sources', status: 'succeeded', summary: 'Found two papers' }] };
+					controller.enqueue(new TextEncoder().encode(`event: task.snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`));
+				}
+			}), { headers: { 'Content-Type': 'text/event-stream' } });
+			return base(input, init);
+		});
+		render(Conversation);
+		const row = browserPage.getByTestId('live-activity-row');
+		await expect.element(row).toHaveTextContent('Found two papers');
+		finished = true;
+		stream!.close();
+		await expect.element(row).not.toBeInTheDocument();
+	});
+
 	it('stops a response, ignores a late running acknowledgement, and accepts revised instructions', async () => {
 		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 		const question = message('question', 'user', 'Compare the tensile tests.');

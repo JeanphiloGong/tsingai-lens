@@ -10,7 +10,13 @@
 		getTurnNotice
 	} from '$lib/research/conversationPresentation';
 	import { ArrowRight, RotateCw } from '@lucide/svelte';
-import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEvent } from '$lib/agent/api';
+	import type {
+		Operation,
+		ChatProgress,
+		AgentTurn,
+		TaskSnapshot,
+		TaskExecutionEvent
+	} from '$lib/agent/api';
 	import type {
 		ConversationMessage,
 		ChatFeedbackInput,
@@ -22,7 +28,13 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 	import ResearchProgress from './ResearchProgress.svelte';
 	import ResearchActivity from './ResearchActivity.svelte';
 	import ResearchArtifact from './ResearchArtifact.svelte';
+	import LiveActivityRow from './LiveActivityRow.svelte';
 	import ApprovalPanel from './ApprovalPanel.svelte';
+	type TimelineItem = ReturnType<typeof buildChatPresentation>[number] | {
+		kind: 'live_activity';
+		id: string;
+		operation: TaskExecutionEvent;
+	};
 	export let messages: ConversationMessage[] = [];
 	$: readings = getCurrentReadings(messages);
 	export let branches: ChatBranchOptions[] = [];
@@ -76,7 +88,7 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 	export let workspaceId = '';
 	export let progress: ChatProgress | null = null;
 	export let progressHistory: ChatProgress[] = [];
-	export let executionEvents: TaskExecutionEvent[] = [];
+	export let liveOperations: TaskExecutionEvent[] = [];
 	export let settledTurn: AgentTurn | null = null;
 	$: currentTurn = responseSnapshot ?? settledTurn;
 	$: turnNotice = getTurnNotice(currentTurn);
@@ -135,7 +147,7 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 		recovering &&
 		!responseMessage &&
 		!messages.some((message) => message.message_id.startsWith('local-stream-')) &&
-		(!responseSnapshot || responseSnapshot.status === 'running');
+		(!responseSnapshot || responseSnapshot.status === 'running' || responseSnapshot.status === 'accepted');
 	$: showReadingRow =
 		sending &&
 		!responseMessage &&
@@ -164,6 +176,18 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 		responseMessage ? [...messages, responseMessage] : messages,
 		pendingApproval?.tool_call_id ?? null
 	);
+	let timelineItems: TimelineItem[] = [];
+	$: timelineItems = (() => {
+		const operation = liveOperations.at(-1);
+		if (!operation) return conversationItems;
+		const index = conversationItems.findLastIndex(
+			(item) => item.kind === 'message' && item.message.role === 'user'
+		);
+		const live = { kind: 'live_activity' as const, id: 'live-' + operation.task_id, operation };
+		return index < 0
+			? [live, ...conversationItems]
+			: [...conversationItems.slice(0, index + 1), live, ...conversationItems.slice(index + 1)];
+	})();
 	let scrollElement: HTMLDivElement;
 	let contentElement: HTMLDivElement;
 	let following = true;
@@ -174,12 +198,12 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 	let wasSending = false;
 	let previousItemCount = 0;
 	let mounted = false;
-	let visibleItems: ReturnType<typeof buildChatPresentation> = [];
+	let visibleItems: TimelineItem[] = [];
 	$: followNewTurn(sending);
 	$: {
 		resetSession(sessionId);
-		preserveReadingWindow(conversationItems.length);
-		visibleItems = conversationItems.slice(-visibleCount);
+		preserveReadingWindow(timelineItems.length);
+		visibleItems = timelineItems.slice(-visibleCount);
 	}
 
 	function preserveReadingWindow(count: number) {
@@ -295,7 +319,7 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 					</div>
 				</div>
 			{:else}
-				{#if conversationItems.length > visibleCount}
+				{#if timelineItems.length > visibleCount}
 					<button
 						class="earlier-messages"
 						type="button"
@@ -326,24 +350,22 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 								incomplete={item.message.message_id === responseMessage?.message_id}
 								feedbackState={feedbackByMessage[item.message.message_id]}
 								{onFeedback}
-								streamingText={sending || !responseSnapshot
-									? streamingText
-									: responseSnapshot.content}
-								progress={sending
+								{streamingText}
+								progress={liveOperations.length ? null : sending
 									? progress
 									: (responseMessage && responseSnapshot?.status === 'running') ||
 										  (item.message.message_id.startsWith('local-stream-') && recovering)
 										? recoveredProgress
 										: null}
 								{progressHistory}
-								{executionEvents}
 								{readings}
 							/>{/if}
-					{:else}<ResearchActivity
+					{:else if item.kind === 'activity'}<ResearchActivity
 							{item}
 						/>{#each item.artifacts as artifact (artifact.toolCallId)}<ResearchArtifact
 								{artifact}
 							/>{/each}
+					{:else if item.kind === 'live_activity'}<LiveActivityRow operation={item.operation} />
 					{/if}{/each}
 			{/if}
 
@@ -368,10 +390,10 @@ import type { Operation, ChatProgress, AgentTurn, TaskSnapshot, TaskExecutionEve
 			{#if showRecoveryRow || showReadingRow}
 				<AssistantMessage
 					message={recoveryMessage}
-					recovering={showRecoveryRow}
-					streaming={showReadingRow}
+					recovering={showRecoveryRow && !streamingText}
+					streaming={showReadingRow || Boolean(streamingText)}
 					{streamingText}
-					progress={showReadingRow ? progress : recoveredProgress}
+					progress={liveOperations.length ? null : showReadingRow ? progress : recoveredProgress}
 					{readings}
 					{onFeedback}
 				/>

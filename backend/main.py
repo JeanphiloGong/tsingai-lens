@@ -45,6 +45,7 @@ from agent.repositories.task_repository import (
     TaskNotFound,
     TaskResumeConflict,
 )
+from controllers import agent_training_data_routes
 from exceptions import ProjectException, RequestInvalidException
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -195,6 +196,7 @@ def register_routes(app: FastAPI) -> None:
     )
     app.include_router(conversation_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(agent_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(agent_training_data_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(
         model_connections.model_connection_router, prefix=PUBLIC_API_V1_PREFIX
     )

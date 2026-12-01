@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { language } from '../../../_shared/i18n';
 import type { ConversationMessage } from '$lib/conversation/api';
-import type { ChatPresentationItem } from '$lib/research/conversationPresentation';
+import type { ChatPresentationItem, ToolArtifact } from '$lib/research/conversationPresentation';
 import ResearchActivity from './ResearchActivity.svelte';
 
 function activity(papers: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
@@ -56,7 +56,10 @@ function activity(papers: Record<string, unknown>[], extra: Record<string, unkno
 	} satisfies ChatPresentationItem;
 }
 
-function toolActivity(toolName: string, data: Record<string, unknown>) {
+function toolActivity(
+	toolName: string,
+	data: Record<string, unknown>
+): Extract<ChatPresentationItem, { kind: 'activity' }> {
 	const resultMessage: ConversationMessage = {
 		message_id: 'result',
 		conversation_id: 'session',
@@ -112,6 +115,25 @@ it('renders inspect_table summaries from returned shape counts', async () => {
 	});
 	document.querySelector<HTMLDetailsElement>('[data-testid="research-activity"] summary')?.click();
 	await expect.element(page.getByText('4 行数据 · 3 列', { exact: true })).toBeVisible();
+});
+
+it('keeps a structured result inside the collapsible activity group', async () => {
+	const item = toolActivity('read_source', {
+		document_title: 'Paper A',
+		content: 'The complete source passage.',
+		complete_source: true
+	});
+	if (item.kind !== 'activity') return;
+	item.artifacts = [{ ...item.operations[0], artifactKind: 'source' } satisfies ToolArtifact];
+	render(ResearchActivity, { item });
+
+	const activity = document.querySelector<HTMLDetailsElement>('[data-testid="research-activity"]');
+	expect(activity?.querySelector('[data-testid="research-artifact"]')).toBeTruthy();
+	activity?.querySelector('summary')?.click();
+	await expect.element(page.getByTestId('research-artifact')).toBeVisible();
+	expect(activity?.contains(document.querySelector('[data-testid="research-artifact"]'))).toBe(
+		true
+	);
 });
 
 describe('paper browsing activity', () => {

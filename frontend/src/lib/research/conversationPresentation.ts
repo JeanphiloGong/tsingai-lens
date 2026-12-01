@@ -131,7 +131,10 @@ export function getChatSessionActivity(
 		: 'idle';
 }
 
-export function getRecoveredChatProgress(messages: ConversationMessage[], now: number): ChatProgress {
+export function getRecoveredChatProgress(
+	messages: ConversationMessage[],
+	now: number
+): ChatProgress {
 	const questionIndex = messages.map((message) => message.role).lastIndexOf('user');
 	const currentTurn = questionIndex < 0 ? [] : messages.slice(questionIndex);
 	const calls = currentTurn.flatMap((message) => message.tool_calls);
@@ -323,11 +326,15 @@ export type ToolActivityOperation = {
 	resultMessage: ConversationMessage | null;
 };
 
+export type ToolArtifact = ToolActivityOperation & {
+	artifactKind: 'source' | 'table' | 'image' | 'text';
+};
+
 export type ToolActivityGroup = {
 	kind: 'activity';
 	id: string;
 	operations: ToolActivityOperation[];
-	artifacts: ToolActivityOperation[];
+	artifacts: ToolArtifact[];
 	status: 'completed' | 'in_progress' | 'pending' | 'failed';
 };
 
@@ -400,19 +407,38 @@ function appendActivity(
 			!hiddenPresentationTools.has(operation.toolName ?? '')
 	);
 	if (!operations.length) return;
-	const artifacts = operations.filter(
-		(operation) =>
-			operation.resultMessage !== null &&
-			operation.toolName !== null &&
-			reviewableResultTools.has(operation.toolName)
-	);
+	const artifacts = operations
+		.filter(
+			(operation) =>
+				operation.resultMessage !== null &&
+				operation.toolName !== null &&
+				reviewableResultTools.has(operation.toolName)
+		)
+		.map((operation) => ({
+			...operation,
+			artifactKind: artifactKind(operation)
+		}));
 	items.push({
 		kind: 'activity',
 		id: `activity-${activityMessages[0].message_id}`,
 		operations,
 		artifacts,
-		status: activityStatus(operations.filter((operation) => !artifacts.includes(operation)))
+		status: activityStatus(
+			operations.filter(
+				(operation) => !artifacts.some((artifact) => artifact.toolCallId === operation.toolCallId)
+			)
+		)
 	});
+}
+
+function artifactKind(operation: ToolActivityOperation): ToolArtifact['artifactKind'] {
+	const data = operation.resultMessage?.tool_result?.data;
+	if (Array.isArray(data?.images) && data.images.length) return 'image';
+	if (operation.toolName === 'inspect_table') return 'table';
+	if (operation.toolName === 'read_source' || operation.toolName === 'search_sources') {
+		return 'source';
+	}
+	return 'text';
 }
 
 export function buildChatPresentation(

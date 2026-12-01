@@ -27,7 +27,6 @@
 	import AssistantMessage from './AssistantMessage.svelte';
 	import ResearchProgress from './ResearchProgress.svelte';
 	import ResearchActivity from './ResearchActivity.svelte';
-	import ResearchArtifact from './ResearchArtifact.svelte';
 	import LiveActivityRow from './LiveActivityRow.svelte';
 	import ApprovalPanel from './ApprovalPanel.svelte';
 	type TimelineItem = ReturnType<typeof buildChatPresentation>[number] | {
@@ -354,17 +353,13 @@
 								progress={liveOperations.length ? null : sending
 									? progress
 									: (responseMessage && responseSnapshot?.status === 'running') ||
-										  (item.message.message_id.startsWith('local-stream-') && recovering)
+											  (item.message.message_id.startsWith('local-stream-') && recovering)
 										? recoveredProgress
 										: null}
 								{progressHistory}
 								{readings}
 							/>{/if}
-					{:else if item.kind === 'activity'}<ResearchActivity
-							{item}
-						/>{#each item.artifacts as artifact (artifact.toolCallId)}<ResearchArtifact
-								{artifact}
-							/>{/each}
+					{:else if item.kind === 'activity'}<ResearchActivity {item} />
 					{:else if item.kind === 'live_activity'}<LiveActivityRow operation={item.operation} />
 					{/if}{/each}
 			{/if}

@@ -12,14 +12,16 @@
 	} from '$lib/research/capabilityPresentation';
 	import ResultResources from './ResultResources.svelte';
 	import ResultWarnings from './ResultWarnings.svelte';
+	import ResearchArtifact from './ResearchArtifact.svelte';
 	type ActivityItem = Extract<ChatPresentationItem, { kind: 'activity' }>;
 	export let item: ActivityItem;
 	function activityOperations(activity: ActivityItem) {
-		return activity.operations.filter((operation) => !activity.artifacts.includes(operation));
+		const artifactIds = new Set(activity.artifacts.map((artifact) => artifact.toolCallId));
+		return activity.operations.filter((operation) => !artifactIds.has(operation.toolCallId));
 	}
 
 	function activitySummary(activity: ActivityItem) {
-		const count = activityOperations(activity).length;
+		const count = activity.operations.length;
 		const baseKey =
 			activity.status === 'failed'
 				? 'researchAgent.capability.activityFailed'
@@ -34,7 +36,7 @@
 	function activityCapabilityNames(activity: ActivityItem) {
 		return Array.from(
 			new Set(
-				activityOperations(activity).map((operation) => capabilityName(operation.toolName, $t))
+				activity.operations.map((operation) => capabilityName(operation.toolName, $t))
 			)
 		).join(' · ');
 	}
@@ -155,7 +157,7 @@
 	}
 </script>
 
-{#if activityOperations(item).length}<details
+{#if item.operations.length}<details
 		class="research-activity"
 		class:failed={item.status === 'failed'}
 		class:attention={activityHasWarnings(item)}
@@ -234,6 +236,11 @@
 							<ResultResources message={operation.resultMessage} />
 						{/if}
 					</div>
+				</div>
+			{/each}
+			{#each item.artifacts as artifact (artifact.toolCallId)}
+				<div class="activity-artifact">
+					<ResearchArtifact {artifact} />
 				</div>
 			{/each}
 		</div>
@@ -391,6 +398,14 @@
 	.activity-operations {
 		padding: 0 12px 10px 30px;
 		border-left: 1px solid var(--border-default);
+	}
+
+	.activity-artifact {
+		padding-top: 12px;
+	}
+
+	.activity-artifact :global(.research-artifact) {
+		margin: 0;
 	}
 
 	.activity-operation {

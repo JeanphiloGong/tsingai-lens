@@ -199,6 +199,22 @@
 		return (matches ?? []) as Record<string, unknown>[];
 	}
 
+	function resultImages(message: ConversationMessage) {
+		const images = message.tool_result?.data.images;
+		if (!Array.isArray(images)) return [];
+		return images.flatMap((value) => {
+			if (!value || typeof value !== 'object') return [];
+			const record = value as Record<string, unknown>;
+			const src = [record.href, record.url, record.src].find(
+				(candidate) =>
+					typeof candidate === 'string' &&
+					(candidate.startsWith('/workspaces/') || candidate.startsWith('data:image/'))
+			);
+			if (typeof src !== 'string') return [];
+			return [{ src, alt: typeof record.alt === 'string' ? record.alt : '' }];
+		});
+	}
+
 	function sourceMatchLabel(match: Record<string, unknown>) {
 		for (const key of ['document_title', 'title', 'heading_path', 'source_kind']) {
 			if (typeof match[key] === 'string' && match[key].trim()) return match[key].trim();
@@ -354,6 +370,21 @@
 					</li>
 				{/each}
 			</ul>
+		{/if}
+
+		{#if resultImages(artifact.resultMessage).length}
+			<div class="image-previews">
+				<strong>{$t('researchAgent.capability.sourcePreview')}</strong>
+				{#each resultImages(artifact.resultMessage) as image (image.src)}
+					<a href={image.src} target="_blank" rel="noreferrer">
+						<img
+							src={image.src}
+							alt={image.alt || resultTitle(artifact.resultMessage, artifact.toolName, $t)}
+							loading="lazy"
+						/>
+					</a>
+				{/each}
+			</div>
 		{/if}
 
 		{#if resultQuality(artifact.resultMessage)}
@@ -568,7 +599,8 @@
 	.plan-preview,
 	.table-preview,
 	.source-preview,
-	.quality-preview {
+	.quality-preview,
+	.image-previews {
 		margin-top: 14px;
 		padding-top: 12px;
 		border-top: 1px solid var(--border-default);
@@ -577,7 +609,8 @@
 	.plan-preview strong,
 	.table-preview strong,
 	.source-preview strong,
-	.quality-preview strong {
+	.quality-preview strong,
+	.image-previews strong {
 		display: block;
 		font-size: 12px;
 	}
@@ -608,6 +641,25 @@
 		overflow: auto;
 		white-space: pre-wrap;
 		word-break: break-word;
+	}
+
+	.image-previews {
+		display: grid;
+		gap: 8px;
+	}
+
+	.image-previews a {
+		display: block;
+		max-width: 100%;
+	}
+
+	.image-previews img {
+		display: block;
+		max-width: min(100%, 520px);
+		max-height: 360px;
+		border: 1px solid var(--border-default);
+		border-radius: 4px;
+		object-fit: contain;
 	}
 
 	.source-match-list {

@@ -10,20 +10,19 @@ from research.agent.runtime import research_task_execution
 from controllers.dependencies.auth import get_current_user_id
 from conversation.application.send_message import conversation_service
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
-from research.application.experiment_evidence_service import ExperimentEvidenceService
+from research.application.paper_experiment_service import PaperExperimentService
 from research.application.task_execution_service import ResearchTaskExecution
-from repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from utils.response import ApiResponse, make_api_response
 
 router = APIRouter(tags=["research-work-items"])
 work_items = WorkItemRepository()
 discovery = DiscoveryRepository()
-evidence = ExperimentEvidenceService(work_items, PaperExperimentRepository())
+paper_experiments = PaperExperimentService(work_items)
 research_execution = ResearchTaskExecution(
     agent_execution=research_task_execution,
     agent_tasks=research_task_execution.repository,
-    accept_task_output=evidence.accept_task_output,
+    accept_task_output=paper_experiments.accept_task_output,
 )
 UserId = Annotated[str, Depends(get_current_user_id)]
 
@@ -242,8 +241,8 @@ async def work_item_task_events(
 
     async def body():
         async def on_completed(context):
-            if context.action in {"reconstruct_experiments", "validate_evidence"}:
-                await evidence.accept_task_output(context, user_id)
+            if context.action == "reconstruct_experiments":
+                await paper_experiments.accept_task_output(context, user_id)
 
         async for event in research_task_execution.stream_research_task(
             work_item_id=work_item_id,

@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, Mapping
 
-from application.core.objectives.analysis import experiment_analysis_writer
-from application.core.objectives.analysis.experiment_analysis_writer import (
+from research.application.results import experiment_analysis_writer
+from research.application.results.experiment_analysis_writer import (
     ExperimentAnalysisWriteResult,
 )
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     PaperExperimentDraftValidationError,
     ReconciledPaperExperimentOutput,
     parse_paper_experiment_response,

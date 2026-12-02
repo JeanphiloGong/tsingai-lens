@@ -9,10 +9,10 @@ from typing import Any, Callable, Literal, Mapping, Sequence
 from application.core.objectives import objective_input_service
 from application.core.objectives.analysis.diagnostics import record_analysis_failure
 from application.core.objectives.analysis.evidence_routing import route_sources
-from application.core.objectives.analysis.experiment_analysis_writer import (
+from research.application.results.experiment_analysis_writer import (
     _selection_slices,
 )
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     ReconciledPaperExperimentOutput,
 )
 from application.core.objectives.analysis.paper_experiment_extraction import (

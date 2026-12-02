@@ -488,11 +488,8 @@ responses that predate this ledger.
 ### Published Findings And Evidence
 
 - `POST /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/findings`
-- `POST /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/evidence`
 - `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/findings`
 - `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/findings/{finding_id}`
-- `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/evidence`
-- `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/evidence-map`
 
 Finding and Evidence list endpoints support `offset` and `limit`. All responses
 include an explicit `analysis_version`. If omitted from the query, the backend

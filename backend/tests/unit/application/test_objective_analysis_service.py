@@ -17,7 +17,7 @@ from application.core.objectives import (
     objective_analysis_service as experiment_analysis_service,
 )
 from application.core.objectives.analysis.diagnostics import record_analysis_diagnostic
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     PaperExperimentDraft,
     PaperExperimentModelOutput,
     ReconciledPaperExperimentOutput,

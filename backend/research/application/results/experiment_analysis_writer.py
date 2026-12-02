@@ -15,10 +15,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
-from application.core.objectives.analysis import (
+from research.application.results import (
     experiment_finding_synthesis as experiment_finding_synthesis_service,
 )
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     PaperExperimentDraft,
     ReconciledPaperExperimentOutput,
     bind_model_output,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from application.core.objectives.analysis.experiment_analysis_writer import (
+from research.application.results.experiment_analysis_writer import (
     _normalized_term,
     _selection_slices,
     _term_matches,

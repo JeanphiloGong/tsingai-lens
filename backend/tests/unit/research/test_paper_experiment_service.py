@@ -1,4 +1,4 @@
-from research.application.experiment_evidence_service import _draft_batches
+from research.application.paper_experiment_service import _draft_batches
 
 
 def test_draft_batches_reads_successful_authoring_operation() -> None:

@@ -36,7 +36,14 @@ COMPARISON_STATUSES = frozenset(
     {"ready", "insufficient_context", "non_comparable"}
 )
 INTERPRETATION_KINDS = frozenset(
-    {"result_summary", "mechanism_hypothesis", "limitation"}
+    {
+        "result_summary",
+        "study_aim",
+        "study_context",
+        "hypothesis",
+        "mechanism_hypothesis",
+        "limitation",
+    }
 )
 
 

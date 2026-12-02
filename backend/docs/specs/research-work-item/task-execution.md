@@ -8,7 +8,7 @@ Research Tasks are executed by the Research Agent composition in
 `backend/research/agent/`. It uses the generic runtime from `backend/agent_core/`
 with a Research-only Registry and prompt profile. Conversation Tasks use the
 separate `backend/conversation/agent/` composition and cannot access Research
-stage capabilities such as experiment or Evidence extraction.
+stage capabilities such as experiment reconstruction or Finding synthesis.
 
 ## Task identity
 
@@ -25,6 +25,11 @@ action
 authenticated user. It does not infer Research context from a Message or
 create a hidden Conversation.
 
+An `objective_research` child starts at `defining_scope`. The Research
+composition maps that entry stage, and a resumed `reconstructing_experiments`
+stage, to the `reconstruct_experiments` action. The client supplies only the
+current Work Item revision.
+
 ## Execution flow
 
 1. Research Service locks the Work Item and checks its current revision and stage.
@@ -40,15 +45,10 @@ must accept the output before advancing the Work Item.
 
 For `reconstruct_experiments`, acceptance parses the accumulated
 `paper_experiment_drafts`, allocates PaperExperiment identity and version, and
-links the accepted revisions. For `validate_evidence`, acceptance parses every
-successful `propose_evidence_extraction` Operation, keeps only complete Source
-reads inside the Work Item document snapshot, and checks the current
-preparation fingerprint before constructing `ObjectiveEvidence`. The existing
-Objective Analysis payload stores the Evidence records. Both the Research
-revision and the Work Item lineage update commit in one PostgreSQL transaction.
-An empty or invalid Evidence result leaves the Work Item blocked at
-`validating_evidence` with its checkpoint and unresolved issues available for
-the next Task.
+links the accepted revisions. The resulting Work Item stage is
+`selecting_experiments`. Objective Selection and ComparisonGroup use the fixed
+PaperExperiment revisions to determine the dimensions available to Finding
+synthesis.
 
 ## Recovery and conflicts
 
@@ -57,7 +57,7 @@ the next Task.
 - A late result for an older Work Item revision returns `research_revision_conflict`.
 - A technical failure records Task error and checkpoint state while leaving the
   Work Item at its current stage.
-- Insufficient Evidence records a Research blocker and does not become a Task
+- An insufficient comparison records a Research abstention and does not become a Task
   technical failure.
 
 Research Tasks do not create Conversation assistant Messages. They still persist

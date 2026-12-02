@@ -5,10 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from uuid import uuid4
 
-from application.core.objectives.analysis import (
-    experiment_analysis_writer,
-    experiment_query_service,
-)
+from research.application.results import experiment_analysis_writer
+from research.application.results import experiment_query_service
 from application.core.objectives.objective_analysis_service import (
     ResearchObjectiveNotFoundError,
 )

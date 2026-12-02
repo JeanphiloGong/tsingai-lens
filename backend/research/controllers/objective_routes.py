@@ -16,8 +16,6 @@ from research.controllers.objective_schemas import (
     ObjectiveAnalysisResponse,
     ObjectiveAnalysisStatusResponse,
     ObjectiveDetailResponse,
-    ObjectiveEvidenceListResponse,
-    ObjectiveEvidenceMapResponse,
     ObjectiveScopeResponse,
     PaginatedObjectiveListResponse,
 )
@@ -284,48 +282,6 @@ async def summarize_objective_finding(
         user_id=user_id,
     )
     return make_api_response(data=FindingSummaryResponse(**payload))
-
-
-@research_objective_router.get(
-    "/{workspace_id}/objectives/{objective_id}/evidence",
-    response_model=ApiResponse[ObjectiveEvidenceListResponse],
-    summary="List published objective evidence",
-)
-async def list_objective_evidence(
-    workspace_id: str,
-    objective_id: str,
-    user_id: Annotated[str, Depends(get_current_user_id)],
-    analysis_version: int | None = Query(default=None, ge=1),
-    finding_id: str | None = Query(default=None),
-    offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=100, ge=1, le=500),
-) -> Response:
-    payload = await objective_analysis_service.list_evidence(
-        workspace_id,
-        objective_id,
-        analysis_version=analysis_version,
-        finding_id=finding_id,
-        offset=offset,
-        limit=limit,
-        user_id=user_id,
-    )
-    return make_api_response(data=ObjectiveEvidenceListResponse(**payload))
-
-
-@research_objective_router.get(
-    "/{workspace_id}/objectives/{objective_id}/evidence-map",
-    response_model=ApiResponse[ObjectiveEvidenceMapResponse],
-    summary="Read the published Objective evidence map",
-)
-async def get_objective_evidence_map(
-    workspace_id: str,
-    objective_id: str,
-    user_id: Annotated[str, Depends(get_current_user_id)],
-) -> Response:
-    payload = await objective_analysis_service.get_evidence_map(
-        workspace_id, objective_id, user_id=user_id
-    )
-    return make_api_response(data=ObjectiveEvidenceMapResponse(**payload))
 
 
 def _analysis_response(result: dict) -> ObjectiveAnalysisResponse:

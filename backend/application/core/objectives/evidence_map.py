@@ -4,8 +4,8 @@ from collections import Counter
 from hashlib import sha1
 from typing import Any, Iterable
 
+from document.domain import DocumentProfile
 from domain.core import (
-    DocumentProfile,
     Finding,
     ObjectiveEvidence,
     PaperContribution,
@@ -71,7 +71,7 @@ def build_objective_evidence_map(
                 "id": document_node_id,
                 "type": "document",
                 "label": (
-                    (profile.title or document_id)
+                    (profile.description or document_id)
                     if profile is not None
                     else document_id
                 ),

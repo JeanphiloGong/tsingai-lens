@@ -53,11 +53,11 @@ This table records stage lineage without copying Research objects.
 | --- | --- | --- |
 | `work_item_id` | varchar(64) | Work Item identity |
 | `stage` | varchar(64) | Stage that consumed or produced the revision |
-| `revision_kind` | varchar(64) | `paper_experiment`, `objective_evidence`, `finding`, or `research_plan` |
+| `revision_kind` | varchar(64) | `objective`, `paper_experiment`, `finding`, or `research_plan` |
 | `revision_id` | varchar(128) | Identity owned by a Research repository |
 | `role` | varchar(16) | `input` or `output` |
 
-PaperExperiment, Evidence, Finding, and Research Plan remain in their owning
+PaperExperiment, Finding, and Research Plan remain in their owning
 Research tables. The association table stores only identity, stage, and role.
 
 ## Agent Task ownership
@@ -96,8 +96,9 @@ validates document IDs, checks the active same-scope item, and inserts or
 returns it in one transaction.
 
 Stage commit locks the Work Item, checks `expected_revision` and stage, verifies
-the Task and Research output, writes the Research revision association, and
-advances the Work Item revision in one transaction.
+the Task, confirms every output document belongs to the Work Item's intake
+snapshot, writes the Research revision association, and advances the Work Item
+revision in one transaction.
 
 There is no new PipelineRun association table in this target model. Legacy
 PipelineRun rows are migration inputs from the previous preparation and

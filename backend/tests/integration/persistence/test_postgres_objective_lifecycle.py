@@ -130,10 +130,8 @@ async def test_finding_http_revision_and_abstention_are_persisted(
     source_repository, tmp_path
 ):
     from application.core.objectives import finding_authoring_service
-    from application.core.objectives.analysis import (
-        experiment_analysis_writer,
-        experiment_query_service,
-    )
+    from research.application.results import experiment_analysis_writer
+    from research.application.results import experiment_query_service
     from application.source import workspace_service
     from controllers.core.finding_review_routes import finding_review_router as router
     from controllers.dependencies.auth import get_current_user_id
@@ -159,7 +157,7 @@ async def test_finding_http_revision_and_abstention_are_persisted(
     from repositories.paper_experiment_repository import (
         PaperExperimentRepository,
     )
-    from tests.unit.application.test_experiment_analysis_writer import (
+    from tests.unit.research.test_experiment_analysis_writer import (
         _comparison_experiment,
     )
 

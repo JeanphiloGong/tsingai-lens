@@ -10,7 +10,7 @@ from typing import Any, Literal, Mapping, Sequence
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from application.core.objectives.analysis.evidence_routing import EvidenceCandidate
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     parse_paper_experiment_response,
     DraftReadiness,
     ReconciledPaperExperimentOutput,

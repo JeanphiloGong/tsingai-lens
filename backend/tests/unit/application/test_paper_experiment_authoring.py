@@ -19,7 +19,7 @@ from research.agent.capabilities.paper_experiment_authoring import (
     ProposePaperExperimentDraftCapability,
 )
 from application.core.objectives import paper_experiment_authoring_service
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     PaperExperimentDraftValidationError,
 )
 from domain.chat import (
@@ -161,7 +161,7 @@ def test_agent_request_schema_describes_the_complete_scientific_graph() -> None:
         phrase in description
         for phrase in (
             "statement",
-            "kind (result_summary, mechanism_hypothesis, or limitation)",
+            "kind (result_summary, study_aim, study_context, hypothesis, mechanism_hypothesis, or limitation)",
             "source_labels",
         )
     )
@@ -192,6 +192,14 @@ def test_agent_request_schema_describes_the_complete_scientific_graph() -> None:
         "binding_source_labels",
     }.issubset(comparison_schema["required"])
     assert interpretation_schema["additionalProperties"] is False
+    assert set(interpretation_schema["properties"]["kind"]["enum"]) == {
+        "result_summary",
+        "study_aim",
+        "study_context",
+        "hypothesis",
+        "mechanism_hypothesis",
+        "limitation",
+    }
     assert {"statement", "kind", "source_labels"}.issubset(
         interpretation_schema["required"]
     )

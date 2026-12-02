@@ -14,7 +14,7 @@ from dataclasses import (
 from hashlib import sha1
 from typing import Any, Mapping
 
-from application.core.objectives.analysis import experiment_query_service
+from research.application.results import experiment_query_service
 from domain.core.finding import Finding, FindingPaperContribution
 from domain.core.paper_experiment import (
     ExperimentalVariant,
@@ -34,7 +34,7 @@ from domain.core.scientific_fact import (
     ScientificResult,
 )
 
-from .experiment_query_service import ExperimentAnalysisBundle
+from research.application.results.experiment_query_service import ExperimentAnalysisBundle
 
 
 @dataclass(frozen=True)
@@ -369,7 +369,7 @@ async def build_evidence_map(
     for document_id in document_ids:
         contribution = contribution_by_document.get(document_id)
         profile = profiles_by_document_id.get(document_id)
-        title = profile.title if profile is not None else None
+        title = profile.description if profile is not None else None
         document_node_id = f"document:{document_id}"
         nodes.append(
             {

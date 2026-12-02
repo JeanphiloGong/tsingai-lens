@@ -299,7 +299,7 @@ The nearest focused tests are:
 
 - tests/unit/application/test_paper_experiment_extraction.py
 - tests/unit/application/test_paper_experiment_authoring_contract.py
-- tests/unit/application/test_experiment_analysis_writer.py
+- tests/unit/research/test_experiment_analysis_writer.py
 - tests/unit/application/test_experiment_projection.py
 - tests/unit/application/test_objective_analysis_service.py
 

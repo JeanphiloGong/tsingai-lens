@@ -21,7 +21,7 @@ from application.core.objectives.analysis.paper_experiment_reuse import (
 from application.core.objectives.analysis.source_screening import PaperAnalysisFrame
 from domain.core import PreparedDocumentInput
 from domain.core.research_objective import normalize_objective_terms
-from tests.unit.application.test_experiment_analysis_writer import (
+from tests.unit.research.test_experiment_analysis_writer import (
     _analysis,
     _draft_output,
     _objective,

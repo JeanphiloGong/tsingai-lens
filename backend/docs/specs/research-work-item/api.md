@@ -11,26 +11,27 @@ Every read and action checks the Work Item's Workspace ownership. An invisible
 Workspace or Work Item uses the existing resource-hidden behavior.
 
 The current automatic stage path does not pause for approval or ask the model
-to wait for user input. `waiting_for_review` is a Work Item projection for an
-explicit user decision such as selecting a candidate Objective. Evidence
+to wait for user input. `waiting_for_review` is reserved for a future explicit
+user decision and is not used to choose among Discovery candidates. Evidence
 insufficiency is recorded as a Research result with a reason. It is not an
 Agent Runtime approval state.
 
 Intake implements creation and reopening by ID. Both return the accepted scope
 (`work_item_id`, `workspace_id`, `title`, `kind`, `current_stage`, and `document_ids`).
-The Workspace list, expanded detail, activity, and actions belong to the Workbench contract.
+Workspace listing and a broader activity projection remain Workbench follow-up
+work. The timeline and Task event routes below are the current backend
+integration boundary.
 
 ## Routes
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/v1/workspaces/{workspace_id}/research-work-items` | Accept a fixed document scope |
-| `GET` | `/api/v1/workspaces/{workspace_id}/research-work-items` | List visible Work Items |
 | `GET` | `/api/v1/research-work-items/{work_item_id}` | Read Work Item detail |
+| `GET` | `/api/v1/research-work-items/{work_item_id}/timeline` | Read the Work Item timeline |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/discovery` | Read materialized Discovery Objectives |
-| `GET` | `/api/v1/research-work-items/{work_item_id}/activity` | Read stage and Task activity |
+| `POST` | `/api/v1/research-work-items/{work_item_id}/messages` | Append a timeline message and create its Conversation Task |
 | `POST` | `/api/v1/research-work-items/{work_item_id}/tasks` | Create the Agent Task for the current Research stage |
-| `POST` | `/api/v1/research-work-items/{work_item_id}/actions` | Select an Objective or advance a stage |
 | `GET` | `/api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events` | Stream one Work Item Task |
 
 ## Create request
@@ -140,16 +141,15 @@ The server locks the Work Item, chooses the action from its current Research
 stage, creates the Agent Task, and commits the transaction before execution
 starts. The client does not submit `stage`, `action`, or Research revision IDs.
 The response contains the accepted `task_id`. The client then opens the Task
-events route. For the `reconstructing_experiments` action, completion invokes
+events route. For an `objective_research` Work Item in `defining_scope`, or a
+resumed Work Item in `reconstructing_experiments`, the server creates the
+`reconstruct_experiments` action and completion invokes
 Research validation, which parses the accumulated draft, persists immutable
 PaperExperiment revisions, links them to the Work Item, and advances its stage
-in one PostgreSQL transaction. For the `validating_evidence` action, completion
-reads successful canonical Source Operations and accumulated
-`propose_evidence_extraction` drafts. Research validates the current document
-preparation fingerprint, publishes `ObjectiveEvidence` into the existing
-`ObjectiveAnalysisORM.payload.evidence_records` projection, links each Evidence
-identity to the Work Item, and advances to `comparing_results` in the same
-transaction.
+in one PostgreSQL transaction. Every draft document must belong to the Work
+Item's intake snapshot. The accepted PaperExperiment revision advances
+the Work Item to `selecting_experiments`. Objective Selection and
+ComparisonGroup then choose the dimensions used by Finding synthesis.
 
 The Task event route uses Server-Sent Events. Every connection starts with a
 `task.snapshot` containing the current `checkpoint_revision`, status, and safe
@@ -174,32 +174,14 @@ returns raw tool arguments, ModelCall requests, hidden reasoning, or full
 checkpoint contents. A terminal Task returns its snapshot and the client reads
 the final assistant output from the Work Item timeline projection.
 
-### Automatic Evidence handoff
-
-The client never submits Evidence JSON or a Source identity after the Task
-finishes. The existing completion callback performs the Research handoff.
-Only complete `read_source`, complete `inspect_table`, and non-truncated
-Sources nested in `inspect_document_sources` can satisfy a Source label. A
-Source outside the Work Item document snapshot, an ambiguous locator, or a
-stale preparation version rejects the handoff without creating a Research
-revision. An extraction with no valid Evidence leaves the Work Item in
-`validating_evidence` with `status = blocked` and
-`blocked_reason = research_evidence_insufficient`.
-
 ## Stage actions
 
-```json
-{
-  "action": "select_objective",
-  "objective_id": "objective_42",
-  "expected_revision": 2
-}
-```
-
-Supported actions are `select_objective`, `continue`, `approve`, and `cancel`.
-`objective_id` is required for `select_objective`. Every action supplies the
-current `expected_revision`. The service locks the Work Item, validates the
-current stage, and rejects a stale revision with `research_revision_conflict`.
+Objective discovery materializes every valid candidate and its
+`objective_research` child in one Research transaction. It does not expose a
+`select_objective` or `approve` action. A later user action such as `continue` or
+`cancel`, when implemented for a Work Item stage, must supply the current
+`expected_revision`. The service locks the Work Item, validates the current
+stage, and rejects a stale revision with `research_revision_conflict`.
 
 ## Stable errors
 
@@ -209,10 +191,7 @@ current stage, and rejects a stale revision with `research_revision_conflict`.
 - `research_stage_action_invalid`
 - `research_revision_conflict`
 - `research_stage_result_invalid`
-- `research_evidence_invalid`
-- `research_evidence_source_invalid`
 - `prepared_document_input_stale`
-- `research_evidence_insufficient`
 - `workspace_has_no_papers`
 
 Technical Task failure, insufficient scientific evidence, and a valid but

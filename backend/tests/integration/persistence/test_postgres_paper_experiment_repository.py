@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
-from application.core.objectives.analysis import experiment_analysis_writer
+from research.application.results import experiment_analysis_writer
 from domain.core.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,
@@ -28,7 +28,7 @@ from repositories.paper_experiment_repository import (
 )
 from exceptions import ResourceConflictException
 from sqlalchemy.exc import IntegrityError
-from tests.unit.application.test_experiment_analysis_writer import (
+from tests.unit.research.test_experiment_analysis_writer import (
     _physical_split_experiment,
 )
 

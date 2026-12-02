@@ -61,7 +61,7 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
         monkeypatch.setattr("main.build_database_engine", lambda _settings: engine)
         monkeypatch.setattr("infra.persistence.database.AsyncSessionLocal", factory)
         monkeypatch.setattr(
-            "application.core.objectives.analysis.experiment_query_service.AsyncSessionLocal",
+            "research.application.results.experiment_query_service.AsyncSessionLocal",
             factory,
         )
         monkeypatch.setattr(
@@ -189,10 +189,10 @@ def _isolate_application_module_dependencies(monkeypatch):
     from conversation.agent.capabilities import research_scope
     import application.core.objectives.analysis.analysis_record_source as _test_analysis_record_source
     import document.application.profile_service as _test_document_profile_service
-    import application.core.objectives.analysis.experiment_analysis_writer as _test_experiment_analysis_writer
+    import research.application.results.experiment_analysis_writer as _test_experiment_analysis_writer
     import application.core.objectives.analysis.experiment_projection as _test_experiment_projection
-    import application.core.objectives.analysis.experiment_finding_synthesis as _test_experiment_finding_synthesis_service
-    import application.core.objectives.analysis.experiment_query_service as _test_experiment_query_service
+    import research.application.results.experiment_finding_synthesis as _test_experiment_finding_synthesis_service
+    import research.application.results.experiment_query_service as _test_experiment_query_service
     import application.core.objectives.analysis_service as _test_objective_analysis_service
     import application.core.objectives.finding_authoring_service as _test_finding_authoring_service
     import application.core.objectives.objective_analysis_service as _test_experiment_analysis_service

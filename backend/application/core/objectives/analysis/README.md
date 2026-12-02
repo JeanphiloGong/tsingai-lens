@@ -37,11 +37,11 @@ Only a ready, source-grounded selection can enter Finding synthesis.
 | Route | `evidence_routing.route_sources` | Frames and Source tree -> deterministic inspection routes | None | None |
 | Reuse | `paper_experiment_reuse.reusable_paper_experiments` | All latest paper experiments and current routed Sources -> fixed revisions, or fresh extraction | None | None |
 | Extract | `PaperExperimentExtractor.extract` in [`paper_experiment_extraction.py`](paper_experiment_extraction.py) | Routed Source bundle -> `PaperExperimentModelOutput`/Draft | Bounded extraction and targeted retries | None |
-| Prepare | `prepare_model_output` in [`paper_experiment_contract.py`](paper_experiment_contract.py) | Raw response -> validated local keys, source-label use, candidate direction and audit issues | None | None |
+| Prepare | `prepare_model_output` in [`backend/research/application/results/paper_experiment_contract.py`](../../../../research/application/results/paper_experiment_contract.py) | Raw response -> validated local keys, source-label use, candidate direction and audit issues | None | None |
 | Reconcile | `reconcile_model_output` | Candidate scopes -> service-owned accepted scopes | None | None |
 | Bind | `bind_model_output` | Reconciled Draft -> formal Source references and `PaperExperimentRevision` | None | None |
 | Write/select | `experiment_analysis_writer.write_experiment_analysis` | Revisions -> immutable revisions and Objective selections | None | Revisions and selections |
-| Synthesize | `experiment_finding_synthesis` | Ready selections -> optional groups and Findings | Optional assertion annotation | Groups/Findings |
+| Synthesize | `research/application/results/experiment_finding_synthesis.py` | Ready selections -> optional groups and Findings | Optional assertion annotation | Groups/Findings |
 | Project | `experiment_projection` functions | Fixed experiment graph -> existing Objective/Evidence/Finding read values | None | None |
 
 `source_extraction.py` supplies Source payload and context helpers used by
@@ -174,7 +174,7 @@ for the end-to-end scenario and commands. Focused regression tests are:
 
 - `tests/unit/application/test_paper_experiment_extraction.py`
 - `tests/unit/application/test_paper_experiment_authoring_contract.py`
-- `tests/unit/application/test_experiment_analysis_writer.py`
+- `tests/unit/research/test_experiment_analysis_writer.py` (Research Results writer)
 - `tests/unit/application/test_experiment_projection.py`
 - `tests/unit/application/test_objective_analysis_service.py`
 
@@ -188,9 +188,11 @@ and exact binding must be checked before claiming strict analysis.
 
 Change the owner of the failed decision and its focused regression test. For
 Source layout, start with `table_repair.py`; for fact acceptance or binding,
-start with `source_validation.py` or `paper_experiment_contract.py`; for
+start with `source_validation.py` or
+`backend/research/application/results/paper_experiment_contract.py`; for
 boundary reconciliation, start with the contract and writer tests; for
-cross-paper eligibility, start with `experiment_finding_synthesis.py`.
+cross-paper eligibility, start with
+`backend/research/application/results/experiment_finding_synthesis.py`.
 
 Do not add a second fact ledger, a compatibility wrapper, or a new public API to
 hide an extraction failure. Preserve descriptive, associative, unresolved, and

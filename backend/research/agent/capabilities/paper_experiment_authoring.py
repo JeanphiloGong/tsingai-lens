@@ -370,9 +370,17 @@ class _PaperExperimentReportedInterpretationToolField(BaseModel):
         min_length=1,
         description="The author's source-grounded statement, not a Lens-generated Finding.",
     )
-    kind: Literal["result_summary", "mechanism_hypothesis", "limitation"] = Field(
+    kind: Literal[
+        "result_summary",
+        "study_aim",
+        "study_context",
+        "hypothesis",
+        "mechanism_hypothesis",
+        "limitation",
+    ] = Field(
         description=(
-            "Interpretation type: result_summary, mechanism_hypothesis, or limitation. "
+            "Interpretation type: result_summary, study_aim, study_context, hypothesis, "
+            "mechanism_hypothesis, or limitation. "
             "This field is required even when the statement is short."
         ),
     )
@@ -642,8 +650,8 @@ class ProposePaperExperimentDraftCapability:
                 "lists for one shared outcome only, outcome, source_labels, and binding_source_labels; "
                 "never combine elongation, strength, hardness or other distinct outcomes "
                 "in one comparison; each reported "
-                "interpretation must provide statement, kind (result_summary, "
-                "mechanism_hypothesis, or limitation), and source_labels. "
+                "interpretation must provide statement, kind (result_summary, study_aim, "
+                "study_context, hypothesis, mechanism_hypothesis, or limitation), and source_labels. "
                 "Measurements must provide a local key, outcome, value or result_text, "
                 "and source_labels. This is a review-only draft; do not include formal "
                 "IDs, fingerprints, versions, workspace IDs, or objective IDs inside "

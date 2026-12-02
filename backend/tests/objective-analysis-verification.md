@@ -10,7 +10,7 @@ Run from backend:
 
     .venv/bin/python -m pytest -q tests/unit/application/test_paper_experiment_extraction.py
     .venv/bin/python -m pytest -q tests/unit/application/test_paper_experiment_authoring_contract.py
-    .venv/bin/python -m pytest -q tests/unit/application/test_experiment_analysis_writer.py
+    .venv/bin/python -m pytest -q tests/unit/research/test_experiment_analysis_writer.py
     .venv/bin/python -m pytest -q tests/unit/application/test_objective_analysis_service.py
     .venv/bin/python -m pytest -q tests/integration/test_four_paper_research_flow.py
     .venv/bin/python -m pytest -q tests/integration/test_research_agent_flow.py

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from application.core.objectives.analysis import experiment_query_service
+from research.application.results import experiment_query_service
 from controllers.dependencies.auth import get_current_user_id
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response

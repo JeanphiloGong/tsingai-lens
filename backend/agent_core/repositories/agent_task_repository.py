@@ -86,8 +86,48 @@ class AgentTaskRepository:
     ) -> tuple[tuple[str, dict[str, Any]], ...]:
         async with AsyncSessionLocal() as db:
             task = await db.scalar(
+                select(AgentTaskORM).where(AgentTaskORM.task_id == task_id)
+            )
+            if task is None:
+                raise TaskNotFound("task not found")
+            if task.work_item_id is not None:
+                authorized = await db.scalar(
+                    select(WorkItemORM.work_item_id)
+                    .join(
+                        WorkspaceORM,
+                        WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
+                    )
+                    .where(
+                        WorkItemORM.work_item_id == task.work_item_id,
+                        WorkspaceORM.owner_user_id == user_id,
+                    )
+                )
+                if authorized is None:
+                    raise TaskNotFound("task not found")
+                rows = (
+                    await db.execute(
+                        select(AgentOperationORM.name, AgentOperationORM.result)
+                        .where(
+                            AgentOperationORM.task_id == task_id,
+                            AgentOperationORM.status == "succeeded",
+                            AgentOperationORM.name.in_(names),
+                            AgentOperationORM.result.is_not(None),
+                        )
+                        .order_by(
+                            AgentOperationORM.created_at,
+                            AgentOperationORM.operation_id,
+                        )
+                    )
+                ).all()
+                return tuple((name, result) for name, result in rows)
+            if task.session_id is None:
+                raise TaskNotFound("task not found")
+            task = await db.scalar(
                 select(AgentTaskORM)
-                .join(ConversationORM, ConversationORM.conversation_id == AgentTaskORM.session_id)
+                .join(
+                    ConversationORM,
+                    ConversationORM.conversation_id == AgentTaskORM.session_id,
+                )
                 .join(WorkspaceORM, WorkspaceORM.workspace_id == ConversationORM.workspace_id)
                 .where(
                     AgentTaskORM.task_id == task_id,

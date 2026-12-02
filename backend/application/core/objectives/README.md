@@ -130,7 +130,7 @@ Finding.
 6. records map status and limitations.
 
 This is lightweight preparation for scope decisions. It does not reconstruct
-experiments or create `ObjectiveEvidence`. Its contract cannot represent sample
+experiments or create `PaperExperiment` revisions. Its contract cannot represent sample
 context, test context, comparators, fixed conditions, parameter levels, or
 measurements.
 
@@ -389,9 +389,10 @@ revision referenced by each Selection.
 - `analysis/evidence_routing.py`: likely Source selection.
 - `analysis/source_extraction.py`: Source-local extraction and grounding.
 - `analysis/paper_experiment_extraction.py` and
-  `analysis/paper_experiment_contract.py`: bounded Draft extraction,
+  `research/application/results/paper_experiment_contract.py`: bounded Draft extraction,
   reconciliation, and source binding for within-paper experiments.
-- `analysis/experiment_finding_synthesis.py`: cross-paper Finding synthesis.
+- `research/application/results/experiment_finding_synthesis.py`: cross-paper
+  Finding synthesis owned by the Research results module.
 - `evidence_map.py`: read-only published Evidence graph projection.
 
 ## Consumer Boundary

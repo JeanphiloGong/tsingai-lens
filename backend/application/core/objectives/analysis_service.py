@@ -14,10 +14,8 @@ from application.core.objectives import (
 from application.core.objectives import (
     objective_input_service,
 )
-from application.core.objectives.analysis import (
-    experiment_analysis_writer,
-    experiment_projection,
-)
+from application.core.objectives.analysis import experiment_projection
+from research.application.results import experiment_analysis_writer
 from application.core.objectives.analysis.analysis_record_source import (
     is_experiment_backed_analysis,
     should_read_experiment_projection,
@@ -26,7 +24,7 @@ from application.core.objectives.analysis.diagnostics import (
     capture_analysis_diagnostics,
     record_analysis_failure,
 )
-from application.core.objectives.analysis.experiment_analysis_writer import (
+from research.application.results.experiment_analysis_writer import (
     ExperimentAnalysisWriteResult,
 )
 from application.core.objectives.analysis.experiment_projection import (

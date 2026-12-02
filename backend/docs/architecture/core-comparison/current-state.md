@@ -7,9 +7,12 @@ results, workspace overlays, row projections, and their assembly and
 assessment helpers are not maintained runtime, evaluation, or browser
 resources.
 
-The product chain is:
+The maintained research-results chain is:
 
-`Source -> Objective -> published analysis -> Finding -> ObjectiveEvidence`
+`Source -> PaperExperimentRevision -> ObjectiveExperimentSelection -> ComparisonGroup -> Finding`
+
+New Work Item execution stores SourceReference inside PaperExperiment and
+exposes source-backed observations through the experiment analysis projection.
 
 ## Retired Artifact Chain
 
@@ -31,18 +34,18 @@ The product chain is:
 ## Product Read Path
 
 The frontend comparison overview reads Objectives and their published Findings.
-Finding review reads versioned ObjectiveEvidence, whose stable Source locator
-opens the document reader. No comparison-row, comparable-result,
-comparison-semantics, or graph endpoint is registered.
+Finding review reads versioned Findings and their Selection, ComparisonGroup,
+and PaperExperiment references. SourceReference locators open the document
+reader. No comparison-row, comparable-result, comparison-semantics, or graph
+endpoint is registered.
 
 ## Current Ownership In Code
 
-Objective analysis owns comparison directly through its Evidence and Finding
-modules. `ScientificComparison` is the shared value object for one grounded
-within-paper comparison before and after Evidence materialization; `Finding`
-synthesizes agreement, conflict, and limits across those versioned Evidence
-records. There is no comparison repository, comparison domain module,
-Core-fact projection service, or fallback substrate.
+Objective analysis owns comparison through PaperExperiment selections and
+ComparisonGroups. `ScientificComparison` remains a shared value object for a
+grounded within-paper comparison, while `Finding` synthesizes agreement,
+conflict, and limits across fixed selections. There is no comparison repository,
+comparison-row fallback substrate, or separate Evidence execution stage.
 
 ## Current Contract Notes
 

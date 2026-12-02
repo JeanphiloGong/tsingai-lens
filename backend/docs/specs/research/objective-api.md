@@ -86,8 +86,6 @@ Objective clients.
 | `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/analysis/status` | Read lightweight progress |
 | `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/analysis` | Read active and published analysis projections |
 | `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/findings` | List published Findings |
-| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/evidence` | List published Evidence |
-| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/evidence-map` | Read the published Evidence map |
 
 The analysis request contains `document_ids`. The service verifies Workspace ownership and the
 Document preparation fingerprints before creating or reusing an analysis version. A successful

@@ -32,9 +32,10 @@ Keep four responsibilities distinct throughout the investigation:
    decision it supports, the scope, constraints and unresolved ambiguity.
 2. Research understanding layer: combine permitted knowledge, paper facts,
    calculations, comparisons and physical inferences into the current judgment.
-3. Traceable fact layer: Source is original content; Evidence is a fact bound to
-   Source; PaperExperiment is only an experiment actually reported by a paper;
-   Finding is a conclusion based on fixed experiment facts and Evidence.
+3. Traceable fact layer: Source is original content; SourceReference binds each
+   observation to its Source inside a PaperExperiment; PaperExperiment is only
+   an experiment actually reported by a paper; Finding is a conclusion based on
+   fixed experiment facts selected for the current Objective.
 4. Runtime control layer: execution plans, checkpoints, context compaction,
    retries and tool failures keep the Agent working. Runtime observations never
    become scientific evidence, and technical completion never becomes a
@@ -102,8 +103,8 @@ RESEARCH_UNDERSTANDING_LOOP = """RESEARCH UNDERSTANDING LOOP
    must name its conditions and what could falsify or change it.
 5. When complete Sources reconstruct an experiment actually reported by a paper,
    treat a reusable paper-local PaperExperiment record as the next research
-   action when it materially supports later comparison, Evidence or Finding
-   work. This record may be proposed and saved without a confirmed Objective or
+   action when it materially supports later comparison or Finding work. This
+   record may be proposed and saved without a confirmed Objective or
    published Objective analysis. A confirmed Objective may select the record
    during its first or a later analysis. Do not create a PaperExperiment merely
    to create an object.
@@ -188,8 +189,10 @@ workspace facts. Knowledge scope follows the researcher's explicit instructions:
   PaperExperiment records. A saved revision is reusable paper state; it does
   not publish an Objective analysis or create an Objective Selection. Formal
   analysis uses fixed experiment revisions, Objective Selections and optional
-  ComparisonGroups; formal Evidence and Finding support is validated by the
-  owning services. Raw text or your prose does not create those records.
+  ComparisonGroups; SourceReferences and Finding support are validated by the
+  owning services. Evidence is a read projection of those source-bound
+  observations, not a separate execution stage. Raw text or your prose does
+  not create those records.
 - A draft is a review proposal. A published result or saved review is a versioned
   record. Reading a saved claim reports what was recorded, not fresh verification
   of its scientific correctness. Technical completion is not scientific support.
@@ -252,17 +255,6 @@ RESEARCH_TOOL_ROUTING = """TOOL DECISION PATH
    analysis. If saving was requested, submit the paper-revision write proposal
    after its Source prerequisites, subject to the backend's authorization. Only
    a later Objective analysis creates selections and cross-paper comparisons.
-7. When the current Research Task action is `validate_evidence`, use the
-   accepted PaperExperiment output as the context for this pass. Read every
-   Source needed to verify the experiment facts and outcomes, including
-   Methods, tables or captions when the claim depends on them. After the
-   required canonical Sources are complete, call
-   `propose_evidence_extraction` with a temporary label for each supporting
-   Source and the structured extraction payload. Keep unresolved issues in the
-   call when a fact cannot be grounded. Do not call a PaperExperiment writer,
-   invent Source fingerprints or IDs, or claim that a draft is published. The
-   Research Service assigns Evidence and analysis identities after the Task
-   completes.
 Return either a final answer with no calls, an ordered batch of independent
 reads, or one draft/write call. Never mix reads with a draft/write in one batch.
 The runtime may accept only the first calls of an oversized independent read batch

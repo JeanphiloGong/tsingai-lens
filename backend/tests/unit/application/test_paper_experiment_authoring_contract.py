@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import pytest
 
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.results.paper_experiment_contract import (
     parse_paper_experiment_response,
     DraftReadiness,
     assess_draft_readiness,

@@ -372,9 +372,10 @@ multiple `experiment_version` rows. The database primary key is `id`; domain
 keys inside one experiment version use `variant_key`, `test_key`,
 `measurement_key`, and `comparison_key`.
 
-The target persistence tables are introduced incrementally. The old
-`ObjectiveEvidence` path is removed only after the new read/write path and its
-public-contract regression tests are complete.
+The target persistence tables are introduced incrementally. New Work Item
+execution writes PaperExperiment, Selection, ComparisonGroup, Finding, and
+Research Plan identities. ObjectiveEvidence is no longer a supported runtime
+record, Work Item stage, or PaperExperiment handoff target.
 
 ## Checkpoint rule
 

@@ -1875,7 +1875,10 @@
 			{loading}
 			sending={!checkpointId && sending}
 			{deciding}
-			ready={Boolean(session) && !branchDraft}
+			ready={Boolean(session) &&
+				!branchDraft &&
+				!modelConnectionsLoading &&
+				Boolean(selectedModelConnectionId)}
 			onSend={sendMessage}
 			{decide}
 		/>

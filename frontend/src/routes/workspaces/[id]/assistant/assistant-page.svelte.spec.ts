@@ -719,6 +719,14 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await expect
 			.element(browserPage.getByRole('button', { name: 'Send', exact: true }))
 			.toBeDisabled();
+		await expect
+			.element(
+				browserPage.getByRole('button', {
+					name: 'What does this workspace contain?',
+					exact: true
+				})
+			)
+			.toBeDisabled();
 		expect(
 			fetchMock.mock.calls.some(
 				([input, init]) =>

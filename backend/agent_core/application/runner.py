@@ -85,7 +85,10 @@ class DurableRunner:
                     },
                 )
             # Persist every requested operation before running any of them.
-            for call in turn.tool_calls:
+            # A tool-bearing turn may contain narration, but that Assistant
+            # message belongs to the turn and must be persisted only once.
+            turn_message_id = f"msg_{uuid4().hex}" if turn.content else None
+            for index, call in enumerate(turn.tool_calls):
                 operation_id = f"op_{uuid4().hex}"
                 arguments = dict(call.arguments)
                 spec = self.registry.get(call.name)
@@ -93,12 +96,21 @@ class DurableRunner:
                 state = await self._save(
                     state,
                     status="approval_required" if requires_approval else state.task.status,
-                    message={"role": "assistant", "content": turn.content, "message_id": f"msg_{uuid4().hex}"},
+                    message=(
+                        {
+                            "role": "assistant",
+                            "content": turn.content,
+                            "message_id": turn_message_id,
+                        }
+                        if index == 0 and turn_message_id is not None
+                        else None
+                    ),
                     operation=Operation(
                         operation_id, state.task.task_id, call.name, digest_arguments(arguments),
                         "approval_required" if requires_approval else "requested",
                         arguments=arguments,
                         tool_call_id=f"call_{uuid4().hex}",
+                        assistant_message_id=turn_message_id,
                     ),
                 )
                 if requires_approval:

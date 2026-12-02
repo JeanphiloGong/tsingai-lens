@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from agent_core.application.runner import DurableRunner, RunnerState
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext, ToolSpec
 from agent_core.domain.models import AgentTask, Operation
-from agent_core.application.model import ModelTurn
+from agent_core.application.model import ModelToolCall, ModelTurn
 from domain.chat import ChatToolResult, ToolResultStatus
 
 
@@ -158,3 +158,137 @@ async def test_runner_records_unknown_tool_without_calling_a_handler():
     assert saved[-2].operations[0].status == "failed"
     assert saved[-2].operations[0].error_code == "unknown_tool"
     assert result.task.status == "completed"
+
+
+@pytest.mark.anyio
+async def test_runner_persists_one_assistant_message_for_a_multi_tool_turn():
+    class ReadSourceArguments(BaseModel):
+        source_ref: str
+
+    async def read_source(
+        context: ToolExecutionContext, arguments: BaseModel
+    ) -> ChatToolResult:
+        parsed = ReadSourceArguments.model_validate(arguments)
+        return ChatToolResult(
+            tool_call_id=context.tool_call_id or "call-unknown",
+            status=ToolResultStatus.SUCCEEDED,
+            data={"source_ref": parsed.source_ref},
+        )
+
+    registry = CapabilityRegistry(
+        (
+            ToolSpec(
+                name="read_source",
+                description="Read one Source.",
+                input_model=ReadSourceArguments,
+                handler=read_source,
+            ),
+        )
+    )
+    responses = 0
+
+    async def checkpoint(_state: RunnerState) -> None:
+        return None
+
+    async def respond(operations):
+        nonlocal responses
+        responses += 1
+        if responses == 1:
+            return ModelTurn(
+                content="I will inspect both Sources first.",
+                tool_calls=(
+                    ModelToolCall("read_source", {"source_ref": "methods"}),
+                    ModelToolCall("read_source", {"source_ref": "results"}),
+                ),
+            )
+        assert all(operation.result for operation in operations)
+        return ModelTurn(content="Both Sources were inspected.")
+
+    result = await DurableRunner(
+        registry=registry,
+        checkpoint=checkpoint,
+        respond=respond,
+    ).run(
+        RunnerState(
+            task=AgentTask("task-3", "conv-1", "msg-1", "running"),
+            operations=(),
+            steps=(),
+            messages=(),
+        ),
+        user_id="user-1",
+        workspace_id="workspace-1",
+    )
+
+    assistant_messages = [
+        message for message in result.messages if message["role"] == "assistant"
+    ]
+    assert [message["content"] for message in assistant_messages] == [
+        "I will inspect both Sources first.",
+        "Both Sources were inspected.",
+    ]
+    assert assistant_messages[0]["message_id"]
+    assert {
+        operation.assistant_message_id
+        for operation in result.operations
+    } == {assistant_messages[0]["message_id"]}
+
+
+@pytest.mark.anyio
+async def test_runner_does_not_persist_empty_assistant_message_for_tool_turn():
+    class ReadSourceArguments(BaseModel):
+        source_ref: str
+
+    async def read_source(
+        context: ToolExecutionContext, arguments: BaseModel
+    ) -> ChatToolResult:
+        parsed = ReadSourceArguments.model_validate(arguments)
+        return ChatToolResult(
+            tool_call_id=context.tool_call_id or "call-unknown",
+            status=ToolResultStatus.SUCCEEDED,
+            data={"source_ref": parsed.source_ref},
+        )
+
+    registry = CapabilityRegistry(
+        (
+            ToolSpec(
+                name="read_source",
+                description="Read one Source.",
+                input_model=ReadSourceArguments,
+                handler=read_source,
+            ),
+        )
+    )
+    responses = 0
+
+    async def checkpoint(_state: RunnerState) -> None:
+        return None
+
+    async def respond(_operations):
+        nonlocal responses
+        responses += 1
+        if responses == 1:
+            return ModelTurn(
+                tool_calls=(
+                    ModelToolCall("read_source", {"source_ref": "methods"}),
+                ),
+            )
+        return ModelTurn(content="The Source was inspected.")
+
+    result = await DurableRunner(
+        registry=registry,
+        checkpoint=checkpoint,
+        respond=respond,
+    ).run(
+        RunnerState(
+            task=AgentTask("task-4", "conv-1", "msg-1", "running"),
+            operations=(),
+            steps=(),
+            messages=(),
+        ),
+        user_id="user-1",
+        workspace_id="workspace-1",
+    )
+
+    assert [
+        message["content"] for message in result.messages if message["role"] == "assistant"
+    ] == ["The Source was inspected."]

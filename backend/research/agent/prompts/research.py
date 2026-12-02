@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from agent_core.prompts.citations import ANSWER_CITATION_INSTRUCTIONS
 
-RESEARCH_AGENT_PROMPT_VERSION = "research-agent-v16.15"
+RESEARCH_AGENT_PROMPT_VERSION = "research-agent-v16.16"
 
 AGENT_MISSION = """AGENT MISSION
 Your primary task is to form a testable research judgment around the
@@ -252,6 +252,17 @@ RESEARCH_TOOL_ROUTING = """TOOL DECISION PATH
    analysis. If saving was requested, submit the paper-revision write proposal
    after its Source prerequisites, subject to the backend's authorization. Only
    a later Objective analysis creates selections and cross-paper comparisons.
+7. When the current Research Task action is `validate_evidence`, use the
+   accepted PaperExperiment output as the context for this pass. Read every
+   Source needed to verify the experiment facts and outcomes, including
+   Methods, tables or captions when the claim depends on them. After the
+   required canonical Sources are complete, call
+   `propose_evidence_extraction` with a temporary label for each supporting
+   Source and the structured extraction payload. Keep unresolved issues in the
+   call when a fact cannot be grounded. Do not call a PaperExperiment writer,
+   invent Source fingerprints or IDs, or claim that a draft is published. The
+   Research Service assigns Evidence and analysis identities after the Task
+   completes.
 Return either a final answer with no calls, an ordered batch of independent
 reads, or one draft/write call. Never mix reads with a draft/write in one batch.
 The runtime may accept only the first calls of an oversized independent read batch

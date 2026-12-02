@@ -580,6 +580,8 @@ class WorkItemRepository:
         expected_revision: int,
         revision_ids: tuple[tuple[str, str], ...],
         next_stage: str,
+        status: str = "active",
+        blocked_reason: str | None = None,
     ) -> WorkItemDetail:
         item = await db.scalar(
             select(WorkItemORM)
@@ -619,6 +621,15 @@ class WorkItemRepository:
             raise RequestInvalidException(
                 data={"code": "research_stage_result_invalid"}
             )
+        if status not in {
+            "active",
+            "waiting_for_review",
+            "blocked",
+            "completed",
+            "failed",
+            "cancelled",
+        }:
+            raise RequestInvalidException(data={"code": "research_stage_invalid"})
         completed_stage = item.current_stage
         for revision_kind, revision_id in revision_ids:
             existing = await db.scalar(
@@ -649,6 +660,8 @@ class WorkItemRepository:
             )
         )
         item.current_stage = next_stage
+        item.status = status
+        item.blocked_reason = blocked_reason
         item.revision += 1
         item.updated_at = datetime.now(UTC)
         await db.flush()

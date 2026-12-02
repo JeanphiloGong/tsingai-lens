@@ -35,6 +35,9 @@ from research.agent.capabilities.research_planning import (
     ProposeResearchPlanCapability,
     ReviseResearchPlanCapability,
 )
+from research.agent.capabilities.evidence_extraction import (
+    ProposeEvidenceExtractionCapability,
+)
 from agent_core.skills.runtime import load_skill_spec
 from agent_core.skills.registry import skill_catalog, skill_loader
 from agent_core.tools.registry import CapabilityRegistry
@@ -64,6 +67,7 @@ _business_specs = tuple(
         InspectResearchPlansCapability(),
         ProposeResearchPlanCapability(),
         ReviseResearchPlanCapability(),
+        ProposeEvidenceExtractionCapability(),
     )
 )
 

@@ -59,6 +59,7 @@ class ResearchTaskExecution:
                 )
             actions = {
                 "reconstructing_experiments": "reconstruct_experiments",
+                "validating_evidence": "validate_evidence",
             }
             action = actions.get(item.current_stage)
             if action is None:
@@ -66,6 +67,19 @@ class ResearchTaskExecution:
                     data={"code": "research_stage_invalid"}
                 )
             task_id = f"task_{uuid4().hex}"
+            initial_content = (
+                "Reconstruct the experiments for this research objective. "
+                "Read the available sources, update paper_experiment_drafts "
+                "in the checkpoint, and continue until the current step's "
+                "completion condition is satisfied."
+                if item.current_stage == "reconstructing_experiments"
+                else (
+                    "Validate the PaperExperiment output for this research objective. "
+                    "Read any missing Sources, call propose_evidence_extraction with "
+                    "canonical Source labels, and preserve unresolved issues when the "
+                    "evidence is insufficient."
+                )
+            )
             await self.agent_tasks.insert_research_task(
                 db,
                 task_id=task_id,
@@ -77,12 +91,7 @@ class ResearchTaskExecution:
                     "message_id": f"msg_{uuid4().hex}",
                     "created_at": datetime.now(UTC).isoformat(),
                     "role": "user",
-                    "content": (
-                        "Reconstruct the experiments for this research objective. "
-                        "Read the available sources, update paper_experiment_drafts "
-                        "in the checkpoint, and continue until the current step's "
-                        "completion condition is satisfied."
-                    ),
+                    "content": initial_content,
                     "source_contexts": [],
                 },
             )

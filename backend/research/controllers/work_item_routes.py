@@ -242,7 +242,7 @@ async def work_item_task_events(
 
     async def body():
         async def on_completed(context):
-            if context.action == "reconstruct_experiments":
+            if context.action in {"reconstruct_experiments", "validate_evidence"}:
                 await evidence.accept_task_output(context, user_id)
 
         async for event in research_task_execution.stream_research_task(

@@ -212,7 +212,7 @@ async def test_context_compaction_rejects_executable_tools():
 def test_research_agent_prompt_keeps_default_answers_researcher_facing() -> None:
     prompt = " ".join(RESEARCH_AGENT_SYSTEM_PROMPT.split())
 
-    assert RESEARCH_AGENT_PROMPT_VERSION == "research-agent-v16.15"
+    assert RESEARCH_AGENT_PROMPT_VERSION == "research-agent-v16.16"
     for section in (
         "AGENT MISSION",
         "FOUR-LAYER RESPONSIBILITY MODEL",
@@ -241,6 +241,8 @@ def test_research_agent_prompt_keeps_default_answers_researcher_facing() -> None
     assert "inspect the outline or available body" in prompt.lower()
     assert "Paper Map is optional scope/navigation information" in RESEARCH_AGENT_SYSTEM_PROMPT
     assert "Raw text or your prose does not create those records" in prompt
+    assert "validate_evidence" in prompt
+    assert "propose_evidence_extraction" in prompt
     assert "exact eligible selections" not in RESEARCH_AGENT_SYSTEM_PROMPT
     assert "Conversation intent does not create a grant" in prompt
     assert "no action is saved before a successful write result" in prompt

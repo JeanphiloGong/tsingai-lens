@@ -17,7 +17,7 @@
 	aria-busy={busy}
 	on:click={onClick}
 >
-	{#if busy}<span class="button-busy-mark" aria-hidden="true"></span>{/if}
+	{#if busy}<span class="button-busy-mark button-spinner" aria-hidden="true"></span>{/if}
 	<span>{label}</span>
 	<slot />
 </button>

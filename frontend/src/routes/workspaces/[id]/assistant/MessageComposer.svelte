@@ -4,6 +4,7 @@
 	import { authState } from '../../../_shared/authState';
 
 	import IconButton from '../../../_shared/IconButton.svelte';
+	import Button from '../../../_shared/Button.svelte';
 	import { ChevronDown, Quote, X, ArrowUpRight, Square } from '@lucide/svelte';
 	import type { ChatSourceContext } from '$lib/document/source-context';
 	import {
@@ -373,15 +374,12 @@
 							{$t('researchAgent.upload.openProgress')}
 						</a>
 						{#if uploadCandidates.length || uploadBusy}
-							<button
-								type="button"
-								class="upload-primary"
-								aria-label={uploadActionText}
-								disabled={uploadBusy}
-								on:click={uploadPapers}
-							>
-								{uploadActionText}
-							</button>
+							<Button
+								label={uploadActionText}
+								className="upload-primary"
+								busy={uploadBusy}
+								onClick={uploadPapers}
+							/>
 						{/if}
 					</footer>
 				</section>
@@ -789,8 +787,7 @@
 		text-decoration: underline;
 	}
 
-	.clear-uploads,
-	.upload-primary {
+	.clear-uploads {
 		min-height: 30px;
 		padding: 0 10px;
 		border: 1px solid var(--border-strong);
@@ -799,19 +796,6 @@
 		color: var(--text-primary);
 		font-size: 12px;
 		cursor: pointer;
-	}
-
-	.upload-primary {
-		min-height: 36px;
-		border-color: var(--brand-primary);
-		background: var(--brand-primary);
-		color: #fff;
-		font-weight: 700;
-	}
-
-	.upload-primary:hover:not(:disabled) {
-		border-color: var(--brand-primary-hover);
-		background: var(--brand-primary-hover);
 	}
 
 	.source-attachments {

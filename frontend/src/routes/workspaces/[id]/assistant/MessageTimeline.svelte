@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import IconButton from '../../../_shared/IconButton.svelte';
+	import Button from '../../../_shared/Button.svelte';
 	import { t } from '../../../_shared/i18n';
 	import {
 		buildChatPresentation,
@@ -295,8 +296,7 @@
 				<div class="empty-state" role="alert">
 					<h3>{$t('researchAgent.sessionLoadFailed')}</h3>
 					<p>{loadError}</p>
-					<button type="button" on:click={onRetrySession}>{$t('researchAgent.retrySession')}</button
-					>
+					<Button label={$t('researchAgent.retrySession')} variant="quiet" onClick={onRetrySession} />
 				</div>
 			{:else if messages.length === 0 && !recovering && !responseMessage}
 				<div class="empty-state welcome-state">
@@ -306,13 +306,13 @@
 					<p>{$t('researchAgent.emptyBody')}</p>
 					<div class="suggestions">
 						{#each suggestionKeys as key (key)}
-							<button
-								type="button"
+							<Button
+								label={$t(key)}
+								variant="quiet"
+								className="suggestion-button"
 								disabled={!ready || sending}
-								on:click={() => askSuggestion(key)}
-							>
-								{$t(key)}
-							</button>
+								onClick={() => askSuggestion(key)}
+							/>
 						{/each}
 					</div>
 				</div>
@@ -358,8 +358,16 @@
 								{progressHistory}
 								{readings}
 							/>{/if}
-					{:else if item.kind === 'activity'}<ResearchActivity {item} />
-					{:else if item.kind === 'live_activity'}<LiveActivityRow operation={item.operation} />
+					{:else if item.kind === 'activity'}<div
+						class="timeline-item timeline-item--activity"
+						data-testid="timeline-activity"
+					><ResearchActivity {item} /></div
+					>
+					{:else if item.kind === 'live_activity'}<div
+						class="timeline-item timeline-item--live"
+						data-testid="timeline-live-activity"
+					><LiveActivityRow operation={item.operation} /></div
+					>
 					{/if}{/each}
 			{/if}
 
@@ -404,17 +412,25 @@
 						<p>{$t(turnNotice.messageKey)}</p>
 						<p class="retained-results">{$t('researchAgent.resultsRetained')}</p>
 						{#if turnNotice.canContinue && onContinue}
-							<button type="button" disabled={actionsDisabled} on:click={onContinue}>
-								<ArrowRight size={16} aria-hidden="true" />{$t('researchAgent.continueResearch')}
-							</button>
+							<Button
+								label={$t('researchAgent.continueResearch')}
+								variant="quiet"
+								disabled={actionsDisabled}
+								onClick={onContinue}
+								><ArrowRight size={16} aria-hidden="true" /></Button
+							>
 						{/if}
 					{:else if recovering}
 						{#if requestError || recoveryError}<p>
 								{requestError || $t('researchAgent.responseDisconnected')}
 							</p>{/if}
-						<button type="button" disabled={recoveryLoading} on:click={onRefreshRecovery}>
-							<RotateCw size={14} aria-hidden="true" />{$t('researchAgent.checkResult')}
-						</button>
+						<Button
+							label={$t('researchAgent.checkResult')}
+							variant="quiet"
+							disabled={recoveryLoading}
+							onClick={onRefreshRecovery}
+							><RotateCw size={14} aria-hidden="true" /></Button
+						>
 					{:else}<p>{requestError}</p>{/if}
 				</div>
 			{/if}
@@ -445,8 +461,7 @@
 	.turn-notice .retained-results {
 		color: var(--text-secondary);
 	}
-	.turn-notice button,
-	.empty-state button {
+	.turn-notice button {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
@@ -562,18 +577,19 @@
 		margin-top: 22px;
 	}
 
-	.suggestions button {
+	.suggestions :global(.suggestion-button) {
+		width: 100%;
 		min-height: 46px;
 		padding: 10px 12px;
 		border: 1px solid var(--border-strong);
 		border-radius: 6px;
 		background: var(--surface-card);
 		color: var(--text-primary);
+		font-weight: 400;
 		text-align: left;
-		cursor: pointer;
 	}
 
-	.suggestions button:hover:not(:disabled) {
+	.suggestions :global(.suggestion-button:hover:not(:disabled)) {
 		border-color: var(--brand-border);
 		background: var(--brand-soft);
 	}

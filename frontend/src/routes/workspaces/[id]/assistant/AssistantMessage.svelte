@@ -96,13 +96,13 @@
 		grid-template-columns: 36px minmax(0, 1fr);
 		gap: 12px;
 		margin-bottom: 18px;
-		animation: message-enter 180ms ease both;
+		animation: message-enter var(--motion-fast) var(--ease-standard) both;
 	}
 
 	.assistant-message.streaming .assistant-mark {
 		border-color: var(--brand-primary);
 		box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 12%, transparent);
-		transition: box-shadow 180ms ease;
+		transition: box-shadow var(--motion-fast) var(--ease-standard);
 	}
 
 	.assistant-mark {

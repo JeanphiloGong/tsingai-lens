@@ -2592,4 +2592,27 @@
 		white-space: nowrap;
 		color: var(--text-primary);
 	}
+
+	@media (max-width: 560px) {
+		.status {
+			width: calc(100% - 24px);
+		}
+
+		.embedded-toolbar {
+			padding-inline: 8px;
+		}
+
+		.model-picker-name {
+			max-width: 120px;
+		}
+
+		.checkpoint-bar,
+		.revision-draft {
+			width: calc(100% - 24px);
+		}
+
+		.checkpoint-bar {
+			padding-inline: 0;
+		}
+	}
 </style>

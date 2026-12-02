@@ -34,6 +34,7 @@
 	role="status"
 	aria-live="polite"
 	data-testid="live-activity-row"
+	data-live-activity="true"
 >
 	<span class="activity-icon" aria-hidden="true">
 		{#if status === 'failed'}<CircleAlert size={15} />
@@ -61,6 +62,13 @@
 		color: var(--text-secondary);
 		font-size: 12px;
 		line-height: 1.35;
+	}
+
+	@media (max-width: 560px) {
+		.live-activity-row {
+			max-width: 100%;
+			margin-left: 0;
+		}
 	}
 
 	.live-activity-row.failed {

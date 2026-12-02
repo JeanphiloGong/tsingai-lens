@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { t } from '../../../_shared/i18n';
+	import Button from '../../../_shared/Button.svelte';
 	import {
 		LoaderCircle,
 		Clock3,
@@ -59,10 +60,13 @@
 	</div>
 
 	<div class="sidebar-actions">
-		<button class="new-session" type="button" {disabled} on:click={onNewSession}>
-			<span class="new-session-icon" aria-hidden="true">+</span>
-			<span>{$t('researchAgent.newSession')}</span>
-		</button>
+		<Button
+			label={$t('researchAgent.newSession')}
+			className="new-session"
+			disabled={disabled}
+			onClick={onNewSession}
+			><span class="new-session-icon" aria-hidden="true">+</span></Button
+		>
 		<button
 			class="mobile-history-toggle"
 			type="button"
@@ -207,8 +211,8 @@
 		font-weight: 700;
 		text-decoration: none;
 		transition:
-			background-color 140ms ease,
-			color 140ms ease;
+			background-color var(--motion-fast) var(--ease-standard),
+			color var(--motion-fast) var(--ease-standard);
 	}
 
 	.back-workspace span {
@@ -254,24 +258,26 @@
 		line-height: 20px;
 	}
 
-	.new-session {
-		display: inline-flex;
-		align-items: center;
-		justify-content: flex-start;
+	:global(.new-session) {
 		gap: 9px;
 		min-height: 40px;
 		margin-top: 12px;
 		padding: 0 10px;
 		border: 1px solid transparent;
 		border-radius: 10px;
-		background: var(--surface-card);
-		color: var(--text-primary);
 		font-weight: 700;
-		cursor: pointer;
 		transition:
-			background-color 140ms ease,
-			border-color 140ms ease,
-			transform 140ms ease;
+			background-color var(--motion-fast) var(--ease-standard),
+			border-color var(--motion-fast) var(--ease-standard),
+			transform var(--motion-fast) var(--ease-standard);
+	}
+
+	.sidebar :global(.new-session) {
+		justify-content: flex-start;
+		width: 100%;
+		min-height: 40px;
+		padding: 0 10px;
+		font-weight: 700;
 	}
 
 	.sidebar-actions {
@@ -315,7 +321,7 @@
 		line-height: 1;
 	}
 
-	.new-session:hover:not(:disabled) {
+	:global(.new-session:hover:not(:disabled)) {
 		border-color: var(--brand-border);
 		background: var(--brand-soft);
 		color: var(--brand-primary);
@@ -365,8 +371,8 @@
 		text-align: left;
 		cursor: pointer;
 		transition:
-			background-color 140ms ease,
-			border-color 140ms ease;
+			background-color var(--motion-fast) var(--ease-standard),
+			border-color var(--motion-fast) var(--ease-standard);
 	}
 
 	.history-select {
@@ -516,13 +522,13 @@
 			margin: 0;
 		}
 
-		.new-session,
+		:global(.new-session),
 		.mobile-history-toggle {
 			display: inline-flex;
 			padding: 0 12px;
 		}
 
-		.new-session {
+		:global(.new-session) {
 			margin-top: 0;
 		}
 

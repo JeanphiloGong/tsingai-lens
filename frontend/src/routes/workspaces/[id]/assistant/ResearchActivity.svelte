@@ -155,6 +155,7 @@
 			? resultSummary(operation.resultMessage, operation.toolName, $t)
 			: '';
 	}
+
 </script>
 
 {#if item.operations.length}<details
@@ -184,7 +185,12 @@
 		</summary>
 		<div class="activity-operations">
 			{#each activityOperations(item) as operation (operation.toolCallId)}
-				<div class="activity-operation">
+				{@const resultStatus = operation.resultMessage?.tool_result?.status}
+				<div
+					class="activity-operation"
+					data-status={resultStatus}
+					aria-busy={!resultStatus || resultStatus === 'queued'}
+				>
 					<span class="operation-mark" aria-hidden="true"></span>
 					<div>
 						<strong>{operationTitle(operation)}</strong>
@@ -253,7 +259,7 @@
 		border-radius: 6px;
 		background: transparent;
 		color: var(--text-primary);
-		animation: message-enter 180ms ease both;
+		animation: message-enter var(--motion-fast) var(--ease-standard) both;
 	}
 
 	.research-activity.failed {
@@ -315,7 +321,7 @@
 		padding: 6px 0;
 		cursor: pointer;
 		list-style: none;
-		transition: background-color 140ms ease;
+		transition: background-color var(--motion-fast) var(--ease-standard);
 	}
 
 	.research-activity > summary:hover {
@@ -388,7 +394,7 @@
 		border-bottom: 1.5px solid currentColor;
 		color: var(--text-tertiary);
 		transform: rotate(45deg) translate(-2px, -2px);
-		transition: transform 140ms ease;
+		transition: transform var(--motion-fast) var(--ease-standard);
 	}
 
 	.research-activity[open] .activity-toggle {
@@ -413,6 +419,23 @@
 		grid-template-columns: 8px minmax(0, 1fr);
 		gap: 10px;
 		padding: 10px 0 0;
+		overflow-wrap: anywhere;
+		transition:
+			background-color var(--motion-fast) var(--ease-standard),
+			border-color var(--motion-fast) var(--ease-standard),
+			transform var(--motion-fast) var(--ease-standard);
+	}
+
+	.activity-operation[data-status='failed'] {
+		padding-left: 8px;
+		border-left: 2px solid var(--danger-border);
+		background: var(--danger-bg);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.activity-operation[aria-busy='true'] .operation-mark {
+			animation: activity-pulse 1.5s ease-in-out infinite;
+		}
 	}
 
 	.operation-mark {
@@ -478,6 +501,16 @@
 
 		.research-activity > summary {
 			grid-template-columns: 24px minmax(0, 1fr) 12px;
+		}
+	}
+
+	@keyframes activity-pulse {
+		0%,
+		100% {
+			opacity: 1;
+		}
+		50% {
+			opacity: 0.72;
 		}
 	}
 

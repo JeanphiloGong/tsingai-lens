@@ -1265,7 +1265,8 @@ textarea {
 	transition:
 		transform var(--motion-normal) var(--ease-standard),
 		box-shadow var(--motion-normal) var(--ease-standard),
-		background var(--motion-normal) var(--ease-standard);
+		background-color var(--motion-normal) var(--ease-standard),
+		border-color var(--motion-normal) var(--ease-standard);
 	background: #fff;
 	color: var(--color-ink);
 }
@@ -1300,6 +1301,11 @@ textarea {
 .btn:not(:disabled):hover {
 	transform: translateY(-1px);
 	box-shadow: var(--shadow-sm);
+}
+
+.btn:active:not(:disabled),
+.icon-button:active:not(:disabled) {
+	transform: translateY(1px);
 }
 
 .btn--primary:not(:disabled):hover {
@@ -2949,6 +2955,19 @@ textarea {
 
 	.btn {
 		transition: none;
+	}
+
+}
+
+@keyframes evidence-spinner {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.button-spinner {
+		animation: evidence-spinner 900ms linear infinite;
 	}
 }
 

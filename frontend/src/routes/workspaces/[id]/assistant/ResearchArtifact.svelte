@@ -439,7 +439,7 @@
 		border-left: 3px solid var(--brand-primary);
 		border-radius: 6px;
 		background: var(--surface-card);
-		animation: message-enter 200ms ease both;
+		animation: message-enter var(--motion-normal) var(--ease-standard) both;
 	}
 
 	.research-artifact.failed {
@@ -758,6 +758,12 @@
 	@media (max-width: 560px) {
 		.research-artifact {
 			margin-left: 0;
+			margin-right: 0;
+		}
+
+		.artifact-details > div {
+			grid-template-columns: 1fr;
+			gap: 3px;
 		}
 	}
 

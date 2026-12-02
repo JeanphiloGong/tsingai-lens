@@ -413,6 +413,12 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		render(Conversation);
 		const row = browserPage.getByTestId('live-activity-row');
 		await expect.element(row).toHaveTextContent('Found two papers');
+		await expect
+			.element(browserPage.getByRole('button', { name: 'Check result', exact: true }))
+			.not.toBeInTheDocument();
+		const delta = { task_id: 'task_saved', message_id: 'answer', sequence: 1, text: 'Comparing the two papers.' };
+		stream!.enqueue(new TextEncoder().encode(`event: message.delta\ndata: ${JSON.stringify(delta)}\n\n`));
+		await expect.element(browserPage.getByText(delta.text, { exact: true })).toBeVisible();
 		finished = true;
 		stream!.close();
 		await expect.element(row).not.toBeInTheDocument();
@@ -1248,6 +1254,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await renderReady();
 		await expect
 			.element(browserPage.getByRole('heading', { name: question, exact: true }))
+			.toBeVisible();
+		await expect
+			.element(browserPage.getByRole('heading', { name: 'Conversation', exact: true }))
 			.toBeVisible();
 		await expect
 			.element(browserPage.getByRole('link', { name: 'Open selected objective', exact: true }))
@@ -3424,7 +3433,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						'The model service is temporarily unavailable.',
 						'模型服务暂时不可用'
 					],
-					['interrupted', null, 'Generation was interrupted.', '回复生成已中断']
+					['interrupted', null, 'The response could not be completed.', '回复暂时未完成']
 				] as const)(
 					`preserves the specific %s / %s reason (embedded=${embedded}, locale=${locale}, restored=${restored})`,
 					async (status, errorCode, english, chinese) => {

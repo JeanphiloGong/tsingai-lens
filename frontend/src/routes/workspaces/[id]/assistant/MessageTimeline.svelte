@@ -115,7 +115,7 @@
 		!sending &&
 		!pendingApproval &&
 		!turnNotice &&
-		(running || Boolean(recoveringCallId) || Boolean(recoveryError));
+		(Boolean(recoveryError) || (!running && Boolean(recoveringCallId)));
 	$: recoveredProgress = {
 		...getRecoveredChatProgress(messages, now),
 		...(responseSnapshot?.status === 'running'
@@ -148,7 +148,7 @@
 		!messages.some((message) => message.message_id.startsWith('local-stream-')) &&
 		(!responseSnapshot || responseSnapshot.status === 'running' || responseSnapshot.status === 'accepted');
 	$: showReadingRow =
-		sending &&
+		(sending || (running && !recovering && !pendingApproval && !loading)) &&
 		!responseMessage &&
 		!messages.some((message) => message.message_id.startsWith('local-stream-'));
 	$: recoveryMessage = {
@@ -280,8 +280,7 @@
 		bind:this={scrollElement}
 		role="log"
 		aria-label={$t('researchAgent.chatLabel')}
-		aria-live="polite"
-		aria-busy={loading || sending || deciding || recovering}
+		aria-busy={loading || sending || deciding || running || recovering}
 		on:scroll={(event) => {
 			const node = event.currentTarget;
 			following = node.scrollHeight - node.scrollTop - node.clientHeight < 64;

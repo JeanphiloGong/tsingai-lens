@@ -54,7 +54,7 @@
 		</a>
 		<div class="brand">
 			<img class="brand-mark brand-mark--image" src="/lens-mark-a2.svg" alt="" />
-			<h1>{$t('researchAgent.title')}</h1>
+			<h1>{$t('researchAgent.conversationTitle')}</h1>
 		</div>
 	</div>
 

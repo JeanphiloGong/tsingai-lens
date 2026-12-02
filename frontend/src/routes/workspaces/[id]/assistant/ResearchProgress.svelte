@@ -18,6 +18,8 @@
 	$: actionCounts = getChatProgressActions(progress);
 	$: executionPlan = progress.execution_plan;
 	function progressLabel(value: ChatProgress, detailed = false) {
+		if (value.phase === 'accepted') return $t('researchAgent.progress.starting');
+		if (value.phase === 'running') return $t('researchAgent.sessionState.running');
 		if (value.phase === 'model_retry') {
 			if (!detailed) return $t('researchAgent.progress.waiting');
 			return $t('researchAgent.progress.model_retry', {

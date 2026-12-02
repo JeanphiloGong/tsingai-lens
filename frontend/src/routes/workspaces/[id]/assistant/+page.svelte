@@ -3,6 +3,6 @@
 	import { t } from '../../../_shared/i18n';
 </script>
 
-<svelte:head><title>{$t('researchAgent.title')}</title></svelte:head>
+<svelte:head><title>{$t('researchAgent.conversationTitle')}</title></svelte:head>
 
 <ResearchConversation />

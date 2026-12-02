@@ -38,6 +38,18 @@ create a hidden Conversation.
 Task completion alone does not complete a Research stage. The Research Service
 must accept the output before advancing the Work Item.
 
+For `reconstruct_experiments`, acceptance parses the accumulated
+`paper_experiment_drafts`, allocates PaperExperiment identity and version, and
+links the accepted revisions. For `validate_evidence`, acceptance parses every
+successful `propose_evidence_extraction` Operation, keeps only complete Source
+reads inside the Work Item document snapshot, and checks the current
+preparation fingerprint before constructing `ObjectiveEvidence`. The existing
+Objective Analysis payload stores the Evidence records. Both the Research
+revision and the Work Item lineage update commit in one PostgreSQL transaction.
+An empty or invalid Evidence result leaves the Work Item blocked at
+`validating_evidence` with its checkpoint and unresolved issues available for
+the next Task.
+
 ## Recovery and conflicts
 
 - A resumed Task uses its original checkpoint.

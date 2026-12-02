@@ -6,10 +6,10 @@ current stage, stage handoffs, and associated Agent Tasks. Research Objective,
 PaperExperiment, Evidence, Finding, and Research Plan remain owned by the
 Research module.
 
-These documents describe the target module-first contract. The current runtime
-still has Conversation-only Agent Tasks and legacy PipelineRun paths. Those
-implementations are migration inputs and are not evidence that the target
-direct-task contract is already available.
+These documents describe the module-first contract. The runtime now has a
+direct Research Task path with Research Agent capabilities, while legacy
+PipelineRun paths remain migration inputs. Conversation Tasks and Research
+Tasks use separate Agent compositions and registries.
 
 - [HTTP API](api.md) defines resource routes, actions, responses, and errors.
 - [Data model](data-model.md) defines Work Item and stage-lineage tables.

@@ -143,7 +143,13 @@ The response contains the accepted `task_id`. The client then opens the Task
 events route. For the `reconstructing_experiments` action, completion invokes
 Research validation, which parses the accumulated draft, persists immutable
 PaperExperiment revisions, links them to the Work Item, and advances its stage
-in one PostgreSQL transaction.
+in one PostgreSQL transaction. For the `validating_evidence` action, completion
+reads successful canonical Source Operations and accumulated
+`propose_evidence_extraction` drafts. Research validates the current document
+preparation fingerprint, publishes `ObjectiveEvidence` into the existing
+`ObjectiveAnalysisORM.payload.evidence_records` projection, links each Evidence
+identity to the Work Item, and advances to `comparing_results` in the same
+transaction.
 
 The Task event route uses Server-Sent Events. Every connection starts with a
 `task.snapshot` containing the current `checkpoint_revision`, status, and safe
@@ -168,6 +174,18 @@ returns raw tool arguments, ModelCall requests, hidden reasoning, or full
 checkpoint contents. A terminal Task returns its snapshot and the client reads
 the final assistant output from the Work Item timeline projection.
 
+### Automatic Evidence handoff
+
+The client never submits Evidence JSON or a Source identity after the Task
+finishes. The existing completion callback performs the Research handoff.
+Only complete `read_source`, complete `inspect_table`, and non-truncated
+Sources nested in `inspect_document_sources` can satisfy a Source label. A
+Source outside the Work Item document snapshot, an ambiguous locator, or a
+stale preparation version rejects the handoff without creating a Research
+revision. An extraction with no valid Evidence leaves the Work Item in
+`validating_evidence` with `status = blocked` and
+`blocked_reason = research_evidence_insufficient`.
+
 ## Stage actions
 
 ```json
@@ -191,6 +209,9 @@ current stage, and rejects a stale revision with `research_revision_conflict`.
 - `research_stage_action_invalid`
 - `research_revision_conflict`
 - `research_stage_result_invalid`
+- `research_evidence_invalid`
+- `research_evidence_source_invalid`
+- `prepared_document_input_stale`
 - `research_evidence_insufficient`
 - `workspace_has_no_papers`
 

@@ -37,6 +37,7 @@ This is an immutable association between a Work Item and an Agent Task.
 | --- | --- | --- |
 | `work_item_id` | varchar(64) | Work Item identity |
 | `task_id` | varchar(128) | Agent Task identity |
+| `work_item_revision` | integer | Work Item revision captured when the Task was created |
 | `stage` | varchar(64) | Stage when the Task was created |
 | `action` | varchar(128) | Requested stage action |
 | `created_at` | timestamptz | Association timestamp |
@@ -52,7 +53,7 @@ This table records stage lineage without copying Research objects.
 | --- | --- | --- |
 | `work_item_id` | varchar(64) | Work Item identity |
 | `stage` | varchar(64) | Stage that consumed or produced the revision |
-| `revision_kind` | varchar(64) | `paper_experiment`, `evidence`, `finding`, or `research_plan` |
+| `revision_kind` | varchar(64) | `paper_experiment`, `objective_evidence`, `finding`, or `research_plan` |
 | `revision_id` | varchar(128) | Identity owned by a Research repository |
 | `role` | varchar(16) | `input` or `output` |
 

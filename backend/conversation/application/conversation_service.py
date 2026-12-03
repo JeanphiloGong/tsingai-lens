@@ -128,7 +128,8 @@ class ConversationService:
         return AcceptedTask(task_id=task_id, trigger_message_id=message_id, status="accepted")
 
     async def create_retry_task(
-        self, *, conversation_id: str, message_id: str, user_id: str
+        self, *, conversation_id: str, message_id: str, user_id: str,
+        model_connection_id: str | None = None,
     ) -> AcceptedTask:
         async with self.repository.session() as db, db.begin():
             await self.repository.lock_owned_conversation(db, conversation_id, user_id)
@@ -143,6 +144,7 @@ class ConversationService:
                 task_id=task_id,
                 conversation_id=conversation_id,
                 trigger_message_id=message_id,
+                model_connection_id=model_connection_id,
             )
             await self.repository.select_new_task(db, conversation_id, task_id)
         return AcceptedTask(task_id=task_id, trigger_message_id=message_id, status="accepted")
@@ -155,6 +157,7 @@ class ConversationService:
         user_id: str,
         content: str,
         source_contexts: tuple[ChatSourceContext, ...] | None,
+        model_connection_id: str | None = None,
     ) -> AcceptedTask:
         async with self.repository.session() as db, db.begin():
             conversation = await self.repository.lock_owned_conversation(db, conversation_id, user_id)
@@ -189,6 +192,7 @@ class ConversationService:
                 task_id=task_id,
                 conversation_id=conversation_id,
                 trigger_message_id=edited_id,
+                model_connection_id=model_connection_id,
             )
             await self.repository.select_new_task(db, conversation_id, task_id)
         return AcceptedTask(task_id=task_id, trigger_message_id=edited_id, status="accepted")

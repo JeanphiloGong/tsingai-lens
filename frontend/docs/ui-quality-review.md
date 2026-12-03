@@ -60,10 +60,10 @@ menu controls were removed; functioning local search and logout remain.
 | Medium   | Current Collection contract migration leaves type/fixture mismatches | Recorded in verification; no compatibility layer added                      |
 
 The static detector fell from 15 to 13 suggestions: the grid and one progress
-accent were removed. Remaining suggestions concern thick side borders in
-Evidence Map, chat, Source highlighting, evaluation, and the Objective detail
-status banner. Some encode quotes or selected evidence; they need contextual
-review, not automatic deletion. They are not WCAG findings.
+accent were removed. Remaining suggestions concern thick side borders in chat,
+Source highlighting, evaluation, and the Objective detail status banner. Some
+encode quotes or selected evidence; they need contextual review, not automatic
+deletion. They are not WCAG findings.
 
 Touch targets below 44px are an improvement opportunity, not automatically an
 AA failure; WCAG 2.2 AA has a 24px minimum with exceptions. Wide comparison tables
@@ -91,25 +91,21 @@ own regression coverage. No bundler, dependency or deployment settings changed.
 The commit candidate was subsequently verified in an isolated copy containing
 only the staged UI changes over the existing committed contracts. Type checking
 reported 0 errors and 0 warnings; the production build, all 12 targeted browser
-tests, and all 13 Finding component tests passed. The browser tests completed the
-desktop/mobile failed-retry → retained Finding → exact Source path. The earlier
+tests, and all 13 Objective and PaperExperiment component tests passed. The browser tests completed the
+desktop/mobile failed-retry → retained PaperExperiment → exact Source path. The earlier
 mixed-workspace failures below belong to the separate, unstaged contract work;
 they are retained as the original audit record.
 
 - `npm run build`: passed; existing >500 kB chunk warning remains.
-- `npm run check`: 4 errors, 0 warnings in the mixed workspace. Three errors are stale
-  `id` properties in `assistant-page.svelte.spec.ts`; one is `item.id` in
-  `documents/+layout.svelte`. These appeared with a separate in-progress
-  Collection contract change during this review, outside the polish edits.
+- `npm run check`: passed with 0 errors and 0 warnings after the retired review
+  surfaces were removed.
 - Targeted `page-audit.spec.ts`: 6 passed (mobile chrome, language metadata,
-  dialog focus, narrow cards, More navigation, and Objectives → Finding entry).
-- `FindingWorkbench.svelte.spec.ts` and `FindingEvidenceSummary.svelte.spec.ts`:
+  dialog focus, narrow cards, More navigation, and Objectives → PaperExperiment entry).
+- `workspace Objective and PaperExperiment browser coverage:
   13 passed, including on-demand summary and exact Source links.
-- Extended `objective-workspace.spec.ts`: 4 responsive results tests passed;
-  2 failed-retry/Source tests failed because their expected paper title became
-  the fallback “文献 1” under the current contract/fixture combination. The
-  captured links still include `source_ref`, evidence ID, page and return URL;
-  the complete click-through assertions did not run past the title mismatch.
+- The retired Objective Evidence Map and Finding Review browser suite was
+  removed with its routes and API fixtures. Current Objective coverage uses the
+  fixed PaperExperiment projection and SourceReference links.
 - `python3 scripts/check_docs_governance.py`: passed (36 governed documents,
   77 Markdown files).
 

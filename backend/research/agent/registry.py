@@ -11,29 +11,9 @@ from research.agent.tools.document import (
     ReadSourceCapability,
     SearchSourcesCapability,
 )
-from research.agent.capabilities.finding_review import (
-    CurateFindingCapability,
-    RecordFindingFeedbackCapability,
-)
-from research.agent.capabilities.finding_authoring import (
-    CreateFindingDraftCapability,
-    CreateFindingVersionCapability,
-)
 from research.agent.capabilities.paper_experiment_authoring import (
     CreatePaperExperimentRevisionCapability,
     ProposePaperExperimentDraftCapability,
-)
-from research.agent.capabilities.objective_analysis import (
-    AssessObjectiveQualityCapability,
-    ConfirmObjectiveCapability,
-    InspectObjectiveAnalysisCapability,
-    StartObjectiveAnalysisCapability,
-)
-from research.agent.capabilities.research_planning import (
-    CreateResearchPlanCapability,
-    InspectResearchPlansCapability,
-    ProposeResearchPlanCapability,
-    ReviseResearchPlanCapability,
 )
 from agent_core.skills.runtime import load_skill_spec
 from agent_core.skills.registry import skill_catalog, skill_loader
@@ -50,20 +30,8 @@ _business_specs = tuple(
         ListDocumentProfilesCapability(),
         ReadSourceCapability(),
         SearchSourcesCapability(),
-        CurateFindingCapability(),
-        RecordFindingFeedbackCapability(),
-        CreateFindingDraftCapability(),
-        CreateFindingVersionCapability(),
         CreatePaperExperimentRevisionCapability(),
         ProposePaperExperimentDraftCapability(),
-        AssessObjectiveQualityCapability(),
-        ConfirmObjectiveCapability(),
-        InspectObjectiveAnalysisCapability(),
-        StartObjectiveAnalysisCapability(),
-        CreateResearchPlanCapability(),
-        InspectResearchPlansCapability(),
-        ProposeResearchPlanCapability(),
-        ReviseResearchPlanCapability(),
     )
 )
 

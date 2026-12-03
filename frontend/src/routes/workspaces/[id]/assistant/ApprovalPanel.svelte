@@ -68,17 +68,6 @@
 		if (call.name === 'confirm_objective') {
 			return $t('researchAgent.approval.objectiveConfirmationBody');
 		}
-		if (call.name === 'record_finding_feedback') {
-			return $t('researchAgent.approval.findingFeedbackBody');
-		}
-		if (call.name === 'curate_finding') {
-			return $t('researchAgent.approval.findingCurationBody');
-		}
-		if (call.name === 'create_finding_version') {
-			return typeof call.arguments.abstention_reason === 'string'
-				? $t('researchAgent.approval.findingAbstentionBody')
-				: $t('researchAgent.approval.findingAuthoringBody');
-		}
 		if (call.name === 'create_paper_experiment_revision') {
 			return $t('researchAgent.approval.paperExperimentRevisionBody');
 		}
@@ -97,17 +86,6 @@
 		}
 		if (call.name === 'confirm_objective') {
 			return $t('researchAgent.approval.confirmObjective');
-		}
-		if (call.name === 'record_finding_feedback') {
-			return $t('researchAgent.approval.recordFeedback');
-		}
-		if (call.name === 'curate_finding') {
-			return $t('researchAgent.approval.saveCuration');
-		}
-		if (call.name === 'create_finding_version') {
-			return typeof call.arguments.abstention_reason === 'string'
-				? $t('researchAgent.approval.publishAbstention')
-				: $t('researchAgent.approval.publishFinding');
 		}
 		if (call.name === 'create_paper_experiment_revision') {
 			return $t('researchAgent.approval.publishPaperExperimentRevision');

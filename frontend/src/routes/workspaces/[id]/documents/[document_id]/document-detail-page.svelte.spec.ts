@@ -654,21 +654,6 @@ describe('workspaces/[id]/documents/[document_id]/+page.svelte', () => {
 		await expect.element(browserPage.getByTestId('parsed-source-fallback')).not.toBeInTheDocument();
 	});
 
-	it('keeps Objective Evidence source links in parsed paper mode', async () => {
-		setPage({
-			params: { id: 'col_123', document_id: 'doc_1' },
-			url: new URL(
-				'http://localhost/workspaces/col_123/documents/doc_1?view=parsed-paper&evidence_id=ev_1&anchor_id=anc_1&page=3'
-			)
-		});
-
-		renderReader();
-
-		await expect.element(browserPage.getByText('Paper A').first()).toBeInTheDocument();
-		await expect.element(browserPage.getByTestId('markdown-paper-reader')).toBeInTheDocument();
-		await expect.element(browserPage.getByTestId('pdf-current-page')).not.toBeInTheDocument();
-	});
-
 	it('highlights the parsed paper source when a source_ref deep link is present', async () => {
 		setPage({
 			params: { id: 'col_123', document_id: 'doc_1' },

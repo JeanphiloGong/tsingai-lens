@@ -42,11 +42,12 @@ Objective discovery
   -> ResearchObjectives
 
 ResearchObjective
-  -> ObjectiveAnalysis versions
+  -> Research Work Items
+     -> Objective discovery
      -> PaperExperiment revisions
      -> ObjectiveExperimentSelections
      -> optional ComparisonGroups
-     -> Findings
+     -> Findings and Research Plans
 ```
 
 ### Workspace and Document
@@ -145,25 +146,20 @@ the service verifies that every Document is still ready and still has the same
 fingerprint. A mismatch is stale input and blocks the run. This prevents one
 analysis from reading Source from a different preparation than it recorded.
 
-The automatic path writes immutable PaperExperiment revisions and explicit
+Research Work Items own the user-visible stage and Task lineage. The automatic
+path writes immutable PaperExperiment revisions and explicit
 ObjectiveExperimentSelections. A later supplement or correction creates a
-successor revision; it never mutates the revision used by an earlier Finding.
+successor revision. It never mutates the revision used by an earlier Finding.
 Optional ComparisonGroups organize selections only when a cross-paper question
-requires them. Human- or Agent-authored analysis versions retain their own
-immutable Evidence/Finding snapshot.
+requires them. Objective analysis rows remain execution metadata and revision
+pointers for the result graph.
 
-Public analysis results use the same Objective/version identity inside the
-`objective_analyses.payload` arrays:
+Public experiment results read fixed PaperExperiment revisions, Selections,
+ComparisonGroups, Findings, and Research Plans. Source references remain on the
+paper-local facts and comparison records that use them. A reader can project
+those references into a citation or evidence card.
 
-- ObjectiveEvidence adds `evidence_id` and references one contribution.
-- Finding adds `finding_id`.
-- Finding relations and context remain children of that Finding.
-
-The former `document_evidence_checkpoints` payload is historical data only. A
-one-time migration records each entry in
-`objective_analysis_legacy_checkpoints` with a payload hash and
-`manual_review_required` classification, then removes it from the runtime
-analysis payload. No repository reads or writes that key anymore.
+Migration `0117` removes excerpt-only snapshots and their review records. PaperExperiment revisions and their fixed selection links survive the migration.
 
 Retry creates another `analysis_version`. Only a complete succeeded version may
 become published. Failure leaves the prior published pointer unchanged.

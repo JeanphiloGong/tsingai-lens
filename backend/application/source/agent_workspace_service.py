@@ -6,7 +6,7 @@ from application.source import workspace_service
 from repositories.workspace_repository import StoredDocument
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
 from repositories.objective_repository import ObjectiveRepo
-from repositories.document_profile_repository import DocumentProfileRepo
+from document.repositories.profile_repository import ProfileRepo
 from document.repositories.source_repository import SourceRepo
 
 from domain.chat import ToolResultStatus
@@ -153,7 +153,7 @@ class BrowseWorkspacePapersService:
         )
         document_records = workspace.documents
         document_ids = tuple(item.document.document_id for item in document_records)
-        profiles = await DocumentProfileRepo.list_workspace(
+        profiles = await ProfileRepo.list_workspace(
             workspace_id,
             document_ids=document_ids or None,
         )
@@ -306,7 +306,7 @@ class BrowseWorkspacePapersService:
         values = [
             record.document.filename,
             record.storage_key,
-            getattr(profile, "title", None),
+            getattr(profile, "description", None),
         ]
         haystack = " ".join(str(value or "") for value in values).casefold()
         return query in haystack
@@ -354,13 +354,13 @@ class BrowseWorkspacePapersService:
                 or document_id
             )[:500],
             "title": (
-                str(getattr(profile, "title", None) or "")[:500]
+                str(getattr(profile, "description", None) or record.document.filename)[:500]
                 or None
             ),
             "status": str(record.status or "unknown"),
             "source_status": source_status,
             "document_type": str(getattr(profile, "doc_type", None) or "uncertain"),
-            "profile_confidence": getattr(profile, "confidence", None),
+            "description": getattr(profile, "description", None),
             "paper_role": str(getattr(paper_map, "doc_role", None) or "unknown"),
             "map_status": (
                 str(getattr(paper_map, "map_status", None) or "not_available")

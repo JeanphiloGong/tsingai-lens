@@ -80,9 +80,6 @@ async def _add_finding(
 ) -> Finding:
     if not finding.selection_ids:
         raise ValueError("experiment-backed Finding requires selections")
-    if finding.paper_contributions:
-        raise ValueError("experiment-backed Finding cannot copy legacy evidence")
-
     existing = await db.scalar(
         select(ExperimentFindingORM).where(
             ExperimentFindingORM.finding_id == finding.finding_id
@@ -116,7 +113,6 @@ async def _add_finding(
                 "target_term": item.target_term,
                 "direction": item.direction,
                 "assertion_strength": item.assertion_strength,
-                "supporting_evidence_ids": list(item.supporting_evidence_ids),
             }
             for item in finding.mechanisms
         ],
@@ -336,7 +332,6 @@ async def load_experiment_finding(
                 target_term=item["target_term"],
                 direction=item["direction"],
                 assertion_strength=item["assertion_strength"],
-                supporting_evidence_ids=tuple(item["supporting_evidence_ids"]),
             )
             for item in row.mechanisms_json
         ),
@@ -383,7 +378,6 @@ async def load_experiment_finding(
             ),
         ),
         limitations=tuple(row.limitations_json),
-        paper_contributions=(),
         origin=row.origin,
         source_analysis_version=row.source_analysis_version,
         parent_finding_id=row.parent_finding_id,

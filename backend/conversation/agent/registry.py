@@ -2,15 +2,10 @@
 
 from agent_core.tools.registry import CapabilityRegistry
 from conversation.agent.tools.objective import CreateObjectiveCandidateCapability
-from conversation.agent.capabilities.objective_derivation import DeriveObjectiveCapability
 from conversation.agent.capabilities.objective_proposal import ProposeObjectiveDraftsCapability
-from conversation.agent.capabilities.published_findings import (
-    InspectPublishedFindingCapability,
-    QueryPublishedFindingsCapability,
-)
+from conversation.agent.capabilities.research_scope import PreviewResearchScopeCapability
 from conversation.agent.capabilities.research_process import InspectResearchProcessCapability
 from conversation.agent.capabilities.research_process_start import StartResearchProcessCapability
-from conversation.agent.capabilities.research_scope import PreviewResearchScopeCapability
 from research.agent.tools.document import (
     InspectDocumentSourcesCapability,
     InspectTableCapability,
@@ -35,14 +30,11 @@ conversation_registry = CapabilityRegistry(
             ListDocumentProfilesCapability(),
             ReadSourceCapability(),
             SearchSourcesCapability(),
+            PreviewResearchScopeCapability(),
             ProposeObjectiveDraftsCapability(),
             CreateObjectiveCandidateCapability(),
-            DeriveObjectiveCapability(),
-            InspectPublishedFindingCapability(),
-            QueryPublishedFindingsCapability(),
             InspectResearchProcessCapability(),
             StartResearchProcessCapability(),
-            PreviewResearchScopeCapability(),
         )
     )
 )

@@ -3,7 +3,7 @@
 Status: Research module contract. The route implementation is under
 `backend/research/controllers/objective_routes.py`. The Objective list now returns the
 summary projection below, while the dedicated detail route returns the complete public Objective.
-The analysis response retains its existing full Objective projection for the analysis screen.
+Published experiment results have a separate fixed-version endpoint.
 
 ## Conventions
 
@@ -18,10 +18,7 @@ The analysis response retains its existing full Objective projection for the ana
 - `POST /api/v1/workspaces/{workspace_id}/objective-discovery` accepts selected prepared
   Documents and queues or reuses an Objective Discovery PipelineRun.
 - Agent `create_objective_candidate` persists a user-approved `chat_assisted` candidate.
-- Agent `derive_objective` persists a candidate linked to a published parent analysis.
-
-All three paths produce the same Research Objective lifecycle. A candidate must be confirmed
-before an analysis version can be started.
+- Work Item discovery materializes Objectives and links them to their child Work Items.
 
 ## List Objective summaries
 
@@ -70,34 +67,33 @@ fields.
 | `reason` | string or null | Candidate formation reason |
 | `parent_objective_id` | string or null | Parent Objective for a derived question |
 | `parent_analysis_version` | integer or null | Published parent version used for derivation |
-| `derivation_basis` | object[] | Finding, evidence-gap, or paper-contribution references |
+| `derivation_basis` | object[] | Surviving fixed-version Finding references |
 | `created_at`, `updated_at` | string or null | Resource timestamps |
 
 Creator user IDs and tool-call IDs are restricted audit data. They are not returned to ordinary
 Objective clients.
 
-## Discovery and analysis routes
+## Discovery and result reads
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/v1/workspaces/{workspace_id}/objective-discovery` | Queue discovery from selected prepared Documents |
 | `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/scope` | Preview recommended, review, and excluded Documents |
-| `POST` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/analysis` | Confirm the Objective and start or reuse an analysis version |
-| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/analysis/status` | Read lightweight progress |
-| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/analysis` | Read active and published analysis projections |
-| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/findings` | List published Findings |
+| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis?analysis_version={n}` | Read the selected revisions, comparison groups and Findings for a completed version |
+| `GET` | `/api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis/export?analysis_version={n}&format=json` | Export the same version as JSON or CSV |
 
-The analysis request contains `document_ids`. The service verifies Workspace ownership and the
-Document preparation fingerprints before creating or reusing an analysis version. A successful
-analysis version does not automatically mean that it has been published.
+The fixed-version reader returns `analysis_snapshot_not_found` for a discarded
+snapshot and `analysis_snapshot_not_completed` for an unfinished version.
+The caller needs access to the Workspace. Experiment reconstruction starts from
+the [Work Item Task API](../research-work-item/api.md).
 
-## Error semantics
 
-| Condition | Result |
-| --- | --- |
-| Workspace or Objective is not visible to the user | Existing resource-not-found semantics |
-| Document is outside the Workspace or its preparation changed | Reject without creating a new analysis version |
-| Candidate is not confirmed | `objective_confirmation_required` |
-| Parent analysis is no longer published | `objective_parent_analysis_stale` |
-| Derivation basis is duplicated, cross-Objective, or technical-only | Reject the write |
-| Analysis version or status does not match the active successful version | Do not advance the publication pointer |
+## Objective Evidence hard cut
+
+Migration `20261207_0117` removes retired Objective Evidence snapshots,
+feedback and curation tables, and old Work Item Evidence revision links. A
+surviving PaperExperiment graph keeps its immutable revision and
+SourceReference values. An excerpt-only analysis version is discarded and its
+Objective publication pointer falls back to the latest surviving version. Plans
+that cite a removed Evidence ID are downgraded to a draft and require a new
+Selection reference before review.

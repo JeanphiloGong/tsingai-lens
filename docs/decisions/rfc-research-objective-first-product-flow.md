@@ -1,5 +1,13 @@
 # RFC Research-Objective-First Product Flow
 
+> **Superseded implementation direction.** This RFC records an earlier
+> objective-first proposal. The maintained contract now uses Research Work
+> Items, PaperExperiment revisions, ObjectiveExperimentSelections,
+> ComparisonGroups, Findings, and Research Plans. The old Objective-scoped
+> evidence graph described below is historical decision context and is not a
+> runtime API or persistence contract. See [Research Work Item and Objective
+> Contract](../contracts/research-objective-workspace-contract.md).
+
 ## Summary
 
 This RFC records the full cutover direction from a material-first collection

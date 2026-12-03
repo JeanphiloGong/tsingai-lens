@@ -1377,7 +1377,7 @@ def test_broad_microstructure_theme_is_not_retained_as_a_relationship():
     from application.core.objectives.llm.structured_response import (
         StructuredResponseClient,
     )
-    from tests.unit.services.test_domain_model_extractors import _FakeOpenAIClient
+    from tests.support.fake_openai import _FakeOpenAIClient
 
     client = _FakeOpenAIClient(
         json.dumps(

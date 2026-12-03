@@ -99,14 +99,6 @@ class ResearchWorkItemTaskORM(Base):
 class ResearchWorkItemRevisionORM(Base):
     __tablename__ = "research_work_item_revisions"
     __table_args__ = (
-        UniqueConstraint(
-            "work_item_id",
-            "stage",
-            "revision_kind",
-            "revision_id",
-            "role",
-            name="research_work_item_revision_identity_unique",
-        ),
         CheckConstraint(
             "role IN ('input', 'output')",
             name="research_work_item_revision_role_valid",

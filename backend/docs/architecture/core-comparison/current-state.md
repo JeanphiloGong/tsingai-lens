@@ -33,11 +33,10 @@ exposes source-backed observations through the experiment analysis projection.
 
 ## Product Read Path
 
-The frontend comparison overview reads Objectives and their published Findings.
-Finding review reads versioned Findings and their Selection, ComparisonGroup,
-and PaperExperiment references. SourceReference locators open the document
-reader. No comparison-row, comparable-result, comparison-semantics, or graph
-endpoint is registered.
+The frontend comparison overview reads Objectives and their fixed
+PaperExperiment analysis projections. SourceReference locators open the
+document reader. No comparison-row, comparable-result, comparison-semantics,
+Finding review, or graph endpoint is registered.
 
 ## Current Ownership In Code
 

@@ -171,7 +171,7 @@
 							<td
 								><strong
 									>{documentTitles[row.experiment.document_id] ||
-										$t('research.findingReview.untitledPaper')}</strong
+										$t('objectiveWorkspace.untitledPaper')}</strong
 								><small>{row.experiment.label}</small></td
 							>
 							<td
@@ -253,7 +253,7 @@
 					<figcaption>
 						<strong
 							>{documentTitles[row.experiment.document_id] ||
-								$t('research.findingReview.untitledPaper')}</strong
+								$t('objectiveWorkspace.untitledPaper')}</strong
 						><span>{label(row, 'before')} → {label(row, 'after')}</span><small
 							>{row.comparison?.changed_variables
 								.map(

@@ -16,7 +16,7 @@ Read this page first, then follow the first entry point that matches the task:
 | Map selected papers | `research/discovery/application/paper_map_service.py:build_document_paper_map` | prepared Source, Profile, tree | Extraction and signal reconciliation | None directly; input service stores map |
 | Form candidate questions | `research/controllers/objective_routes.py:discover_workspace_objectives` | selected ready Documents and Paper Maps | Yes | candidate Objectives |
 | Create or confirm a question | `application/core/objectives/objective_authoring_service.py:create_chat_assisted_candidate` or `confirm_objective` | exact candidate or approved arguments | No | Objective |
-| Analyze one confirmed question | `research/controllers/objective_routes.py:start_workspace_objective_analysis` | frozen Objective and ready Documents | Yes | analysis version, Evidence, Findings |
+| Run a Research Work Item | `research/controllers/work_item_routes.py:create_research_task` | Work Item scope and current revision | Yes | Agent Task events and PaperExperiment revisions |
 | Conversation send | `conversation/application/send_message.py` | Message path and canonical Sources | Yes, through Agent Task execution | messages, Operations, approvals |
 
 The normal reading path is:
@@ -91,7 +91,7 @@ approval and revision rules remain with the operations that own them.
 |---|---|
 | How does a file become a ready paper? | [Source](../../application/source/README.md) |
 | How are questions discovered, created, and confirmed? | [Objectives](../../application/core/objectives/README.md) |
-| Why did a Source become Evidence, or fail to support a Finding? | [Analysis](../../application/core/objectives/analysis/README.md) |
+| Why did a Source fail to support a PaperExperiment or Finding? | [Research Work Item](../specs/research-work-item/README.md) |
 | Why did the Agent read a tool, ask permission, or stop? | [Conversation and Agent](../specs/conversation-agent/README.md) |
 | Where are records stored and reloaded? | [Persistence model](persistence-model.md) |
 | Which test should accompany my change? | [Backend tests](../../tests/README.md) |
@@ -166,7 +166,7 @@ ObjectiveAnalysis
   -> Finding
 
 Human- or Agent-authored analysis versions keep their immutable authored
-Evidence/Finding snapshot; they do not participate in the automatic
+PaperExperiment/Finding snapshot; they do not participate in the automatic
 PaperExperiment write path.
 ```
 
@@ -186,7 +186,7 @@ analysis of an explicitly selected ready subset.
   approvals. `conversation/agent/` and `research/agent/` own their separate
   Registries and prompt profiles. Conversation and Research records reference
   the scientific domain objects owned by `application/core/`.
-- `domain/` owns business objects, evidence, invariants, and business transitions.
+- ``domain/` owns business objects, Source references, invariants, and business transitions.
 - [`repositories/`](../../repositories/README.md) owns concrete PostgreSQL
   repositories, their query results, and storage mappings. Application operations
   import concrete repository instances directly; domain objects do not depend
@@ -209,11 +209,11 @@ but have separate owners.
 | Model family | Domain responsibility | Execution, storage, or HTTP owner |
 | --- | --- | --- |
 | Source and Workspace | Current paper membership, readable document structure, complete tables, source identities and preparation provenance | Repositories map ORM rows and artifact payloads; controllers own HTTP fields |
-| Core | Research questions, paper experiments, selections, comparison groups, evidence and Findings with their scientific rules | `ObjectiveAnalysis` and its execution status live in `repositories/objective_repository.py` |
+| Core | Research questions, paper experiments, selections, comparison groups and Findings with their scientific rules | `ObjectiveAnalysis` and its execution status live in `repositories/objective_repository.py` |
 | Conversation and Agent | Owned message paths, Workspace scope, selected Sources, execution state and Operation decisions | ConversationRepository owns paths. AgentTaskRepository owns checkpoints, Operations and ModelCall audit. |
 | Feedback | User ratings on saved Conversation answers, keyed by user and message with a response digest | Conversation Feedback owns synchronous rating writes and reads |
 | Goal | Authored experiment-plan content, immutable revision identity and revision-conflict rules | Repositories own record persistence; controllers validate requests and format responses |
-| Evaluation | Reference items, prediction snapshots, scores, failure judgments and expert Finding review | `evaluation_repository.py` owns persistence; controllers own review response schemas |
+| Evaluation | Reference items, prediction snapshots, scores and failure judgments | `evaluation_repository.py` owns persistence |
 | Pipeline | No scientific objects; a successful technical run is not scientific proof | `repositories/pipeline_run_repository.py` owns execution records, nodes, timestamps and token usage |
 
 Repository-specific result types stay beside the concrete repository that returns them.
@@ -277,7 +277,6 @@ dictionary round trip. The application-owned
 by model messages and failure digests; Chat domain objects no longer own that
 serialization. Evaluation record mappings and experiment-plan mappings likewise
 live beside their concrete repositories in `repositories/evaluation_repository.py`,
-`repositories/finding_review_repository.py` and
 `repositories/experiment_plan_repository.py`. These moves preserve existing
 wire fields, persisted records and digest inputs; replacing the explicit
 projections with unqualified `asdict()` can change omitted fields or defaults.
@@ -310,7 +309,7 @@ import locations.
 - Source inspection and PaperExperiment reconstruction run independently for
   each selected Document with a process-local limit of `4`. Each successful
   analysis writes a fixed experiment revision and its explicit Objective
-  selection; there is no automatic per-document Evidence checkpoint.
+  selection; there is no automatic per-document result checkpoint.
 - A run with no recoverable experiment is a scientific abstention or failed
   technical run according to the returned contribution. Provider, parsing, and
   execution errors remain retryable.

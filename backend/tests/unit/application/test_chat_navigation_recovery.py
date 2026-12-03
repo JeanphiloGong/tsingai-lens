@@ -59,7 +59,7 @@ async def test_default_browse_fits_many_identities_and_keeps_exact_continuation(
     ) for i in range(100))
     monkeypatch.setattr(workspace_context.workspace_service, "get_workspace_for_user",
                         AsyncMock(return_value=SimpleNamespace(documents=records)))
-    monkeypatch.setattr(workspace_context.DocumentProfileRepo, "list_workspace", AsyncMock(return_value=[]))
+    monkeypatch.setattr(workspace_context.ProfileRepo, "list_workspace", AsyncMock(return_value=[]))
     monkeypatch.setattr(workspace_context.PaperMapRepo, "list_workspace", AsyncMock(return_value=[]))
     monkeypatch.setattr(workspace_context.SourceRepo, "read_document", AsyncMock(
         return_value=SimpleNamespace(blocks=()),

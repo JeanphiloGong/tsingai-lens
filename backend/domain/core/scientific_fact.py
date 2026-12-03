@@ -1,4 +1,4 @@
-"""Shared value objects for Source observations, Evidence, and Findings."""
+"""Shared value objects for source-backed scientific facts and Findings."""
 
 from __future__ import annotations
 

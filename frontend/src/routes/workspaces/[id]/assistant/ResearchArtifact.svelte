@@ -14,16 +14,6 @@
 	import MessageContent from './MessageContent.svelte';
 	type ResearchProcessStep = { step_id: string; status: string };
 	export let artifact: ToolActivityOperation;
-	function findingStatement(message: ConversationMessage) {
-		const finding = message.tool_result?.data.finding;
-		return finding &&
-			typeof finding === 'object' &&
-			'statement' in finding &&
-			typeof finding.statement === 'string'
-			? finding.statement
-			: '';
-	}
-
 	function resultResearchSteps(message: ConversationMessage): ResearchProcessStep[] {
 		if (artifact.toolName !== 'inspect_research_process') return [];
 		const process = message.tool_result?.data.process;
@@ -105,21 +95,6 @@
 			.filter(Boolean)
 			.join(' · ');
 		if (location) add($t('researchAgent.capability.sourceReference'), location);
-		if (draft.evidence_role) add($t('researchAgent.capability.evidenceRole'), draft.evidence_role);
-		if (draft.statement) add($t('researchAgent.capability.findingStatement'), draft.statement);
-		if (draft.assertion_strength)
-			add($t('researchAgent.capability.assertionStrength'), draft.assertion_strength);
-		if (Array.isArray(draft.supporting_evidence_ids))
-			add(
-				$t('researchAgent.capability.supportingEvidence'),
-				$t('researchAgent.capability.supportingEvidenceCount', {
-					count: draft.supporting_evidence_ids.length
-				})
-			);
-		if (draft.source_excerpt)
-			add($t('researchAgent.capability.sourceExcerpt'), draft.source_excerpt);
-		if (draft.authoring_note)
-			add($t('researchAgent.capability.authoringNote'), draft.authoring_note);
 		return details;
 	}
 
@@ -127,8 +102,6 @@
 		switch (toolName) {
 			case 'propose_paper_experiment_draft':
 				return $t('researchAgent.capability.paperExperimentDraftReady');
-			case 'create_finding_draft':
-				return $t('researchAgent.capability.findingDraftTransient');
 			default:
 				return '';
 		}
@@ -222,26 +195,6 @@
 		return $t('researchAgent.capability.sourcePassage');
 	}
 
-	function resultQuality(message: ConversationMessage) {
-		if (artifact.toolName !== 'assess_objective_quality') return null;
-		return message.tool_result?.data ?? null;
-	}
-
-	function qualityStatusLabel(value: unknown) {
-		switch (value) {
-			case 'finding_available':
-				return $t('researchAgent.capability.qualityFindingAvailable');
-			case 'finding_available_with_gaps':
-				return $t('researchAgent.capability.qualityFindingWithGaps');
-			case 'scientific_abstention':
-				return $t('researchAgent.capability.qualityScientificAbstention');
-			case 'no_grounded_evidence':
-				return $t('researchAgent.capability.qualityNoGroundedEvidence');
-			default:
-				return $t('researchAgent.capability.qualityNotAnalyzed');
-		}
-	}
-
 	function draftBasisCount(draft: Record<string, unknown>) {
 		return Array.isArray(draft.derivation_basis) ? draft.derivation_basis.length : 0;
 	}
@@ -281,10 +234,6 @@
 				{resultStatusLabel(artifact.resultMessage, $t)}
 			</span>
 		</header>
-
-		{#if findingStatement(artifact.resultMessage)}
-			<blockquote>{findingStatement(artifact.resultMessage)}</blockquote>
-		{/if}
 
 		{#if resultDrafts(artifact.resultMessage).length}
 			<ol class="draft-list">
@@ -384,24 +333,6 @@
 						/>
 					</a>
 				{/each}
-			</div>
-		{/if}
-
-		{#if resultQuality(artifact.resultMessage)}
-			{@const quality = resultQuality(artifact.resultMessage)}
-			<div class="quality-preview">
-				<strong>{qualityStatusLabel(quality?.quality_status)}</strong>
-				<span>
-					{$t('researchAgent.capability.qualityDetails', {
-						findings: numberValue(quality ?? {}, 'finding_count'),
-						evidence: numberValue(quality ?? {}, 'total_evidence_count'),
-						gaps: numberValue(quality ?? {}, 'scientific_gap_count'),
-						failures: numberValue(quality ?? {}, 'technical_failure_count')
-					})}
-				</span>
-				{#if quality?.runtime_state === 'previous_published_result_available'}
-					<small>{$t('researchAgent.capability.previousResultRetained')}</small>
-				{/if}
 			</div>
 		{/if}
 
@@ -599,7 +530,6 @@
 	.plan-preview,
 	.table-preview,
 	.source-preview,
-	.quality-preview,
 	.image-previews {
 		margin-top: 14px;
 		padding-top: 12px;
@@ -609,7 +539,6 @@
 	.plan-preview strong,
 	.table-preview strong,
 	.source-preview strong,
-	.quality-preview strong,
 	.image-previews strong {
 		display: block;
 		font-size: 12px;
@@ -687,17 +616,6 @@
 		overflow: auto;
 		color: var(--text-secondary);
 		white-space: pre-wrap;
-	}
-
-	.quality-preview {
-		display: grid;
-		gap: 5px;
-	}
-
-	.quality-preview span,
-	.quality-preview small {
-		color: var(--text-secondary);
-		font-size: 12px;
 	}
 
 	.research-process {

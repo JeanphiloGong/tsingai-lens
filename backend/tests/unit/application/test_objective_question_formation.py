@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from conversation.agent.tools import objective as objective_candidate
 
-from application.core.objectives.analysis import analysis_record_source
 
 import asyncio
 import json
@@ -172,7 +171,6 @@ def test_candidate_request_preserves_paper_id_case_through_actual_authoring():
         get_workspace_for_user=AsyncMock(), get_document=AsyncMock()
     )
     objective_authoring_service.ObjectiveRepo = repository
-    analysis_record_source.ObjectiveRepo = objective_authoring_service.ObjectiveRepo
     objective_candidate.objective_authoring_service = objective_authoring_service
     capability = CreateObjectiveCandidateCapability()
     request = CreateObjectiveCandidateToolRequest.model_validate(

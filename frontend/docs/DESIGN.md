@@ -122,9 +122,8 @@ The shared shell places brand and collection context on the left, with the
 Research Agent and an avatar/name disclosure on the right. The disclosure shows
 identity, account settings, appearance, language, permission-gated administration
 and logout. Narrow screens retain one action row and show only the avatar. Primary
-navigation exposes Overview, Papers, Objectives, and AI Copilot. More contains
-Evidence Map, Feedback, and Settings. Objective screens use compact collection
-context so the question and result receive space.
+navigation exposes Overview, Papers, Objectives, and AI Copilot. Objective screens
+use compact collection context so the question and result receive space.
 
 Keep actions within the viewport down to 320px. Home cards shrink and wrap action
 rows; long names wrap without increasing the page width. Wide comparison tables

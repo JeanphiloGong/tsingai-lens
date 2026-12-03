@@ -1,8 +1,8 @@
 # TsingAI-Lens Backend
 
 FastAPI backend for document ingestion, document-level research preparation,
-selected-paper Objective discovery, evidence-backed Objective analysis, and
-published Finding review.
+selected-paper Objective discovery, PaperExperiment reconstruction, and
+comparison-backed research results.
 
 ## Current Research Flow
 

@@ -15,7 +15,7 @@ def _finding(status="single_study", groups=()):
         assertion_strength="associative", attribution_scope="association_only",
         synthesis_status=status, certainty=0.7, display_rank=0,
         mechanisms=(), scientific_context=ScientificContext(), limitations=(),
-        paper_contributions=(), selection_ids=("selection-a", "selection-b"),
+        selection_ids=("selection-a", "selection-b"),
         comparison_group_ids=groups,
     )
 

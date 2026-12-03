@@ -191,12 +191,14 @@ class EditMessageRequest(BaseModel):
     request_id: UUID | None = None
     message: str = Field(min_length=1, max_length=12000)
     source_contexts: list[SourceContextRequest] | None = Field(default=None, max_length=12)
+    model_connection_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class RegenerateMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID | None = None
+    model_connection_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ForkRequest(BaseModel):

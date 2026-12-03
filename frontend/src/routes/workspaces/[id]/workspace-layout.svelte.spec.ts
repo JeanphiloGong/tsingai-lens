@@ -57,12 +57,12 @@ describe('current workspace layout', () => {
 		render(Layout);
 		const navigation = browserPage.getByRole('navigation', { name: 'Workspace navigation' });
 
-		await browserPage.getByText('More', { exact: true }).click();
-		for (const name of ['Objectives', 'Evidence Map', 'Papers', 'AI Copilot']) {
+		for (const name of ['Objectives', 'Papers', 'AI Copilot']) {
 			await expect
 				.element(navigation.getByRole('link', { name }))
 				.not.toHaveAttribute('aria-disabled');
 		}
+		await expect.element(navigation.getByText('More', { exact: true })).not.toBeInTheDocument();
 		await expect.element(browserPage.getByText('Stored')).toBeInTheDocument();
 	});
 });

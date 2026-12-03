@@ -228,6 +228,7 @@ async def edit_message(
         message_id=message_id,
         user_id=user_id,
         content=payload.message,
+        model_connection_id=payload.model_connection_id,
         source_contexts=(
             source_contexts_from_request(payload.source_contexts)
             if payload.source_contexts is not None
@@ -252,6 +253,7 @@ async def regenerate_message(
         conversation_id=conversation_id,
         message_id=message_id,
         user_id=user_id,
+        model_connection_id=payload.model_connection_id,
     )
     return ApiResponse(data=TaskAcceptedResponse.model_validate(accepted))
 

@@ -241,8 +241,6 @@ def test_research_agent_prompt_keeps_default_answers_researcher_facing() -> None
     assert "inspect the outline or available body" in prompt.lower()
     assert "Paper Map is optional scope/navigation information" in RESEARCH_AGENT_SYSTEM_PROMPT
     assert "Raw text or your prose does not create those records" in prompt
-    assert "validate_evidence" in prompt
-    assert "propose_evidence_extraction" in prompt
     assert "exact eligible selections" not in RESEARCH_AGENT_SYSTEM_PROMPT
     assert "Conversation intent does not create a grant" in prompt
     assert "no action is saved before a successful write result" in prompt
@@ -757,7 +755,8 @@ async def test_provider_context_rejection_is_normalized_and_audited(streaming, n
 
     class Observer:
         async def start(
-            self, *, session_id, trigger_message_id, response_message_id, purpose, request
+            self, *, session_id, work_item_id, trigger_message_id,
+            response_message_id, purpose, request
         ):
             return "model-call-1"
 

@@ -22,7 +22,7 @@ from infra.llm.model_credentials import decrypt_api_key
 from infra.persistence.postgres.models.model_connection import ModelConnectionAuditORM
 from main import create_app
 from repositories.model_connection_repository import ModelConnectionRepo
-from repositories.document_profile_repository import DocumentProfileRepo
+from document.repositories.profile_repository import ProfileRepo
 from repositories.pipeline_run_repository import PipelineRunRepo
 from document.repositories.source_repository import SourceRepo
 from scripts.benchmarks import source_text_unit_retrieval as benchmark
@@ -177,7 +177,7 @@ async def test_document_profile_assignment_through_http_and_worker(
             job, workspace=workspace_files, object_store=object(), source_artifact_builder=object()
         )
         assert result.status == "completed"
-        return await DocumentProfileRepo.read("porosity", "paper-a")
+        return await ProfileRepo.read("porosity", "paper-a")
 
     first_profile = await run_worker(original, first_id)
     next_run = (await client.post(document)).json()["data"]

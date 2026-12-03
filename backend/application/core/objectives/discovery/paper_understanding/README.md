@@ -32,5 +32,5 @@ signal-reconciliation model.
 `../../paper_map_sources.py` in the objectives package chooses which
 Sources to inspect and preserves original context under the prompt budget. The parent discovery
 services aggregate paper maps and generate Objective candidates. Confirmed
-Objective Evidence extraction and Finding synthesis remain downstream and are
+PaperExperiment reconstruction and Finding synthesis remain downstream and are
 not owned by this package.

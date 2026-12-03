@@ -1,8 +1,9 @@
 # Objective Discovery
 
-This package helps a researcher form candidate questions from prepared papers.
-It does not own confirmed-Objective Evidence analysis. A mapped relationship
-describes a paper's stated research scope, not a validated effect.
+This package helps a Research Work Item form candidate questions from prepared
+papers. It owns navigation and candidate formation. A mapped relationship
+describes a paper's stated research scope, not a validated experiment or
+Finding.
 
 ## Reading Flow
 
@@ -28,8 +29,9 @@ The implementation follows that reading sequence:
    unresolved context using the same extractor. It permits at most three
    expansion rounds and 24 new Sources. Identical or subset-only rereading is
    skipped because it adds no information. Reading can stop with uncertainty.
-4. Discovery proposes reading questions from the selected Paper Maps and Source excerpts.
-   The researcher decides which question to pursue.
+4. Discovery proposes source-grounded questions from the selected Paper Maps
+   and Source excerpts. Research Service validates every candidate and
+   materializes an Objective and child Work Item for each valid result.
 
 Source selection remains bounded. A sufficient map supports navigation and
 candidate discovery; it does not establish full-paper coverage, comparability,

@@ -297,8 +297,6 @@ export function getCurrentReadings(messages: ConversationMessage[]): CurrentRead
 const reviewableResultTools = new Set([
 	'propose_paper_experiment_draft',
 	'create_paper_experiment_revision',
-	'create_finding_draft',
-	'create_finding_version',
 	'create_objective_candidate',
 	'confirm_objective',
 	'create_research_plan',
@@ -306,7 +304,6 @@ const reviewableResultTools = new Set([
 	'assess_objective_quality',
 	'inspect_table',
 	'inspect_objective_analysis',
-	'inspect_published_finding',
 	'inspect_research_process',
 	'preview_research_scope',
 	'propose_objective_drafts',

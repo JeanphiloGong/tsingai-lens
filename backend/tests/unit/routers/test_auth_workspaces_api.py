@@ -124,7 +124,6 @@ def test_app_lifespan_uses_shared_module_dependencies(
     postgres_session_factory,
 ) -> None:
     from document.application import profile_service as document_profile_service
-    from application.core.objectives import analysis_service, objective_analysis_service
     from application.goal import brief_service
     from pipeline.application import pipeline_run_service
     from document.application import markdown as document_markdown_service
@@ -148,8 +147,6 @@ def test_app_lifespan_uses_shared_module_dependencies(
             document_markdown_service,
             document_profile_service,
             brief_service,
-            objective_analysis_service,
-            analysis_service.experiment_analysis_service,
         )
 
         assert all(
@@ -168,23 +165,9 @@ def test_app_lifespan_uses_shared_module_dependencies(
             "inspect_table",
             "inspect_research_process",
             "start_research_process",
-            "query_published_findings",
-            "inspect_published_finding",
-            "record_finding_feedback",
-            "curate_finding",
-            "create_finding_draft",
-            "create_finding_version",
-            "propose_paper_experiment_draft",
-            "create_paper_experiment_revision",
             "propose_objective_drafts",
             "preview_research_scope",
             "create_objective_candidate",
-            "start_objective_analysis",
-            "inspect_objective_analysis",
-            "assess_objective_quality",
-            "derive_objective",
-            "propose_research_plan",
-            "create_research_plan",
         }.issubset(capability_names)
 
 
@@ -196,9 +179,6 @@ def test_web_lifespan_does_not_claim_or_interrupt_worker_jobs(
     *,
     postgres_session_factory,
 ) -> None:
-    from application.core.objectives import (
-        analysis_service as objective_analysis_service,
-    )
     from pipeline.application import pipeline_run_service
     from pipeline.application import document_preparation_runner as document_preparation_service
     from main import create_app

@@ -28,7 +28,7 @@ not proven Evidence.
 explicit ready document_ids
   -> lazily build or reuse their Paper Maps
   -> current Profiles and Paper Maps
-  -> candidate Objectives
+  -> candidate Objectives and child Work Items
 ```
 
 Discovery never chooses hidden Workspace scope. The caller supplies the exact
@@ -45,7 +45,7 @@ confirmed Objective + explicit ready document_ids
   -> extract and ground Source-local facts
   -> reconstruct within-paper experiments
   -> compare compatible results across papers
-  -> publish Findings and Evidence
+  -> publish Findings or a scientific abstention
 ```
 
 Analysis checks that every frozen fingerprint still equals the current prepared
@@ -63,17 +63,13 @@ inputs allowed to reconstruct experiment context or create Evidence.
 - `objectives/objective_input_service.py`: selected prepared-paper input loading.
 - `research/discovery/application/discovery_service.py`: candidate Objective discovery.
 - `objectives/objective_authoring_service.py`: user-approved Objective writes.
-- `objectives/objective_analysis_service.py`: source-grounded Objective analysis.
-- `objectives/analysis_service.py`: version allocation, background dispatch,
-  publication state, and reads.
-- `objectives/analysis/`: framing, routing, extraction, grounding, paper-level
-  experiment binding, and cross-paper Finding synthesis.
+- `research/application/results/`: experiment reconstruction, selections,
+  comparison groups, Findings, and result projections.
 - `paper_facts/`: model-assisted table repair used inside Objective analysis;
   it is not a separate fact-extraction pipeline or persisted aggregate.
 
 Read [`objectives/README.md`](objectives/README.md) for the entry methods and
-modification map. Source preparation calls
-[`document_profiles/README.md`](document_profiles/README.md) first; model usage
+modification map. Source preparation calls the Document preparation service first; model usage
 and persistence belong to each responsibility rather than a second global
 scientific pipeline. Tests are indexed in
 [`../../tests/README.md`](../../tests/README.md).

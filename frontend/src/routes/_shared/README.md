@@ -36,20 +36,10 @@ This node owns browser-side helpers shared across frontend routes.
   identities and required containers at the request boundary; they do not
   fabricate missing states or rebuild valid server responses.
 - `researchView.ts`
-  Canonical Objective/Finding API client. The Objective flow reads
-  summary/analysis state, paginated Findings, one Finding detail, and paginated
-  versioned Evidence. It also reads one Objective's complete deterministic
-  workspace Paper Map scope. Seed IDs remain question provenance; only the
-  returned recommended IDs are the default analysis selection, while papers
-  requiring inspection remain a user decision. Its analysis command atomically
-  confirms candidate Objectives and queues analysis over exact selected ready
-  `document_ids` through the same endpoint. It also reads the
-  deterministic Evidence Map for one Objective's published analysis; that read
-  model does not create a second research identity. Feedback, curation, and
-  dataset export use only `(workspace_id, objective_id, analysis_version,
-finding_id)`. Dataset URLs preserve the selected label and dataset-use
-  filters for JSON or training JSONL downloads; workspace-level dataset and
-  gold-draft URLs serve the corresponding workspace exports.
+  Shared read clients for Objective summaries/details, Objective scope previews, and
+  fixed-version PaperExperiment analysis projections. It does not start analysis,
+  write Findings, load Evidence maps, or expose review/curation endpoints.
+
 - `experimentPlans.ts`
   Objective-scoped, human-authored experiment-plan drafts. Historical plans
   may retain source provenance returned by the API.

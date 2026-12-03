@@ -17,9 +17,7 @@ from research.application.results.paper_experiment_contract import (
     parse_paper_experiment_response,
     prepare_model_output,
 )
-from application.core.objectives.analysis.paper_experiment_extraction import (
-    build_source_bundle,
-)
+from research.application.results.source_bundle import build_source_catalog
 from application.source import workspace_service
 from infra.persistence.database import AsyncSessionLocal
 from infra.source.artifact_bundle import source_table_payload
@@ -145,7 +143,7 @@ async def prepare_paper_experiment_draft(
     if not source_fingerprint:
         raise ValueError("prepared Source document has no fingerprint")
     source_payloads = _source_payloads(document)
-    bundle = build_source_bundle(
+    source_catalog = build_source_catalog(
         document_id=document_id,
         source_fingerprint=source_fingerprint,
         source_payloads=source_payloads,
@@ -155,7 +153,7 @@ async def prepare_paper_experiment_draft(
             raw_draft,
             document_id=document_id,
             source_fingerprint=source_fingerprint,
-            source_labels=bundle.source_catalog,
+            source_labels=source_catalog,
         )
         reconciled = prepare_model_output(output)
     except PaperExperimentDraftValidationError:
@@ -176,7 +174,7 @@ async def prepare_paper_experiment_draft(
             "workspace_id": workspace_id,
             "document_id": document_id,
             "source_fingerprint": source_fingerprint,
-            "source_catalog": bundle.source_catalog,
+            "source_catalog": source_catalog,
             "draft": raw_draft,
         }
     )

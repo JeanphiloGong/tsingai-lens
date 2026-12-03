@@ -1,1 +1,1 @@
-"""Model-assisted table repair used during Objective evidence extraction."""
+"""Model-assisted table repair used during Source-grounded PaperExperiment preparation."""

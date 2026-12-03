@@ -405,6 +405,8 @@ The request must contain at least:
 The original `source_contexts` are reused by default. Passing `source_contexts: []`
 explicitly clears them.
 
+The optional `model_connection_id` binds the new Task to the model selected in the composer.
+
 ## 6. Retry an Answer
 
 ### `POST /api/v1/conversations/{conversation_id}/messages/{message_id}/regenerations`
@@ -414,12 +416,14 @@ The target must be a saved user Message.
 Request body:
 
 ```json
-{"request_id":"00000000-0000-4000-8000-000000000002"}
+{"request_id":"00000000-0000-4000-8000-000000000002","model_connection_id":"lab-a"}
 ```
 
 The retry uses the original user Message as `trigger_message_id` and creates a new
 Task. Each explicit retry receives a new `task_id`. The request's `request_id` is
 used only for log correlation, so multiple retries can run in parallel.
+The browser supplies the current `model_connection_id` when regenerating. As with
+a new or edited question, omitting the field lets execution use the catalog default.
 
 ## 7. Common Errors
 

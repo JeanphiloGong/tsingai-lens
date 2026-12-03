@@ -206,7 +206,7 @@ def test_synthesizes_single_study_finding_from_selected_comparison() -> None:
     assert finding.direction == "increase"
     assert finding.synthesis_status == "single_study"
     assert finding.assertion_strength == "associative"
-    assert finding.paper_contributions == ()
+    assert finding.comparison_group_ids == ()
 
 
 def test_partial_protocol_remains_eligible_but_limits_finding() -> None:

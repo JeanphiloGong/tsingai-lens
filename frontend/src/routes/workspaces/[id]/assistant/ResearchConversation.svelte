@@ -189,7 +189,6 @@
 	let notice = '';
 	let turnRequestError = '';
 	let input = '';
-	let appliedReviewKey = '';
 	let pendingSourceContexts: ChatSourceContext[] = [];
 	let inspectRelated = embedded;
 	let loadedWorkspaceId = '';
@@ -255,24 +254,6 @@
 		'';
 
 	$: queryObjectiveId = $page.url.searchParams.get('objective_id') ?? '';
-	$: queryReviewFindingId = $page.url.searchParams.get('review_finding_id') ?? '';
-	$: reviewKey = `${workspaceId}:${queryObjectiveId}:${queryReviewFindingId}`;
-	$: if (
-		!embedded &&
-		session &&
-		!loading &&
-		queryObjectiveId &&
-		queryReviewFindingId &&
-		appliedReviewKey !== reviewKey
-	) {
-		if (!input.trim()) {
-			input = $t('research.findingReview.reviewDraft', {
-				objective: queryObjectiveId,
-				finding: queryReviewFindingId
-			});
-			appliedReviewKey = reviewKey;
-		}
-	}
 	$: activeSessionId = session?.conversation_id ?? '';
 	$: if (browser && (workspaceId !== loadedWorkspaceId || userId !== loadedUserId)) {
 		loadedWorkspaceId = workspaceId;
@@ -639,6 +620,7 @@
 
 	function selectModelConnection(connectionId: string) {
 		selectedModelConnectionId = connectionId;
+		window.localStorage.setItem(`lens.chatModel.${encodeURIComponent(userId)}`, connectionId);
 		if (modelPicker) {
 			modelPicker.open = false;
 			modelPicker.querySelector('summary')?.focus();
@@ -657,8 +639,11 @@
 			if (destroyed || owner !== userId || controller.signal.aborted) return;
 			// eslint-disable-next-line svelte/infinite-reactive-loop -- The owner/request guard controls this effect; async result assignments are not its dependencies.
 			modelConnections = result.items;
+			const preferredId = window.localStorage.getItem(`lens.chatModel.${encodeURIComponent(owner)}`);
 			// eslint-disable-next-line svelte/infinite-reactive-loop -- The owner/request guard controls this effect; async result assignments are not its dependencies.
-			selectedModelConnectionId = result.items[0]?.connection_id ?? '';
+			selectedModelConnectionId = preferredId
+				? result.items.find((item) => item.connection_id === preferredId)?.connection_id ?? ''
+				: result.items[0]?.connection_id ?? '';
 		} catch (err) {
 			if (!controller.signal.aborted && owner === userId && !destroyed) {
 				// eslint-disable-next-line svelte/infinite-reactive-loop -- The owner/request guard controls this effect; async result assignments are not its dependencies.
@@ -1236,8 +1221,10 @@
 		content?: string,
 		mode: 'revise' | 'continue' = content === undefined ? 'continue' : 'revise'
 	): Promise<boolean> {
+		const modelConnectionId = selectedModelConnectionId;
 		if (
 			!session ||
+			!modelConnectionId ||
 			loading ||
 			sending ||
 			deciding ||
@@ -1251,7 +1238,7 @@
 			return false;
 		const ownerWorkspaceId = workspaceId;
 		let generation = sessionGeneration;
-		const key = JSON.stringify([message.conversation_id, message.message_id, content, mode]);
+		const key = JSON.stringify([message.conversation_id, message.message_id, content, mode, modelConnectionId]);
 		if (revisionRequest?.key !== key) {
 			const id = crypto.randomUUID();
 			revisionRequest = { key, id };
@@ -1264,6 +1251,7 @@
 				message.message_id,
 				revisionRequest.id,
 				content,
+				modelConnectionId,
 				sessionController?.signal,
 				mode
 			);
@@ -1615,9 +1603,6 @@
 		if (toolName === 'start_research_process') return 'researchAgent.researchProcessRejected';
 		if (toolName === 'confirm_objective') return 'researchAgent.objectiveConfirmationRejected';
 		if (toolName === 'start_objective_analysis') return 'researchAgent.objectiveAnalysisRejected';
-		if (toolName === 'record_finding_feedback') return 'researchAgent.findingFeedbackRejected';
-		if (toolName === 'curate_finding') return 'researchAgent.findingCurationRejected';
-		if (toolName === 'create_finding_version') return 'researchAgent.findingAuthoringRejected';
 		if (toolName === 'create_paper_experiment_revision')
 			return 'researchAgent.paperExperimentRevisionRejected';
 		if (toolName === 'create_research_plan') return 'researchAgent.researchPlanRejected';
@@ -1839,7 +1824,7 @@
 			messages={visibleMessages}
 			{branches}
 			running={!checkpointId && running}
-			revisionDisabled={revising ||
+			revisionDisabled={revising || !selectedModelConnectionId ||
 				Boolean(
 					checkpointId &&
 					(running || sending || pendingApproval || retryableDecision || recoveringCallId)
@@ -1961,7 +1946,8 @@
 					<summary title={$t('researchAgent.modelConnectionLabel')}>
 						<span class="sr-only">{$t('researchAgent.modelConnectionLabel')}: </span>
 						<span class="model-picker-name"
-							>{selectedModelConnectionName || $t('researchAgent.modelConnectionLabel')}</span
+							>{selectedModelConnectionName || $t(modelConnections.length
+								? 'researchAgent.chooseModel' : 'researchAgent.modelConnectionLabel')}</span
 						>
 						<ChevronDown size={14} aria-hidden="true" />
 					</summary>

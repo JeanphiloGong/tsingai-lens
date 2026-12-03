@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from utils.response import ApiResponse, make_api_response
 
 ExperimentPlanStatus = Literal["draft", "ready_for_review", "archived"]
-ExperimentPlanSourceLinkKind = Literal["document", "evidence"]
+ExperimentPlanSourceLinkKind = Literal["document"]
 
 
 class ExperimentPlanSourceLink(BaseModel):

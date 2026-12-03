@@ -63,12 +63,6 @@ class _SelectionSlice:
     comparison_keys: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class _EmptySynthesis:
-    groups: tuple[ComparisonGroup, ...] = ()
-    findings: tuple[Finding, ...] = ()
-
-
 _PHYSICAL_SPLIT_KINDS = frozenset({"physical_split", "split", "independent"})
 
 _TRANSIENT_IDENTITY_FIELDS = frozenset(
@@ -722,7 +716,6 @@ async def write_experiment_analysis(
     experiment_outputs: Sequence[ReconciledPaperExperimentOutput],
     partial_experiment_outputs: Sequence[ReconciledPaperExperimentOutput] = (),
     reused_revisions: Sequence[PaperExperimentRevision] = (),
-    allow_finding: bool = True,
     created_by: str | None = None,
     db: AsyncSession,
 ) -> ExperimentAnalysisWriteResult:
@@ -734,7 +727,6 @@ async def write_experiment_analysis(
         analysis=analysis,
         experiment_outputs=experiment_outputs,
         partial_experiment_outputs=partial_experiment_outputs,
-        include_selections=allow_finding,
         db=db,
     )
     reused_selections: list[ObjectiveExperimentSelection] = []
@@ -762,23 +754,22 @@ async def write_experiment_analysis(
         ):
             raise ValueError("reused experiment is not an available fixed revision")
         seen_experiments.add(revision.experiment_id)
-        if allow_finding:
-            reused_selections.extend(
-                _build_selection(
-                    workspace_id=workspace_id,
-                    objective=objective,
-                    analysis_version=analysis.analysis_version,
-                    revision=revision,
-                    selection_slice=selection_slice,
-                )
-                for selection_slice in _selection_slices(revision, objective)
+        reused_selections.extend(
+            _build_selection(
+                workspace_id=workspace_id,
+                objective=objective,
+                analysis_version=analysis.analysis_version,
+                revision=revision,
+                selection_slice=selection_slice,
             )
+            for selection_slice in _selection_slices(revision, objective)
+        )
     prepared = replace(
         prepared,
         revisions=(*prepared.revisions, *reused_revisions),
         selections=(*prepared.selections, *reused_selections),
     )
-    if allow_finding and prepared.selections:
+    if prepared.selections:
         synthesis = experiment_finding_synthesis_service.synthesize_experiment_findings(
             workspace_id=workspace_id,
             objective=objective,
@@ -786,8 +777,11 @@ async def write_experiment_analysis(
             revisions=prepared.revisions,
             selections=prepared.selections,
         )
+        groups = synthesis.groups
+        findings = synthesis.findings
     else:
-        synthesis = _EmptySynthesis()
+        groups = ()
+        findings = ()
     stored = await ExperimentAnalysisRepo.write_graph(
         db,
         ExperimentAnalysisWrite(
@@ -796,8 +790,8 @@ async def write_experiment_analysis(
             analysis_version=analysis.analysis_version,
             revisions=prepared.revisions,
             selections=prepared.selections,
-            groups=synthesis.groups,
-            findings=synthesis.findings,
+            groups=groups,
+            findings=findings,
             created_by=created_by,
         ),
     )
@@ -965,7 +959,6 @@ async def _prepare_experiment_selections(
     analysis: ObjectiveAnalysis,
     experiment_outputs: Sequence[ReconciledPaperExperimentOutput],
     partial_experiment_outputs: Sequence[ReconciledPaperExperimentOutput],
-    include_selections: bool,
     db: AsyncSession,
 ) -> _PreparedExperimentSelections:
     if objective.workspace_id != workspace_id:
@@ -994,7 +987,7 @@ async def _prepare_experiment_selections(
     # items first and acquire those locks in one deterministic order.
     work_items: list[tuple[str, int, int, Any, bool, bool, Any, str]] = []
     output_specs = (
-        *[(item, include_selections, False) for item in experiment_outputs],
+        *[(item, True, False) for item in experiment_outputs],
         *[(item, False, True) for item in partial_experiment_outputs],
     )
     # Serialize all identity resolution for each source document before

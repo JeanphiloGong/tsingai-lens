@@ -93,7 +93,7 @@ and `ChatModelCallORM`). Domain values and repository results such as
 `Workspace` and `StoredWorkspace` keep their existing names.
 
 Within `postgres/models/`, `chat.py` owns model-call audit mappings,
-`analysis_job.py` owns shared worker scheduling, `finding_review.py` owns expert
-Finding feedback and curation, and `experiment_plan.py` owns experiment plans.
+`analysis_job.py` owns shared worker scheduling and `experiment_plan.py` owns
+experiment plans.
 Feedback outcomes remain in `feedback.py`; evaluation lineage stays in
 `evaluation.py`. Moving a mapping does not change its SQL table.

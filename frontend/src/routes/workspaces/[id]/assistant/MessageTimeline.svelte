@@ -169,7 +169,6 @@
 	const suggestionKeys = [
 		'researchAgent.suggestions.greeting',
 		'researchAgent.suggestions.overview',
-		'researchAgent.suggestions.findings',
 		'researchAgent.suggestions.objectives'
 	];
 	$: conversationItems = buildChatPresentation(

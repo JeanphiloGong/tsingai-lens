@@ -200,9 +200,6 @@ async def export_analysis_json(
                             "target_term": mechanism.target_term,
                             "direction": mechanism.direction,
                             "assertion_strength": mechanism.assertion_strength,
-                            "supporting_evidence_ids": list(
-                                mechanism.supporting_evidence_ids
-                            ),
                         }
                         for mechanism in item.mechanisms
                     ],
@@ -297,25 +294,8 @@ async def export_analysis_json(
                         ],
                     },
                     "limitations": list(item.limitations),
-                    "paper_contributions": [
-                        {
-                            "document_id": contribution.document_id,
-                            "analysis_status": contribution.analysis_status,
-                            "supporting_evidence_ids": list(
-                                contribution.supporting_evidence_ids
-                            ),
-                            "contradicting_evidence_ids": list(
-                                contribution.contradicting_evidence_ids
-                            ),
-                            "context_evidence_ids": list(
-                                contribution.context_evidence_ids
-                            ),
-                            "condition_boundary_evidence_ids": list(
-                                contribution.condition_boundary_evidence_ids
-                            ),
-                        }
-                        for contribution in item.paper_contributions
-                    ],
+                    "selection_ids": list(item.selection_ids),
+                    "comparison_group_ids": list(item.comparison_group_ids),
                     "origin": item.origin,
                     "source_analysis_version": item.source_analysis_version,
                     "parent_finding_id": item.parent_finding_id,

@@ -8,7 +8,7 @@ Objective analysis. It does not run a separate paper-fact extraction pipeline.
 - `extraction.py`
   Owns the table-repair prompt, the two `TableMatrixRepair*ModelOutput`
   contracts, model requests, completion limits, retries, and traces.
-- [`../objectives/analysis/table_repair.py`](../objectives/analysis/table_repair.py)
+- [`../objectives/discovery/paper_understanding/README.md`](../objectives/discovery/paper_understanding/README.md)
   Selects tables needing repair and checks that repaired labels, headers,
   numeric sequences, and units preserve the Source before extraction continues.
 
@@ -16,7 +16,7 @@ Objective analysis. It does not run a separate paper-fact extraction pipeline.
 
 The confirmed Objective chain screens and routes Sources, builds a bounded
 Source bundle, and uses
-[`PaperExperimentExtractor`](../objectives/analysis/paper_experiment_extraction.py)
+[`PaperExperiment` result contract](../../../docs/architecture/paper-experiment-domain-contract.md)
 to extract paper-reported experiments. The former text-window and table-batch
 mention contracts, complete fact bundle, and their benchmark have been removed.
 

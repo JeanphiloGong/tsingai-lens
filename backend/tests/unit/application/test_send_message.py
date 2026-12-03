@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from conversation.application.conversation_service import AcceptedTask
-from conversation.application.send_message import SendConversationMessage, task_execution
+from conversation.application.send_message import SendConversationMessage
 
 
 pytestmark = pytest.mark.anyio
@@ -14,9 +14,7 @@ def anyio_backend():
     return "asyncio"
 
 
-async def test_send_conversation_message_runs_the_accepted_task(monkeypatch):
-    execute = AsyncMock()
-    monkeypatch.setattr(task_execution, "run_task", execute)
+async def test_send_conversation_message_only_accepts_the_task():
     service = AsyncMock()
     service.accept_message.return_value = AcceptedTask(
         task_id="task-1",
@@ -47,4 +45,3 @@ async def test_send_conversation_message_runs_the_accepted_task(monkeypatch):
         source_contexts=(),
         model_connection_id=None,
     )
-    execute.assert_awaited_once_with(task_id="task-1", user_id="user-1")

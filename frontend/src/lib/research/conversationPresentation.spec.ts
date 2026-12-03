@@ -458,7 +458,7 @@ describe('buildChatPresentation', () => {
 	it('distinguishes running, approval, unconfirmed results and idle sessions', () => {
 		const request = message('request', 'assistant', {
 			toolCallId: 'write',
-			toolName: 'create_finding_version'
+			toolName: 'create_paper_experiment_revision'
 		});
 		expect(getChatSessionActivity([], true, null)).toBe('running');
 		expect(getChatSessionActivity([request], false, 'write')).toBe('approval');
@@ -481,9 +481,9 @@ describe('buildChatPresentation', () => {
 
 	it('shows a partially completed reading group as in progress', () => {
 		const items = buildChatPresentation([
-			message('read-a', 'assistant', { toolCallId: 'a', toolName: 'query_published_findings' }),
+			message('read-a', 'assistant', { toolCallId: 'a', toolName: 'browse_workspace_papers' }),
 			message('result-a', 'tool', { toolResult: result('a') }),
-			message('read-b', 'assistant', { toolCallId: 'b', toolName: 'query_published_findings' })
+			message('read-b', 'assistant', { toolCallId: 'b', toolName: 'browse_workspace_papers' })
 		]);
 		expect(items).toHaveLength(1);
 		expect(items[0]).toMatchObject({ kind: 'activity', status: 'in_progress' });
@@ -523,7 +523,7 @@ describe('buildChatPresentation', () => {
 			message('result_1', 'tool', { toolCallId: 'tool_1', toolResult: result('tool_1') }),
 			message('call_2', 'assistant', {
 				toolCallId: 'tool_2',
-				toolName: 'query_published_findings'
+				toolName: 'browse_workspace_papers'
 			}),
 			message('result_2', 'tool', { toolCallId: 'tool_2', toolResult: result('tool_2') }),
 			message('assistant_1', 'assistant', { content: 'Two findings address the question.' })
@@ -561,7 +561,7 @@ describe('buildChatPresentation', () => {
 			'inspect_table',
 			'confirm_objective',
 			'propose_paper_experiment_draft',
-			'create_finding_draft',
+			'propose_objective_drafts',
 			'assess_objective_quality',
 			'derive_objective',
 			'propose_research_plan',

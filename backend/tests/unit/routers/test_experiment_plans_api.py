@@ -16,9 +16,9 @@ from pydantic import ValidationError
 from repositories.experiment_plan_repository import ExperimentPlanRepository
 
 
-class _FindingFeedbackService:
-    def source_snapshot_validity(self, **_kwargs):
-        return "current", []
+@pytest.fixture(autouse=True)
+def restore_workspace_service(monkeypatch):
+    monkeypatch.setattr(experiment_plan_service, "workspace_service", experiment_plan_service.workspace_service)
 
 
 class _WorkspaceService:
@@ -57,7 +57,6 @@ def test_stale_plan_update_returns_http_business_conflict_without_another_revisi
     asyncio.run(seed_objective(postgres_session_factory, "col_1", "objective_1"))
     repository = ExperimentPlanRepository()
     experiment_plan_service.ExperimentPlanRepo = repository
-    experiment_plan_service.finding_snapshot_service = _FindingFeedbackService()
     _request(experiment_plan_service)
     app = FastAPI()
     app.include_router(
@@ -102,7 +101,6 @@ def test_experiment_plan_routes_create_list_and_update_manual_plan(
 
     asyncio.run(seed_objective(postgres_session_factory, "col_1", "objective_1"))
     experiment_plan_service.ExperimentPlanRepo = ExperimentPlanRepository()
-    experiment_plan_service.finding_snapshot_service = _FindingFeedbackService()
     service = experiment_plan_service
     request = _request(service)
 
@@ -124,7 +122,7 @@ def test_experiment_plan_routes_create_list_and_update_manual_plan(
                                         "role": "independent",
                                         "planned_values": ["expert-selected levels"],
                                         "basis": "expert_selection_required",
-                                        "basis_evidence_ids": [],
+                                        "basis_selection_ids": [],
                                     }
                                 ],
                                 "controls": ["Include an unheated reference."],
@@ -259,7 +257,6 @@ def test_experiment_plan_routes_hide_other_workspace_from_non_owner(
     *, postgres_session_factory
 ) -> None:
     experiment_plan_service.ExperimentPlanRepo = ExperimentPlanRepository()
-    experiment_plan_service.finding_snapshot_service = _FindingFeedbackService()
     service = experiment_plan_service
     request = _request(service, workspace_service=_DenyWorkspaceService())
 

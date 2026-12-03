@@ -503,7 +503,7 @@ class WorkItemRepository:
             await ObjectiveRepo.replace(parent.workspace_id, facts, db=db)
             if not facts.research_objectives:
                 parent.status = "blocked"
-                parent.blocked_reason = "research_evidence_insufficient"
+                parent.blocked_reason = "research_inputs_insufficient"
                 parent.revision += 1
                 parent.updated_at = datetime.now(UTC)
                 await db.flush()

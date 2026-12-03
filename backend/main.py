@@ -14,10 +14,8 @@ from infra.persistence.file import workspace_files, object_store
 from config import DATA_DIR
 from controllers.models import catalog_routes as model_connections
 from document.controllers import document_routes as documents
-from controllers.core import finding_review_routes as finding_review
 from controllers.core import paper_experiment_routes as paper_experiments
-from research.controllers import objective_routes as research_objectives
-from research.controllers import work_item_routes
+from research.controllers import objective_routes, work_item_routes
 from controllers.exception_router import (
     general_exception_handler,
     http_exception_handler,
@@ -188,6 +186,7 @@ def register_routes(app: FastAPI) -> None:
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     app.include_router(workspaces.workspace_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(objective_routes.research_objective_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(work_item_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(references.reference_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(goals.goal_router, prefix=PUBLIC_API_V1_PREFIX)
@@ -206,12 +205,6 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(admin_assignment_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(pipeline_runs.pipeline_run_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(documents.document_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(
-        research_objectives.research_objective_router, prefix=PUBLIC_API_V1_PREFIX
-    )
-    app.include_router(
-        finding_review.finding_review_router, prefix=PUBLIC_API_V1_PREFIX
-    )
     app.include_router(
         paper_experiments.paper_experiment_router, prefix=PUBLIC_API_V1_PREFIX
     )

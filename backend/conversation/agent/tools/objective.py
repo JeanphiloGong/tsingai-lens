@@ -17,9 +17,6 @@ from conversation.agent.capabilities.objective_proposal import (
     ObjectiveDraftInput,
     ShortText,
 )
-from conversation.agent.capabilities.objective_derivation import (
-    ObjectiveDerivationBasis,
-)
 from domain.chat import ChatResourceRef, ChatToolResult
 
 
@@ -30,7 +27,7 @@ class CreateObjectiveCandidateToolRequest(ObjectiveDraftInput):
     excluded_document_ids: list[ShortText] = Field(default_factory=list, max_length=24)
     parent_objective_id: str | None = Field(default=None, max_length=240)
     parent_analysis_version: int | None = Field(default=None, ge=1)
-    derivation_basis: list[ObjectiveDerivationBasis] = Field(
+    derivation_basis: list[dict[str, object]] = Field(
         default_factory=list,
         max_length=6,
     )

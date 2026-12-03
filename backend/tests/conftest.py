@@ -65,22 +65,8 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
             factory,
         )
         monkeypatch.setattr(
-            "application.core.objectives.objective_analysis_service.AsyncSessionLocal",
-            factory,
-        )
-        monkeypatch.setattr(
             "application.core.objectives.paper_experiment_authoring_service.AsyncSessionLocal",
             factory,
-        )
-        monkeypatch.setattr(
-            "application.core.objectives.finding_authoring_service.AsyncSessionLocal",
-            factory,
-        )
-        monkeypatch.setattr(
-            "application.core.objectives.analysis_service.AsyncSessionLocal", factory
-        )
-        monkeypatch.setattr(
-            "repositories.objective_repository.AsyncSessionLocal", factory
         )
         monkeypatch.setattr(
             "conversation.repositories.conversation_repository.AsyncSessionLocal", factory,
@@ -104,9 +90,6 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
         )
         monkeypatch.setattr(
             "repositories.pipeline_run_repository.AsyncSessionLocal", factory
-        )
-        monkeypatch.setattr(
-            "repositories.finding_review_repository.AsyncSessionLocal", factory
         )
         monkeypatch.setattr(
             "repositories.evaluation_repository.AsyncSessionLocal", factory
@@ -184,273 +167,60 @@ def workspace_service(postgres_session_factory):
 
 @pytest.fixture(autouse=True)
 def _isolate_application_module_dependencies(monkeypatch):
-    """Restore directly patched singleton dependencies and per-test task state."""
+    """Restore singleton dependencies used by the active result and discovery paths."""
+    import document.application.profile_service as document_profile_service
+    import research.application.results.experiment_analysis_writer as experiment_analysis_writer
+    import research.application.results.experiment_finding_synthesis as experiment_finding_synthesis
+    import research.application.results.experiment_query_service as experiment_query_service
+    import research.application.objectives.objective_authoring_service as objective_authoring_service
+    import research.discovery.application.candidate_formation as candidate_formation
+    import research.discovery.application.discovery_service as discovery_service
+    import application.core.objectives.objective_input_service as objective_input_service
+    import application.core.objectives.paper_experiment_authoring_service as paper_experiment_authoring_service
+    import application.goal.experiment_plan_service as experiment_plan_service
+    import application.source.workspace_service as workspace_service
+    import pipeline.application.pipeline_run_service as pipeline_run_service
+    import pipeline.application.document_preparation_runner as document_preparation_service
+    import document.application.markdown as document_markdown_service
+    import document.application.references as source_reference_service
+    import document.application.reference_workflow as reference_workflow_service
+    import document.application.import_service as source_import_service
     from application.source import agent_workspace_service as workspace_context
-    from conversation.agent.capabilities import research_scope
-    import application.core.objectives.analysis.analysis_record_source as _test_analysis_record_source
-    import document.application.profile_service as _test_document_profile_service
-    import research.application.results.experiment_analysis_writer as _test_experiment_analysis_writer
-    import application.core.objectives.analysis.experiment_projection as _test_experiment_projection
-    import research.application.results.experiment_finding_synthesis as _test_experiment_finding_synthesis_service
-    import research.application.results.experiment_query_service as _test_experiment_query_service
-    import application.core.objectives.analysis_service as _test_objective_analysis_service
-    import application.core.objectives.finding_authoring_service as _test_finding_authoring_service
-    import application.core.objectives.objective_analysis_service as _test_experiment_analysis_service
-    import research.application.objectives.objective_authoring_service as _test_objective_authoring_service
-    import research.discovery.application.candidate_formation as _test_candidate_formation
-    import research.discovery.application.discovery_service as _test_objective_discovery_service
-    import application.core.objectives.objective_input_service as _test_objective_input_service
-    import application.core.objectives.paper_experiment_authoring_service as _test_paper_experiment_authoring_service
-    import application.evaluation.finding_feedback_service as _test_finding_feedback_service
-    import application.evaluation.finding_dataset_service as _test_finding_dataset_service
-    import application.evaluation.finding_snapshot_service as _test_finding_snapshot_service
-    import application.goal.brief_service as _test_goal_service
-    import application.goal.experiment_plan_service as _test_experiment_plan_service
-    import pipeline.application.pipeline_run_service as _test_pipeline_run_service
-    import application.source.workspace_service as _test_workspace_service
-    import document.application.markdown as _test_document_markdown_service
-    import pipeline.application.document_preparation_runner as _test_document_preparation_service
-    import document.application.references as _test_source_reference_extraction_service
-    import document.application.reference_workflow as _test_reference_workflow_service
-    import document.application.import_service as _test_source_import_service
+    from conversation.agent.tools import objective as objective_candidate
+    from conversation.agent.capabilities import objective_proposal
     from document.controllers import document_routes, reference_routes
-    from controllers.core import (
-        finding_review_routes,
-        paper_experiment_routes,
-    )
-    from research.controllers import objective_routes as research_objective_routes
+    from controllers.core import paper_experiment_routes
     from controllers.goal import experiment_plan_routes, goal_routes
     from controllers.source import workspace_routes
     from pipeline.controllers import pipeline_run_routes
 
-    from conversation.agent.tools import objective as objective_candidate
-    from conversation.agent.capabilities import objective_proposal, objective_derivation
-    from research.agent.capabilities import objective_analysis
-
-    from research.agent.capabilities import (
-        finding_authoring,
-        finding_review,
-        paper_experiment_authoring,
-    )
-
-    from conversation.agent.capabilities import published_findings
-    from research.agent.capabilities import research_planning
-
     dependencies = (
-        (
-            published_findings,
-            [
-                "workspace_service",
-                "ObjectiveRepo",
-                "objective_analysis_service",
-                "finding_feedback_service",
-            ],
-        ),
-        (
-            research_planning,
-            [
-                "workspace_service",
-                "finding_dataset_service",
-                "experiment_plan_service",
-            ],
-        ),
-        (finding_authoring, ["finding_authoring_service"]),
-        (finding_review, ["workspace_service", "finding_feedback_service"]),
-        (
-            paper_experiment_authoring,
-            ["paper_experiment_authoring_service", "task_repository"],
-        ),
+        (workspace_context, ["workspace_service", "ObjectiveRepo", "ProfileRepo", "PaperMapRepo", "SourceRepo"]),
         (objective_candidate, ["objective_authoring_service"]),
         (objective_proposal, ["workspace_service", "ObjectiveRepo", "PaperMapRepo"]),
-        (
-            objective_analysis,
-            [
-                "workspace_service",
-                "ObjectiveRepo",
-                "objective_authoring_service",
-                "objective_analysis_service",
-            ],
-        ),
-        (objective_derivation, ["workspace_service", "objective_analysis_service"]),
-        (
-            workspace_context,
-            [
-                "workspace_service",
-                "ObjectiveRepo",
-                "ProfileRepo",
-                "PaperMapRepo",
-                "SourceRepo",
-            ],
-        ),
-        (research_scope, ["workspace_service", "PaperMapRepo"]),
-        (_test_analysis_record_source, ["ObjectiveRepo"]),
-        (
-            _test_document_profile_service,
-            [
-                "ProfileRepo",
-                "SourceRepo",
-                "workspace_service",
-            ],
-        ),
-        (
-            _test_experiment_analysis_writer,
-            [
-                "ExperimentAnalysisRepo",
-                "PaperExperimentRepo",
-                "experiment_finding_synthesis_service",
-            ],
-        ),
-        (
-            _test_experiment_projection,
-            ["ObjectiveRepo", "experiment_query_service"],
-        ),
-        (_test_experiment_finding_synthesis_service, []),
-        (
-            _test_experiment_query_service,
-            [
-                "workspace_service",
-                "ComparisonGroupRepo",
-                "ExperimentFindingRepo",
-                "ObjectiveExperimentSelectionRepo",
-                "ObjectiveRepo",
-                "PaperExperimentRepo",
-            ],
-        ),
-        (
-            _test_objective_analysis_service,
-            [
-                "workspace_service",
-                "ObjectiveRepo",
-                "document_profile_service",
-                "experiment_analysis_service",
-                "experiment_analysis_writer",
-                "experiment_projection",
-                "objective_input_service",
-            ],
-        ),
-        (
-            _test_finding_authoring_service,
-            [
-                "ObjectiveRepo",
-                "workspace_service",
-                "experiment_analysis_writer",
-                "experiment_query_service",
-            ],
-        ),
-        (
-            _test_experiment_analysis_service,
-            [
-                "ObjectiveRepo",
-                "PaperExperimentRepo",
-                "PaperMapRepo",
-                "workspace_service",
-                "objective_input_service",
-            ],
-        ),
-        (
-            _test_objective_authoring_service,
-            [
-                "ObjectiveRepo",
-                "workspace_service",
-                "experiment_projection",
-            ],
-        ),
-        (_test_candidate_formation, []),
-        (
-            _test_objective_discovery_service,
-            [
-                "workspace_service",
-                "ObjectiveRepo",
-                "candidate_formation",
-                "objective_input_service",
-                "pipeline_run_service",
-            ],
-        ),
-        (
-            _test_objective_input_service,
-            [
-                "PaperMapRepo",
-                "SourceRepo",
-                "workspace_service",
-                "document_profile_service",
-                "paper_research_map_service",
-            ],
-        ),
-        (
-            _test_paper_experiment_authoring_service,
-            ["SourceRepo", "workspace_service", "experiment_analysis_writer"],
-        ),
-        (_test_finding_feedback_service, ["workspace_service", "FindingReviewRepo"]),
-        (_test_finding_dataset_service, ["workspace_service", "ObjectiveRepo"]),
-        (
-            _test_finding_snapshot_service,
-            ["ObjectiveRepo", "FindingReviewRepo", "experiment_projection"],
-        ),
-        (_test_goal_service, ["workspace_service"]),
-        (
-            _test_experiment_plan_service,
-            ["ExperimentPlanRepo", "finding_snapshot_service", "workspace_service"],
-        ),
-        (_test_pipeline_run_service, ["PipelineRunRepo", "WorkspaceRepo"]),
-        (
-            _test_workspace_service,
-            ["WorkspaceRepo"],
-        ),
-        (_test_document_markdown_service, ["SourceRepo", "workspace_service"]),
-        (
-            _test_document_preparation_service,
-            [
-                "ProfileRepo",
-                "SourceRepo",
-                "workspace_service",
-                "document_profile_service",
-                "pipeline_run_service",
-            ],
-        ),
-        (_test_source_reference_extraction_service, []),
-        (
-            _test_reference_workflow_service,
-            ["SourceRepo", "workspace_service"],
-        ),
-        (_test_source_import_service, ["WorkspaceRepo"]),
-        (
-            document_routes,
-            [
-                "document_profile_service",
-                "markdown",
-                "archive",
-            ],
-        ),
-        (
-            finding_review_routes,
-            [
-                "finding_feedback_service",
-                "finding_dataset_service",
-                "finding_authoring_service",
-            ],
-        ),
+        (document_profile_service, ["ProfileRepo", "SourceRepo", "workspace_service"]),
+        (experiment_analysis_writer, ["ExperimentAnalysisRepo", "PaperExperimentRepo", "experiment_finding_synthesis_service"]),
+        (experiment_finding_synthesis, []),
+        (experiment_query_service, ["workspace_service", "ComparisonGroupRepo", "ExperimentFindingRepo", "ObjectiveExperimentSelectionRepo", "ObjectiveRepo", "PaperExperimentRepo"]),
+        (objective_authoring_service, ["ObjectiveRepo", "workspace_service", "experiment_query_service"]),
+        (candidate_formation, []),
+        (discovery_service, ["workspace_service", "ObjectiveRepo", "candidate_formation", "objective_input_service", "pipeline_run_service"]),
+        (objective_input_service, ["PaperMapRepo", "SourceRepo", "workspace_service", "document_profile_service", "paper_research_map_service"]),
+        (paper_experiment_authoring_service, ["SourceRepo", "workspace_service", "experiment_analysis_writer"]),
+        (experiment_plan_service, ["ExperimentPlanRepo", "workspace_service"]),
+        (pipeline_run_service, ["PipelineRunRepo", "WorkspaceRepo"]),
+        (workspace_service, ["WorkspaceRepo"]),
+        (document_markdown_service, ["SourceRepo", "workspace_service"]),
+        (document_preparation_service, ["ProfileRepo", "SourceRepo", "workspace_service", "document_profile_service", "pipeline_run_service"]),
+        (source_reference_service, []),
+        (reference_workflow_service, ["SourceRepo", "workspace_service"]),
+        (source_import_service, ["WorkspaceRepo"]),
+        (document_routes, ["document_profile_service", "markdown", "archive"]),
         (paper_experiment_routes, ["experiment_query_service"]),
-        (
-            research_objective_routes,
-            [
-                "objective_analysis_service",
-                "objective_scope_service",
-                "list_objectives",
-            ],
-        ),
         (experiment_plan_routes, ["experiment_plan_service"]),
         (goal_routes, ["brief_service"]),
-        (
-            workspace_routes,
-            ["workspace_service", "source_archive_service", "source_import_service"],
-        ),
-        (
-            pipeline_run_routes,
-            [
-                "workspace_service",
-                "pipeline_run_service",
-            ],
-        ),
+        (workspace_routes, ["workspace_service", "source_archive_service", "source_import_service"]),
+        (pipeline_run_routes, ["workspace_service", "pipeline_run_service"]),
         (reference_routes, ["reference_workflow_service"]),
     )
     for module, names in dependencies:

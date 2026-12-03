@@ -46,9 +46,9 @@ the persistence path.
 | File | Data and operations |
 | --- | --- |
 | [workspace_repository.py](workspace_repository.py) | Workspaces, Documents, storage metadata, membership and list projections |
-| [source_artifact_repository.py](source_artifact_repository.py) | Source documents, trees, tables, figures and references |
-| [document_profile_repository.py](document_profile_repository.py) | Current `DocumentProfile` values |
-| [paper_map_repository.py](paper_map_repository.py) | Current `PaperResearchMap` values |
+| [source_repository.py](../document/repositories/source_repository.py) | Source documents, trees, tables, figures and references |
+| [profile_repository.py](../document/repositories/profile_repository.py) | Current `DocumentProfile` values |
+| [paper_map_repository.py](../research/discovery/repositories/paper_map_repository.py) | Current `PaperResearchMap` values |
 | [objective_repository.py](objective_repository.py) | Objectives, discovery, analysis lifecycle and authored snapshots |
 | [paper_experiment_repository.py](paper_experiment_repository.py) | Immutable paper experiment revisions |
 | [objective_experiment_selection_repository.py](objective_experiment_selection_repository.py) | Objective-scoped experiment selections |
@@ -58,7 +58,6 @@ the persistence path.
 | [model_connection_repository.py](model_connection_repository.py) | Read-only operator-managed model connections |
 | [pipeline_run_repository.py](pipeline_run_repository.py) | Pipeline execution records, nodes, telemetry and history projections |
 | [experiment_plan_repository.py](experiment_plan_repository.py) | Experiment plan revisions and their record mappings |
-| [finding_review_repository.py](finding_review_repository.py) | Expert Finding feedback, curation and their record mappings |
 | [evaluation_repository.py](evaluation_repository.py) | Gold sets, prediction snapshots, scores and evaluation record mappings |
 
 Identity users and sessions belong to the sibling user-service; Lens persists

@@ -26,7 +26,6 @@ const routes = [
 		`/workspaces/${workspaceId}/objectives/${objectiveId}`,
 		'How does heat treatment affect LPBF 316L tensile strength?'
 	],
-	[`/workspaces/${workspaceId}/graph`, 'Objective evidence map'],
 	[`/workspaces/${workspaceId}/assistant`, 'Research Agent']
 ] as const;
 
@@ -335,13 +334,13 @@ test.describe('page interaction audit', () => {
 							tool_calls: [
 								{
 									tool_call_id: 'read_a',
-									name: 'query_published_findings',
+									name: 'read_source',
 									arguments: {},
 									position: 0
 								},
 								{
 									tool_call_id: 'read_b',
-									name: 'query_published_findings',
+									name: 'read_source',
 									arguments: {},
 									position: 1
 								}
@@ -2030,114 +2029,6 @@ test.describe('page interaction audit', () => {
 		await expect(page.getByRole('link', { name: 'Enter comparison' })).toHaveCount(0);
 	});
 
-	test('evidence map distinguishes scientific relations from failed paper coverage', async ({
-		page
-	}) => {
-		await page.goto(`/workspaces/${workspaceId}/graph`);
-
-		await expect(page.getByText('Supports')).toBeVisible();
-		await expect(page.getByText('Contradicts')).toBeVisible();
-		await expect(page.getByText('1 failed paper')).toBeVisible();
-		await expect(page.getByText('Paper C extraction gap')).toBeVisible();
-		await expect(page.getByText('Conflict', { exact: true })).toBeVisible();
-		await expect(page.getByText('research.findings.synthesis', { exact: false })).toHaveCount(0);
-
-		const sourceLink = page.getByRole('link', { name: 'Table · table-7' });
-		await expect(sourceLink).toHaveAttribute(
-			'href',
-			new RegExp(
-				`^/workspaces/${workspaceId}/documents/${documentId}\\?view=parsed-paper&source_ref=table-7`
-			)
-		);
-		await sourceLink.click();
-		await page.waitForURL(`**/documents/${documentId}?view=parsed-paper&source_ref=table-7**`);
-		await expect(page.getByRole('heading', { name: 'Paper A' }).first()).toBeVisible();
-		await page.waitForLoadState('networkidle');
-	});
-
-	for (const width of [390, 1440]) {
-		for (const surface of ['graph', 'finding']) {
-			test(`single-paragraph AI summary on ${surface} at ${width}px`, async ({ page }) => {
-				await page.setViewportSize({ width, height: 1000 });
-				const errors: string[] = [];
-				page.on('pageerror', (error) => errors.push(error.message));
-				page.on('console', (message) => {
-					if (['error', 'warning'].includes(message.type())) errors.push(message.text());
-				});
-				let requests = 0;
-				const text =
-					'Annealing was associated with higher tensile strength in the reported samples. The treatment and test conditions limit how broadly this result can be applied.';
-				await page.route(`**/objectives/${objectiveId}/findings/finding-1/summary`, (route) => {
-					requests += 1;
-					expect(route.request().postDataJSON()).toEqual({ analysis_version: 1, language: 'en' });
-					return route.fulfill(
-						json({
-							workspace_id: workspaceId,
-							objective_id: objectiveId,
-							finding_id: 'finding-1',
-							analysis_version: 1,
-							language: 'en',
-							text,
-							citation_ids: ['evidence:evidence-1'],
-							references: [
-								{
-									id: 'evidence:evidence-1',
-									kind: 'evidence',
-									label: 'Table 7',
-									document_id: documentId,
-									source_ref: 'table-7',
-									page_numbers: [7],
-									source_excerpt: 'After annealing, tensile strength increased to 620 MPa.'
-								}
-							],
-							model: 'test-model',
-							prompt_version: 'finding-evidence-summary.v1',
-							generated_at: now()
-						})
-					);
-				});
-				const destination =
-					surface === 'graph'
-						? `/workspaces/${workspaceId}/graph?objective_id=${objectiveId}&finding_id=finding-1`
-						: `/workspaces/${workspaceId}/objectives/${objectiveId}?finding_id=finding-1`;
-				await page.goto(destination);
-				const summary = page.locator('.finding-summary');
-				await expect(summary).toBeVisible();
-				expect(requests).toBe(0);
-				await summary.locator('summary').click();
-				await expect(summary.locator('.summary-text')).toHaveCount(1);
-				await expect(summary.locator('.summary-text')).toContainText(text);
-				await expect(summary.getByRole('heading')).toHaveCount(0);
-				expect(await visibleElementsFitViewport(page, '.finding-summary')).toBe(true);
-				const citation = summary.getByRole('link', { name: '[1]' });
-				const href = new URL((await citation.getAttribute('href'))!, page.url());
-				expect(href.searchParams.get('source_ref')).toBe('table-7');
-				expect(href.searchParams.get('return_to')).toBe(destination);
-				await summary.scrollIntoViewIfNeeded();
-				if (screenshotDir) {
-					await page.screenshot({
-						path: join(screenshotDir, `ai-summary-${surface}-${width}.png`),
-						fullPage: true
-					});
-					await summary.screenshot({
-						path: join(screenshotDir, `ai-summary-paragraph-${surface}-${width}.png`)
-					});
-				}
-				if (surface === 'graph') {
-					await expect(page.getByText('1 failed paper', { exact: true })).toBeVisible();
-					await page.getByRole('combobox', { name: 'Finding', exact: true }).selectOption('');
-					await expect(summary).toHaveCount(0);
-					await page
-						.getByRole('combobox', { name: 'Finding', exact: true })
-						.selectOption('finding-1');
-					await expect(summary.locator('.summary-text')).toHaveCount(0);
-				}
-				expect(requests).toBe(1);
-				expect(errors).toEqual([]);
-			});
-		}
-	}
-
 	test('global Research Agent entry asks for a workspace workspace', async ({ page }) => {
 		const consoleErrors: string[] = [];
 		page.on('console', (message) => {
@@ -2261,15 +2152,6 @@ test.describe('page interaction audit', () => {
 		await expect(page.getByText('Hello. I can help you work with this workspace.')).toBeVisible();
 		await expect(page.getByLabel('Research activity')).toHaveCount(0);
 
-		await sendAgentMessage(page, 'What published findings are available?');
-		await expect(page.getByText('Published findings completed', { exact: true })).toBeVisible();
-		await expect(page.getByText('1 findings · 3 evidence records')).toBeVisible();
-		await expect(page.getByText('One paper used a different heat treatment.')).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Open finding' })).toHaveAttribute(
-			'href',
-			`/workspaces/${workspaceId}/objectives/${objectiveId}?finding_id=finding-1`
-		);
-
 		await sendAgentMessage(page, 'Suggest a focused objective');
 		await expect(page.getByText('How does energy input affect grain morphology?')).toBeVisible();
 		await expect(page.getByText('Proposal context: workspace_supported')).toBeVisible();
@@ -2331,7 +2213,11 @@ test.describe('page interaction audit', () => {
 				name: 'How does heat treatment affect LPBF 316L tensile strength?'
 			})
 		).toBeVisible();
-		await expect(page.getByRole('link', { name: 'View findings' })).toBeVisible();
+		await expect(
+			page.getByRole('link', {
+				name: 'How does heat treatment affect LPBF 316L tensile strength?'
+			})
+		).toBeVisible();
 		expect(objectiveRequests).toEqual([`/api/v1/workspaces/${workspaceId}/objectives`]);
 	});
 
@@ -2718,16 +2604,8 @@ test.describe('page interaction audit', () => {
 			'aria-current',
 			'page'
 		);
-		const more = nav.locator('summary');
-		await more.click();
-		const graph = nav.getByRole('link', { name: 'Evidence Map', exact: true });
-		await graph.focus();
-		await page.keyboard.press('Escape');
-		await expect(graph).not.toBeVisible();
-		await expect(more).toBeFocused();
-		await more.click();
-		await graph.click();
-		await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/graph$`));
+		await expect(nav.getByRole('link', { name: 'Papers', exact: true })).toBeVisible();
+		await expect(nav.getByRole('link', { name: 'Research Agent', exact: true })).toBeVisible();
 	});
 
 	test('mobile document reader exposes Source modes without clipping', async ({ page }) => {
@@ -2739,23 +2617,6 @@ test.describe('page interaction audit', () => {
 		expect(await visibleElementsFitViewport(page, '.reader-mode-tabs')).toBe(true);
 		await expect(page.getByRole('tab', { name: 'Parsed Paper' })).toBeVisible();
 		await expect(page.getByRole('tab', { name: 'PDF Preview' })).toBeVisible();
-	});
-
-	test('workspace navigation opens Finding review through research objectives', async ({
-		page
-	}) => {
-		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto(`/workspaces/${workspaceId}/documents`);
-		await expect(page.locator(`a[href="/workspaces/${workspaceId}/comparisons"]`)).toHaveCount(0);
-		await page.locator(`a[href="/workspaces/${workspaceId}/objectives"]`).first().click();
-		await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/objectives$`));
-		await page
-			.locator(`a[href="/workspaces/${workspaceId}/objectives/${objectiveId}"]`)
-			.first()
-			.click();
-		await expect(
-			page.getByRole('button', { name: /Annealing was associated with higher tensile strength/ })
-		).toContainText('Annealing was associated with higher tensile strength.');
 	});
 
 	test('shows aggregate preparation progress for active paper runs', async ({ page }) => {
@@ -2786,47 +2647,6 @@ test.describe('page interaction audit', () => {
 		}
 	});
 
-	test('shows Objective analysis progress inline without a status button', async ({ page }) => {
-		const consoleErrors: string[] = [];
-		page.on('console', (message) => {
-			if (message.type() === 'error') consoleErrors.push(message.text());
-		});
-		page.on('pageerror', (error) => consoleErrors.push(error.message));
-
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/workspaces/${workspaceId}/objectives?audit_state=objective-running`);
-
-		await expect(
-			page.getByRole('progressbar', { name: 'Research objective analysis progress' })
-		).toHaveAttribute('aria-valuenow', '33');
-		await expect(page.getByText('Paper progress 2 / 6')).toBeVisible();
-		await expect(page.getByText('Extracting evidence from each paper')).toBeVisible();
-		await expect(page.getByRole('link', { name: '查看状态' })).toHaveCount(0);
-		await expect(
-			page.getByRole('link', { name: 'How does heat treatment affect LPBF 316L tensile strength?' })
-		).toHaveAttribute('href', `/workspaces/${workspaceId}/objectives/${objectiveId}`);
-		expect(await visibleElementsFitViewport(page, '.analysis-progress')).toBe(true);
-		if (screenshotDir) {
-			await page.screenshot({
-				path: join(screenshotDir, 'objective-analysis-progress-desktop.png'),
-				fullPage: true
-			});
-		}
-
-		await page.setViewportSize({ width: 390, height: 844 });
-		await expect(
-			page.getByRole('progressbar', { name: 'Research objective analysis progress' })
-		).toBeVisible();
-		expect(await visibleElementsFitViewport(page, '.analysis-progress')).toBe(true);
-		expect(consoleErrors).toEqual([]);
-
-		if (screenshotDir) {
-			await page.screenshot({
-				path: join(screenshotDir, 'objective-analysis-progress-mobile.png'),
-				fullPage: true
-			});
-		}
-	});
 });
 
 async function isElementBottomExposed(page: Page, selector: string) {
@@ -3217,58 +3037,8 @@ async function mockApis(page: Page) {
 		if (path === `/api/v1/workspaces/${workspaceId}/objectives`) {
 			return route.fulfill(json(objectives(auditState)));
 		}
-		if (path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/analysis`) {
-			return route.fulfill(json(objectiveView(auditState)));
-		}
 		if (path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}`) {
-			return route.fulfill(json(objectiveView()));
-		}
-		if (path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/findings`) {
-			return route.fulfill(
-				json({
-					workspace_id: workspaceId,
-					objective_id: objectiveId,
-					analysis_version: 1,
-					items: [objectiveFinding()],
-					offset: 0,
-					limit: 50,
-					total: 1
-				})
-			);
-		}
-		if (
-			path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/findings/finding-1`
-		) {
-			return route.fulfill(
-				json({
-					workspace_id: workspaceId,
-					objective_id: objectiveId,
-					analysis_version: 1,
-					finding: objectiveFinding()
-				})
-			);
-		}
-		if (
-			path ===
-				`/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/findings/finding-1/feedback` ||
-			path ===
-				`/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/findings/finding-1/curation`
-		) {
-			return route.fulfill(json({ items: [] }));
-		}
-		if (path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/evidence`) {
-			return route.fulfill(
-				json({
-					workspace_id: workspaceId,
-					objective_id: objectiveId,
-					analysis_version: 1,
-					finding_id: 'finding-1',
-					items: [objectiveEvidence()],
-					offset: 0,
-					limit: 100,
-					total: 1
-				})
-			);
+			return route.fulfill(json(objectiveDetail()));
 		}
 		if (
 			path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/experiment-analysis`
@@ -3284,9 +3054,6 @@ async function mockApis(page: Page) {
 					findings: [objectiveFinding()]
 				})
 			);
-		}
-		if (path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/evidence-map`) {
-			return route.fulfill(json(objectiveEvidenceMap()));
 		}
 		if (path === '/api/v1/conversations') return route.fulfill(json(chatSession(), 201));
 		if (path === `/api/v1/conversations/${sessionId}`) return route.fulfill(json(chatSession()));
@@ -3368,53 +3135,6 @@ function agentTurn(prompt: string, sequence: number) {
 					`msg_assistant_${sequence}`,
 					'assistant',
 					'Hello. I can help you work with this workspace.'
-				)
-			],
-			pending_approval: null,
-			error_code: null
-		};
-	}
-
-	if (prompt === 'What published findings are available?') {
-		const callId = `call_read_${sequence}`;
-		return {
-			status: 'completed',
-			completion_reason: 'model_answer',
-			warnings: [],
-			messages: [
-				user,
-				agentMessage(`msg_call_${sequence}`, 'assistant', '', {
-					tool_calls: [
-						{
-							tool_call_id: callId,
-							name: 'query_published_findings',
-							arguments: { query: 'energy input' },
-							position: 0
-						}
-					]
-				}),
-				agentMessage(`msg_result_${sequence}`, 'tool', '', {
-					tool_call_id: callId,
-					tool_result: {
-						tool_call_id: callId,
-						status: 'succeeded',
-						data: { finding_count: 1, evidence_count: 3 },
-						resource_refs: [
-							{
-								resource_type: 'finding',
-								resource_id: 'finding-1',
-								href: `/workspaces/${workspaceId}/objectives/${objectiveId}?finding_id=finding-1`
-							}
-						],
-						warnings: ['One paper used a different heat treatment.'],
-						error_code: null,
-						error_message: null
-					}
-				}),
-				agentMessage(
-					`msg_assistant_${sequence}`,
-					'assistant',
-					'One published finding is available for expert review.'
 				)
 			],
 			pending_approval: null,
@@ -3783,47 +3503,17 @@ function objectives(auditState?: string | null) {
 	};
 }
 
-function objectiveView(auditState?: string | null) {
-	const objective = objectives(auditState).objectives[0];
-	const isRunning = auditState === 'objective-running';
+function objectiveDetail() {
+	const objective = objectives().objectives[0];
 	return {
-		workspace_id: workspaceId,
-		objective,
-		active_analysis: objectiveAnalysis(isRunning),
-		published_analysis: isRunning ? null : objectiveAnalysis(),
-		evidence_review: {
-			total_evidence_count: 1,
-			result_count: 1,
-			comparable_evidence_count: 1,
-			gap_count: 0,
-			omitted_gap_count: 0,
-			status_counts: {},
-			gaps: []
-		},
-		warnings: []
-	};
-}
-
-function objectiveAnalysis(isRunning = false) {
-	return {
-		workspace_id: workspaceId,
-		objective_id: objectiveId,
-		analysis_version: 1,
-		document_inputs: [{ document_id: documentId, preparation_fingerprint: 'fingerprint-doc-1' }],
-		pipeline_version: 'objective-analysis.v2',
-		model_name: 'model-1',
-		prompt_versions: {},
-		status: isRunning ? 'running' : 'succeeded',
-		phase: isRunning ? 'objective_evidence_extraction_started' : 'succeeded',
-		processed_document_count: isRunning ? 2 : 1,
-		total_document_count: isRunning ? 6 : 1,
-		current_document_id: isRunning ? documentId : null,
-		progress_message: isRunning ? 'Extracting objective evidence from selected sources.' : null,
-		error_code: null,
-		error_message: null,
-		created_at: now(),
-		started_at: now(),
-		completed_at: isRunning ? null : now()
+		...objective,
+		mechanisms: ['precipitate evolution'],
+		constraints: ['LPBF 316L'],
+		reason: null,
+		source_relationship_ids: [],
+		parent_objective_id: null,
+		parent_analysis_version: null,
+		derivation_basis: []
 	};
 }
 
@@ -3869,236 +3559,6 @@ function objectiveFinding() {
 				condition_boundary_evidence_ids: []
 			}
 		]
-	};
-}
-
-function objectiveEvidenceMap() {
-	return {
-		workspace_id: workspaceId,
-		objective_id: objectiveId,
-		analysis_version: 1,
-		projection_version: 'objective-evidence-map.v1',
-		complete: true,
-		coverage: {
-			total_document_count: 3,
-			analyzed_document_count: 2,
-			excluded_document_count: 0,
-			failed_document_count: 1,
-			direct_evidence_document_count: 2,
-			finding_count: 1,
-			evidence_count: 2,
-			source_count: 2,
-			unlinked_evidence_count: 0
-		},
-		nodes: [
-			{
-				id: `objective:${objectiveId}`,
-				type: 'objective',
-				label: 'How does heat treatment affect LPBF 316L tensile strength?',
-				objective_id: objectiveId,
-				question: 'How does heat treatment affect LPBF 316L tensile strength?',
-				material_scope: ['316L stainless steel'],
-				variables: ['heat treatment'],
-				outcomes: ['tensile strength']
-			},
-			{
-				id: 'finding:finding-1',
-				type: 'finding',
-				label: 'Annealing was associated with higher tensile strength.',
-				finding_id: 'finding-1',
-				statement: 'Annealing was associated with higher tensile strength.',
-				factors: ['heat treatment'],
-				outcome: 'tensile strength',
-				direction: 'increase',
-				assertion_strength: 'associative',
-				synthesis_status: 'conflict',
-				certainty: 0.62,
-				limitations: ['One paper reported the opposing direction.']
-			},
-			{
-				id: 'evidence:evidence-1',
-				type: 'evidence',
-				label: 'Annealing increased tensile strength to 620 MPa.',
-				evidence_id: 'evidence-1',
-				document_id: documentId,
-				evidence_role: 'direct_result',
-				attribution_scope: 'isolated_effect',
-				confidence: 0.88,
-				direction: 'increase',
-				outcome: 'tensile strength',
-				source_excerpt: 'After annealing, tensile strength increased to 620 MPa.'
-			},
-			{
-				id: 'evidence:evidence-2',
-				type: 'evidence',
-				label: 'A second treatment decreased tensile strength.',
-				evidence_id: 'evidence-2',
-				document_id: 'doc_2',
-				evidence_role: 'contradictory_result',
-				attribution_scope: 'association_only',
-				confidence: 0.76,
-				direction: 'decrease',
-				outcome: 'tensile strength',
-				source_excerpt: 'The treated condition showed lower tensile strength.'
-			},
-			{
-				id: 'source:source-1',
-				type: 'source',
-				label: 'Table · table-7',
-				document_id: documentId,
-				source_kind: 'table',
-				source_ref: 'table-7',
-				source_excerpt: 'After annealing, tensile strength increased to 620 MPa.',
-				page_numbers: [7],
-				evidence_ids: ['evidence-1']
-			},
-			{
-				id: 'source:source-2',
-				type: 'source',
-				label: 'Results · result-2',
-				document_id: 'doc_2',
-				source_kind: 'block',
-				source_ref: 'result-2',
-				source_excerpt: 'The treated condition showed lower tensile strength.',
-				page_numbers: [5],
-				evidence_ids: ['evidence-2']
-			},
-			{
-				id: `document:${documentId}`,
-				type: 'document',
-				label: 'Paper A',
-				document_id: documentId,
-				analysis_status: 'analyzed',
-				evidence_disposition: 'comparable_evidence',
-				evidence_disposition_reason: null
-			},
-			{
-				id: 'document:doc_2',
-				type: 'document',
-				label: 'Paper B',
-				document_id: 'doc_2',
-				analysis_status: 'analyzed',
-				evidence_disposition: 'comparable_evidence',
-				evidence_disposition_reason: null
-			},
-			{
-				id: 'document:doc_3',
-				type: 'document',
-				label: 'Paper C extraction gap',
-				document_id: 'doc_3',
-				analysis_status: 'failed',
-				evidence_disposition: 'extraction_failed',
-				evidence_disposition_reason: 'Provider timeout during source extraction.'
-			}
-		],
-		edges: [
-			{
-				id: 'edge-1',
-				source: `objective:${objectiveId}`,
-				target: 'finding:finding-1',
-				relation: 'has_finding',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-2',
-				source: 'finding:finding-1',
-				target: 'evidence:evidence-1',
-				relation: 'supports',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-3',
-				source: 'finding:finding-1',
-				target: 'evidence:evidence-2',
-				relation: 'contradicts',
-				condition_boundary: true
-			},
-			{
-				id: 'edge-4',
-				source: 'evidence:evidence-1',
-				target: 'source:source-1',
-				relation: 'extracted_from',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-5',
-				source: 'evidence:evidence-2',
-				target: 'source:source-2',
-				relation: 'extracted_from',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-6',
-				source: 'source:source-1',
-				target: `document:${documentId}`,
-				relation: 'reported_in',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-7',
-				source: 'source:source-2',
-				target: 'document:doc_2',
-				relation: 'reported_in',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-8',
-				source: `objective:${objectiveId}`,
-				target: 'document:doc_3',
-				relation: 'includes_document',
-				condition_boundary: false
-			}
-		]
-	};
-}
-
-function objectiveEvidence() {
-	return {
-		workspace_id: workspaceId,
-		objective_id: objectiveId,
-		analysis_version: 1,
-		evidence_id: 'evidence-1',
-		document_id: documentId,
-		source_kind: 'text_window',
-		source_ref: 'results',
-		source_excerpt: 'After annealing, tensile strength increased to 620 MPa.',
-		page_numbers: [3],
-		related_source_refs: [],
-		evidence_role: 'direct_result',
-		selection_status: 'extracted',
-		selection_reason: 'Direct result.',
-		changed_variables: [
-			{
-				name: 'heat treatment',
-				baseline_value: 'as-built',
-				target_value: 'annealed',
-				unit: null
-			}
-		],
-		comparison: {
-			baseline_label: 'as-built',
-			target_label: 'annealed',
-			axis_names: ['heat treatment'],
-			comparable: true,
-			incomparability_reasons: []
-		},
-		reported_result: {
-			outcome: 'tensile strength',
-			value: 620,
-			unit: 'MPa',
-			direction: 'increase',
-			result_text: 'After annealing, tensile strength increased to 620 MPa.'
-		},
-		attribution_scope: 'isolated_effect',
-		scientific_context: {
-			material: [{ name: 'alloy', value: '316L', unit: null }],
-			sample: [{ name: 'state', value: 'annealed', unit: null }],
-			process: [{ name: 'process', value: 'LPBF', unit: null }],
-			test: [{ name: 'method', value: 'tensile test', unit: null }]
-		},
-		resolution_status: 'resolved',
-		failure_reason: null,
-		confidence: 0.92
 	};
 }
 

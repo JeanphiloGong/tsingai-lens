@@ -436,7 +436,6 @@ def _build_finding(
             tuple(item.scientific_context for item in studies)
         ),
         limitations=limitations,
-        paper_contributions=(),
         selection_ids=selection_ids,
         comparison_group_ids=((group.group_id,) if group is not None else ()),
     )

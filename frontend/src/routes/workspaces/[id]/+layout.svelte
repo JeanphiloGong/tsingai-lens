@@ -26,10 +26,6 @@
 	$: currentPath = $page.url.pathname;
 	$: isFindingRoute = Boolean($page.params.objective_id);
 	$: isObjectivesRoute = currentPath.startsWith(`/workspaces/${workspaceId}/objectives`);
-	$: isMoreRoute = ['graph'].some((route) =>
-		currentPath.startsWith(`/workspaces/${workspaceId}/${route}`)
-	);
-	let moreMenu: HTMLDetailsElement;
 	$: statusTone = processingDocumentCount ? 'processing' : readyDocumentCount ? 'ready' : 'pending';
 	$: statusLabel = processingDocumentCount
 		? $t('overview.currentModel.status.processing')
@@ -49,12 +45,6 @@
 		}
 	});
 
-	function closeMoreOnEscape(event: KeyboardEvent) {
-		if (event.key === 'Escape') {
-			moreMenu.open = false;
-			moreMenu.querySelector('summary')?.focus();
-		}
-	}
 
 	function formatDate(value?: string | null) {
 		if (!value) return '--';
@@ -140,22 +130,7 @@
 			aria-current={active ? 'page' : undefined}>{$t(`workspace.tabs.${label}`)}</a
 		>
 	{/each}
-	<details class="workspace-tabs__more" class:active={isMoreRoute} bind:this={moreMenu}>
-		<summary on:keydown={closeMoreOnEscape}>{$t('workspace.moreLabel')}</summary>
-		<div class="workspace-tabs__menu">
-			{#each ['graph'] as route (route)}
-				{@const href = `/workspaces/${workspaceId}/${route}`}
-				{@const active = currentPath.startsWith(href)}
-				<a
-					href={resolve(href as `/workspaces/${string}`)}
-					class:active
-					aria-current={active ? 'page' : undefined}
-					on:keydown={closeMoreOnEscape}
-					on:click={() => (moreMenu.open = false)}>{$t(`workspace.tabs.${route}`)}</a
-				>
-			{/each}
-		</div>
-	</details>
+
 </nav>
 
 <div class="workspace-panel">

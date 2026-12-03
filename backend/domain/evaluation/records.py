@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final
 
-from domain.core.finding import Finding
 
 
 EVALUATION_TARGET_LAYERS: Final[frozenset[str]] = frozenset({"core", "goal"})
@@ -23,30 +22,6 @@ EVALUATION_FAILURE_TYPES: Final[frozenset[str]] = frozenset(
         "forbidden_overclaim",
         "evidence_not_grounded",
     }
-)
-FINDING_REVIEW_STATUSES: Final[frozenset[str]] = frozenset(
-    {"correct", "incorrect", "partial", "unclear"}
-)
-FINDING_ISSUE_TYPES: Final[frozenset[str]] = frozenset(
-    {
-        "none",
-        "evidence_not_grounded",
-        "missing_evidence",
-        "insufficient_evidence",
-        "wrong_factor",
-        "wrong_outcome",
-        "wrong_direction",
-        "wrong_context",
-        "wrong_mechanism",
-        "wrong_attribution",
-        "wrong_synthesis",
-        "overclaim",
-        "unclear_statement",
-        "other",
-    }
-)
-FINDING_CURATION_STATUSES: Final[frozenset[str]] = frozenset(
-    {"supported", "limited", "conflicted", "unsupported"}
 )
 
 
@@ -137,58 +112,3 @@ class EvaluationRun:
     summary: dict[str, Any]
     scores: tuple[EvaluationScore, ...] = ()
     failures: tuple[EvaluationFailure, ...] = ()
-
-
-class FindingFeedbackDecisionError(ValueError):
-    """A review decision conflicts with its reported issue."""
-
-
-@dataclass(frozen=True)
-class FindingFeedback:
-    feedback_id: str
-    workspace_id: str
-    objective_id: str
-    analysis_version: int
-    finding_id: str
-    review_status: str
-    issue_type: str
-    note: str | None
-    reviewer: str | None
-    created_at: str
-
-    def __post_init__(self) -> None:
-        if not self.workspace_id or not self.objective_id or not self.finding_id:
-            raise ValueError("finding feedback requires objective and finding identity")
-        if self.analysis_version < 1:
-            raise ValueError("finding feedback requires a positive analysis_version")
-        if self.review_status == "correct" and self.issue_type != "none":
-            raise FindingFeedbackDecisionError("correct finding feedback cannot report an issue")
-        if self.review_status in {"incorrect", "partial"} and self.issue_type == "none":
-            raise FindingFeedbackDecisionError(f"{self.review_status} finding feedback requires an issue")
-
-
-@dataclass(frozen=True)
-class FindingCuration:
-    curation_id: str
-    workspace_id: str
-    objective_id: str
-    analysis_version: int
-    finding_id: str
-    curated_status: str
-    curated_finding: Finding
-    note: str | None
-    reviewer: str | None
-    updated_at: str
-
-    def __post_init__(self) -> None:
-        if not self.workspace_id or not self.objective_id or not self.finding_id:
-            raise ValueError("finding curation requires objective and finding identity")
-        if self.analysis_version < 1:
-            raise ValueError("finding curation requires a positive analysis_version")
-        if self.curated_finding.key != (
-            self.workspace_id,
-            self.objective_id,
-            self.analysis_version,
-            self.finding_id,
-        ):
-            raise ValueError("curated Finding identity differs from curation identity")

@@ -663,7 +663,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		}
 	);
 
-	it.each([false, true])('model selection in embedded=%s sends one chosen ID', async (embedded) => {
+	it.each([false, true])('model selection in embedded=%s survives reopening and sends one chosen ID', async (embedded) => {
 		installApi({
 			messageTurn: {
 				status: 'completed',
@@ -674,7 +674,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				error_code: null
 			}
 		});
-		render(Conversation, { embedded });
+		const screen = render(Conversation, { embedded });
 		const picker = browserPage.getByTitle('Model', { exact: true });
 		await expect.element(picker).toHaveTextContent('Lab A');
 		const actions = document.querySelector('.composer-actions')!;
@@ -691,6 +691,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await expect.element(picker).toHaveTextContent('Lab B');
 		expect(document.querySelector('.model-picker')).not.toHaveAttribute('open');
 		await expect.element(picker).toHaveFocus();
+		await screen.unmount();
+		render(Conversation, { embedded });
+		await expect.element(picker).toHaveTextContent('Lab B');
 		const composer = browserPage.getByLabelText('Message', { exact: true });
 		await expect.element(composer).toBeEnabled();
 		await send('Compare the supplied evidence.', composer);
@@ -708,6 +711,23 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
 		);
 		expect(JSON.parse(String(sent?.[1]?.body)).model_connection_id).toBe('lab-b');
+	});
+
+	it('asks for another model when a saved choice leaves the catalog', async () => {
+		installApi();
+		const screen = render(Conversation);
+		const picker = browserPage.getByTitle('Model', { exact: true });
+		await picker.click();
+		await browserPage.getByRole('button', { name: 'Lab B', exact: true }).click();
+		await screen.unmount();
+		modelDirectoryItems = modelDirectoryItems.slice(0, 1);
+		render(Conversation);
+		await expect.element(picker).toHaveTextContent('Choose a model');
+		const composer = browserPage.getByLabelText('Message', { exact: true });
+		await expect.element(composer).toBeDisabled();
+		await picker.click();
+		await browserPage.getByRole('button', { name: 'Lab A', exact: true }).click();
+		await expect.element(composer).toBeEnabled();
 	});
 
 	it('shows an empty directory only inside the picker', async () => {
@@ -963,37 +983,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
 			)
 		).toBe(false);
-	});
-
-	it('prefills the exact Finding review without submitting or replacing researcher edits', async () => {
-		installApi();
-		setPage({
-			params: { id: 'col_123' },
-			url: new URL(
-				'http://localhost/workspaces/col_123/assistant?objective_id=obj_1&review_finding_id=finding-1'
-			)
-		});
-		const composer = await renderReady();
-		await expect
-			.element(composer)
-			.toHaveValue(expect.stringContaining('Finding finding-1 for Objective obj_1'));
-		expect(
-			fetchMock.mock.calls.some(([input]) => requestPath(input).endsWith('/messages/stream'))
-		).toBe(false);
-		await composer.fill('Please only check the test conditions first.');
-		workspaces.set([
-			{
-				workspace_id: 'col_123',
-				name: 'Updated title',
-				description: null,
-				status: 'uploaded',
-				paper_count: 0,
-				created_at: '2026-10-01T00:00:00Z',
-				updated_at: '2026-10-01T00:00:00Z',
-				documents: []
-			}
-		]);
-		await expect.element(composer).toHaveValue('Please only check the test conditions first.');
 	});
 
 	it.each([true, false])(
@@ -3835,278 +3824,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			.toBeInTheDocument();
 	});
 
-	it('preserves a researcher-expanded activity while the next answer streams', async () => {
-		installApi({
-			trajectory: {
-				feedback: [],
-				items: [
-					message('msg_call_1', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: 'call_read_1',
-								name: 'query_published_findings',
-								arguments: { query: 'energy input' },
-								position: 0
-							}
-						]
-					}),
-					message('msg_result_1', 'tool', '', {
-						tool_call_id: 'call_read_1',
-						tool_result: {
-							tool_call_id: 'call_read_1',
-							status: 'succeeded',
-							data: { finding_count: 2, evidence_count: 8 },
-							resource_refs: [],
-							warnings: [],
-							error_code: null,
-							error_message: null
-						}
-					})
-				],
-				pending_approval: null
-			},
-			messageDeltas: ['Following up', ' with source context.'],
-			messageDelayMs: 100,
-			messageTurn: {
-				status: 'completed',
-				completion_reason: 'model_answer',
-				warnings: [],
-				messages: [
-					message('msg_user_stream', 'user', 'Explain the first finding'),
-					message('msg_assistant_stream', 'assistant', 'Following up with source context.')
-				],
-				pending_approval: null,
-				error_code: null
-			}
-		});
-		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
-
-		const composer = await renderReady();
-		const activity = document.querySelector<HTMLDetailsElement>(
-			'[data-testid="research-activity"]'
-		);
-		expect(activity?.open).toBe(false);
-		activity?.querySelector<HTMLElement>('summary')?.click();
-		expect(activity?.open).toBe(true);
-
-		await composer.fill('Explain the first finding');
-		await browserPage.getByRole('button', { name: 'Send' }).click();
-
-		await expect
-			.element(browserPage.getByText('Following up', { exact: true }))
-			.toBeInTheDocument();
-		expect(activity?.open).toBe(true);
-		await expect
-			.element(browserPage.getByText('Following up with source context.', { exact: true }))
-			.toBeInTheDocument();
-		expect(activity?.open).toBe(true);
-	});
-
-	it('renders a read capability result separately from the final answer', async () => {
-		installApi({
-			messageTurn: {
-				status: 'completed',
-				completion_reason: 'model_answer',
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'What findings are available?'),
-					message('msg_call_1', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: 'call_read_1',
-								name: 'query_published_findings',
-								arguments: { query: 'energy input' },
-								position: 0
-							}
-						]
-					}),
-					message('msg_result_1', 'tool', '', {
-						tool_call_id: 'call_read_1',
-						tool_result: {
-							tool_call_id: 'call_read_1',
-							status: 'succeeded',
-							data: { finding_count: 2, evidence_count: 8 },
-							resource_refs: [
-								{
-									resource_type: 'finding',
-									resource_id: 'finding_1',
-									href: '/workspaces/col_123/objectives/obj_1?finding_id=finding_1'
-								}
-							],
-							warnings: [],
-							error_code: null,
-							error_message: null
-						}
-					}),
-					message('msg_assistant_2', 'assistant', 'Two published findings address this question.')
-				],
-				pending_approval: null,
-				error_code: null
-			}
-		});
-
-		await send('What findings are available?');
-
-		await expect.element(browserPage.getByTestId('research-activity')).toBeInTheDocument();
-		const activity = document.querySelector<HTMLDetailsElement>(
-			'[data-testid="research-activity"]'
-		);
-		expect(document.querySelectorAll('[data-testid="research-activity"]')).toHaveLength(1);
-		expect(activity?.open).toBe(false);
-		activity?.querySelector<HTMLElement>('summary')?.click();
-		await expect
-			.element(browserPage.getByText('Published findings completed', { exact: true }))
-			.toBeVisible();
-		await expect.element(browserPage.getByText('2 findings · 8 evidence records')).toBeVisible();
-		await expect
-			.element(browserPage.getByRole('link', { name: 'Open finding' }))
-			.toHaveAttribute('href', '/workspaces/col_123/objectives/obj_1?finding_id=finding_1');
-		await expect
-			.element(browserPage.getByText('Two published findings address this question.'))
-			.toBeInTheDocument();
-	});
-
-	it('keeps a persisted tool request visible while its result is pending', async () => {
-		installApi({
-			trajectory: {
-				feedback: [],
-				items: [
-					message('msg_call_1', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: 'call_read_1',
-								name: 'query_published_findings',
-								arguments: { query: 'energy input' },
-								position: 0
-							}
-						]
-					})
-				],
-				pending_approval: null
-			}
-		});
-		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
-
-		render(Page);
-		await expect.element(browserPage.getByTestId('research-recovery')).toBeVisible();
-		await expect.element(browserPage.getByLabelText('Message', { exact: true })).toBeDisabled();
-
-		await expect.element(browserPage.getByTestId('research-activity')).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('Research action prepared', { exact: true }))
-			.toBeVisible();
-		await expect
-			.element(browserPage.getByText('Published findings', { exact: true }))
-			.toBeVisible();
-	});
-
-	it('opens routine research activity when a warning needs review', async () => {
-		installApi({
-			messageTurn: {
-				status: 'completed',
-				completion_reason: 'model_answer',
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'Check the published findings'),
-					message('msg_call_1', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: 'call_read_1',
-								name: 'query_published_findings',
-								arguments: {},
-								position: 0
-							}
-						]
-					}),
-					message('msg_result_1', 'tool', '', {
-						tool_call_id: 'call_read_1',
-						tool_result: {
-							tool_call_id: 'call_read_1',
-							status: 'succeeded',
-							data: { finding_count: 2, evidence_count: 8 },
-							resource_refs: [],
-							warnings: ['One paper used a different heat treatment.'],
-							error_code: null,
-							error_message: null
-						}
-					})
-				],
-				pending_approval: null,
-				error_code: null
-			}
-		});
-
-		await send('Check the published findings');
-
-		await expect.element(browserPage.getByTestId('research-activity')).toBeInTheDocument();
-		const activity = document.querySelector<HTMLDetailsElement>(
-			'[data-testid="research-activity"]'
-		);
-		expect(activity?.open).toBe(true);
-		await expect
-			.element(browserPage.getByText('One paper used a different heat treatment.'))
-			.toBeVisible();
-	});
-
-	it('shows one complete published finding and its linked evidence count', async () => {
-		installApi({
-			messageTurn: {
-				status: 'completed',
-				completion_reason: 'model_answer',
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'Review this finding'),
-					message('msg_call_1', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: 'call_finding_1',
-								name: 'inspect_published_finding',
-								arguments: {
-									objective_id: 'obj_1',
-									analysis_version: 2,
-									finding_id: 'finding_1'
-								},
-								position: 0
-							}
-						]
-					}),
-					message('msg_result_1', 'tool', '', {
-						tool_call_id: 'call_finding_1',
-						tool_result: {
-							tool_call_id: 'call_finding_1',
-							status: 'succeeded',
-							data: {
-								finding: { statement: 'Higher energy input reduced elongation.' },
-								evidence_total: 3
-							},
-							resource_refs: [],
-							warnings: [],
-							error_code: null,
-							error_message: null
-						}
-					}),
-					message('msg_assistant_2', 'assistant', 'The conclusion is ready for source review.')
-				],
-				pending_approval: null,
-				error_code: null
-			}
-		});
-
-		await send('Review this finding');
-
-		await expect
-			.element(browserPage.getByText('Finding and evidence review completed'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('Complete finding · 3 linked evidence records'))
-			.toBeInTheDocument();
-	});
-
 	it('shows the canonical research process without technical recovery details', async () => {
 		installApi({
 			messageTurn: {
@@ -4542,179 +4259,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			.toBeInTheDocument();
 	});
 
-	it('shows exact finding feedback before recording the human review', async () => {
-		const call = pendingCall({
-			name: 'record_finding_feedback',
-			arguments: {
-				objective_id: 'obj_1',
-				analysis_version: 2,
-				finding_id: 'finding_1',
-				review_status: 'partial',
-				issue_type: 'overclaim',
-				note: 'The direction is supported, but the wording is too broad.'
-			}
-		});
-		installApi({
-			messageTurn: {
-				status: 'approval_required',
-				completion_reason: null,
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'Record this as partly correct'),
-					message('msg_call_write', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: call.tool_call_id,
-								name: call.name,
-								arguments: call.arguments,
-								position: 0
-							}
-						]
-					})
-				],
-				pending_approval: call,
-				error_code: null
-			}
-		});
-
-		await send('Record this as partly correct');
-
-		await expect
-			.element(browserPage.getByText('Finding feedback', { exact: true }))
-			.toBeInTheDocument();
-		await expect.element(browserPage.getByText('partial', { exact: true })).toBeInTheDocument();
-		await expect.element(browserPage.getByText('overclaim', { exact: true })).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('The direction is supported, but the wording is too broad.'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Approve and record review' }))
-			.toBeInTheDocument();
-	});
-
-	it('shows the complete finding revision before reusing the human curation path', async () => {
-		const revisedStatement =
-			'For the reported conditions, higher energy input was associated with lower elongation.';
-		const call = pendingCall({
-			name: 'curate_finding',
-			arguments: {
-				objective_id: 'obj_1',
-				analysis_version: 2,
-				finding_id: 'finding_1',
-				curated_status: 'limited',
-				curated_finding: {
-					workspace_id: 'col_123',
-					objective_id: 'obj_1',
-					analysis_version: 2,
-					finding_id: 'finding_1',
-					statement: revisedStatement,
-					paper_contributions: [{ document_id: 'doc_1', supporting_evidence_ids: ['ev_1'] }]
-				},
-				note: 'Narrowed the conclusion to the reported conditions.'
-			}
-		});
-		installApi({
-			messageTurn: {
-				status: 'approval_required',
-				completion_reason: null,
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'Narrow this conclusion'),
-					message('msg_call_write', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: call.tool_call_id,
-								name: call.name,
-								arguments: call.arguments,
-								position: 0
-							}
-						]
-					})
-				],
-				pending_approval: call,
-				error_code: null
-			}
-		});
-
-		await send('Narrow this conclusion');
-
-		await expect
-			.element(browserPage.getByText('Finding curation', { exact: true }))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText(revisedStatement, { exact: false }))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Approve and save revision' }))
-			.toBeInTheDocument();
-	});
-
-	it('shows the exact evidence-backed Finding before publishing a new version', async () => {
-		const statement = 'Higher temperature is associated with greater strength.';
-		const call = pendingCall({
-			name: 'create_finding_version',
-			arguments: {
-				objective_id: 'obj_1',
-				source_analysis_version: 2,
-				statement,
-				assertion_strength: 'associative',
-				supporting_evidence_ids: ['evidence_1'],
-				contradicting_evidence_ids: [],
-				context_evidence_ids: ['evidence_2'],
-				condition_boundary_evidence_ids: ['evidence_2'],
-				limitations: ['Only one paper directly supports this conclusion.'],
-				parent_finding_id: null,
-				abstention_reason: null
-			}
-		});
-		installApi({
-			messageTurn: {
-				status: 'approval_required',
-				completion_reason: null,
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'Create this conclusion'),
-					message('msg_call_write', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: call.tool_call_id,
-								name: call.name,
-								arguments: call.arguments,
-								position: 0
-							}
-						]
-					})
-				],
-				pending_approval: call,
-				error_code: null
-			}
-		});
-
-		await send('Create this conclusion');
-
-		await expect
-			.element(browserPage.getByText('Finding authoring', { exact: true }))
-			.toBeInTheDocument();
-		await expect.element(browserPage.getByText(statement, { exact: true })).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('evidence_1', { exact: true }))
-			.not.toBeInTheDocument();
-		await expect
-			.element(
-				browserPage.getByText(
-					'Publish this conclusion as a new immutable analysis version. The current system result will remain unchanged.'
-				)
-			)
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Approve and publish Finding' }))
-			.toBeInTheDocument();
-		await expect.element(browserPage.getByLabelText('Message', { exact: true })).toBeDisabled();
-	});
-
 	it('requires approval to save the exact reviewed experiment draft', async () => {
 		const call = pendingCall({
 			name: 'create_paper_experiment_revision',
@@ -4847,112 +4391,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			});
 		}
 	);
-
-	it('presents evidence abstention without implying that a Finding will be created', async () => {
-		const call = pendingCall({
-			name: 'create_finding_version',
-			arguments: {
-				objective_id: 'obj_1',
-				source_analysis_version: 2,
-				statement: null,
-				assertion_strength: null,
-				supporting_evidence_ids: [],
-				contradicting_evidence_ids: [],
-				context_evidence_ids: [],
-				condition_boundary_evidence_ids: [],
-				limitations: ['The reported test conditions are not comparable.'],
-				parent_finding_id: null,
-				abstention_reason: 'no_comparable_evidence'
-			}
-		});
-		installApi({
-			messageTurn: {
-				status: 'approval_required',
-				completion_reason: null,
-				warnings: [],
-				messages: [
-					message('msg_user_1', 'user', 'Record that these results cannot be compared'),
-					message('msg_call_write', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: call.tool_call_id,
-								name: call.name,
-								arguments: call.arguments,
-								position: 0
-							}
-						]
-					})
-				],
-				pending_approval: call,
-				error_code: null
-			}
-		});
-
-		await send('Record that these results cannot be compared');
-
-		await expect
-			.element(
-				browserPage.getByText(
-					'Publish this evidence abstention as a new immutable analysis version without creating a placeholder Finding.'
-				)
-			)
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Approve and publish evidence decision' }))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Approve and publish Finding' }))
-			.not.toBeInTheDocument();
-	});
-
-	it('rejects finding feedback without implying that a review was recorded', async () => {
-		const call = pendingCall({
-			name: 'record_finding_feedback',
-			arguments: {
-				objective_id: 'obj_1',
-				analysis_version: 2,
-				finding_id: 'finding_1',
-				review_status: 'unclear',
-				issue_type: 'none'
-			}
-		});
-		installApi({
-			trajectory: {
-				feedback: [],
-				items: [
-					message('msg_call_write', 'assistant', '', {
-						tool_call_id: null,
-						tool_calls: [
-							{
-								tool_call_id: call.tool_call_id,
-								name: call.name,
-								arguments: call.arguments,
-								position: 0
-							}
-						]
-					})
-				],
-				pending_approval: call
-			},
-			decisionTurn: {
-				status: 'rejected',
-				completion_reason: null,
-				warnings: [],
-				messages: [],
-				pending_approval: null,
-				error_code: null
-			}
-		});
-		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
-		render(Page);
-
-		await browserPage.getByRole('button', { name: 'Reject' }).click();
-
-		await expect
-			.element(browserPage.getByText('The research conclusion review was not recorded.'))
-			.toBeInTheDocument();
-	});
 
 	it('describes starting literature analysis as an approved action without fake arguments', async () => {
 		const call = pendingCall({

@@ -7,11 +7,12 @@ from datetime import datetime, timezone
 from domain.goal import (
     ExperimentPlanRecord,
 )
-from exceptions import ResourceConflictException
+from exceptions import RequestInvalidException, ResourceConflictException
 from infra.persistence.database import AsyncSessionLocal
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence.postgres.models.objective import (
     ObjectiveExperimentPlanORM,
+    ObjectiveExperimentSelectionORM,
 )
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -26,6 +27,7 @@ class ExperimentPlanRepository:
             raise ValueError("use append_plan_revision for a successor revision")
         async with AsyncSessionLocal() as db, db.begin():
             await _validate_source_message(db, plan)
+            await _validate_selection_basis(db, plan)
             row = await db.get(ObjectiveExperimentPlanORM, plan.plan_id)
             if row is not None:
                 existing = ExperimentPlanRecord(
@@ -135,6 +137,7 @@ class ExperimentPlanRepository:
                     },
                 )
             await _validate_source_message(db, plan)
+            await _validate_selection_basis(db, plan)
             row = ObjectiveExperimentPlanORM(
                 plan_id=plan.plan_id,
                 workspace_id=plan.workspace_id,
@@ -270,6 +273,22 @@ class ExperimentPlanRepository:
             return tuple(
                 record for record in records if record.plan_id not in superseded_ids
             )
+
+
+async def _validate_selection_basis(db: AsyncSession, plan: ExperimentPlanRecord) -> None:
+    selection_ids = {
+        selection_id
+        for variable in (plan.structured_plan or {}).get("variables", ())
+        for selection_id in variable.get("basis_selection_ids", ())
+    }
+    if selection_ids:
+        stored = await db.scalars(select(ObjectiveExperimentSelectionORM.selection_id).where(
+            ObjectiveExperimentSelectionORM.workspace_id == plan.workspace_id,
+            ObjectiveExperimentSelectionORM.objective_id == plan.objective_id,
+            ObjectiveExperimentSelectionORM.selection_id.in_(selection_ids),
+        ))
+        if set(stored) != selection_ids:
+            raise RequestInvalidException(data={"code": "experiment_plan_selection_invalid"})
 
 
 async def _validate_source_message(

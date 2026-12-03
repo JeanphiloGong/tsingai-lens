@@ -5,8 +5,7 @@ lower-level runtime or persistence implementations.
 
 ## Scope
 
-- application-level orchestration for Goal, Source, Core, Chat, Evaluation,
-  and Derived flows
+- application-level orchestration for Goal, Source, Core, Chat, and Research flows
 - wiring between controllers and domain or infra concerns
 - workspace-facing workflows that should stay testable above engine level
 
@@ -30,12 +29,10 @@ Inside it, business responsibilities are now grouped as:
   Pipeline Run admission, telemetry, persistence, and recovery; scientific
   workflow ordering stays in owning services
 - [`core/README.md`](core/README.md)
-  Document profiles, Paper Maps, Objectives, Evidence, and Findings
-- [`evaluation/README.md`](evaluation/README.md)
-  Workspace-bound Core/Goal quality evaluation over existing artifacts,
-  gold answers, prediction snapshots, summary scores, and failure records
-- [`derived/README.md`](derived/README.md)
-  Retired parallel projection boundary
+  Document profiles, Paper Maps, Objective discovery, and paper facts
+- [Research Work Item contracts](../docs/specs/research-work-item/README.md)
+  Research Work Items, Agent Tasks, experiment revisions, selections, groups,
+  Findings, and Plans
 
 ## Related Docs
 

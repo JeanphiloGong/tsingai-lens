@@ -10,9 +10,7 @@
 	} from '../../_shared/workspaceDocuments';
 	import { t } from '../../_shared/i18n';
 	import {
-		workspaceFindingDatasetUrl,
 		fetchWorkspaceObjectives,
-		findingGoldDraftUrl,
 		type ObjectiveList
 	} from '../../_shared/researchView';
 	import {
@@ -43,9 +41,6 @@
 	let archiveError = '';
 	let archiveNotice = '';
 	let archivePanelOpen = false;
-	let findingExportDownloading = false;
-	let findingExportError = '';
-	let findingExportNotice = '';
 	const PREPARATION_REQUEST_CONCURRENCY = 3;
 
 	type PreparationProgressSummary = {
@@ -318,30 +313,6 @@
 			archiveError = errorMessage(err);
 		} finally {
 			archiveDownloading = false;
-		}
-	}
-
-	async function downloadFindingExport(kind: 'json' | 'training_jsonl' | 'gold_draft') {
-		if (findingExportDownloading) return;
-		findingExportDownloading = true;
-		findingExportError = '';
-		findingExportNotice = '';
-		try {
-			const isGoldDraft = kind === 'gold_draft';
-			const extension = kind === 'training_jsonl' ? 'jsonl' : 'json';
-			const path =
-				kind === 'gold_draft'
-					? findingGoldDraftUrl(workspaceId)
-					: workspaceFindingDatasetUrl(workspaceId, kind);
-			await downloadBlob(
-				path,
-				`workspace-${workspaceId}-${isGoldDraft ? 'finding-gold-draft' : 'finding-dataset'}.${extension}`
-			);
-			findingExportNotice = $t('overview.currentModel.export.findingDownloaded');
-		} catch (err) {
-			findingExportError = errorMessage(err);
-		} finally {
-			findingExportDownloading = false;
 		}
 	}
 
@@ -643,47 +614,6 @@
 					{/if}
 					{#if archiveNotice}<p class="export-success" role="status">{archiveNotice}</p>{/if}
 					{#if archiveError}<p class="export-error" role="alert">{archiveError}</p>{/if}
-					<div class="export-finding-section">
-						<div>
-							<strong>{$t('overview.currentModel.export.findingTitle')}</strong>
-							<p>{$t('overview.currentModel.export.findingLead')}</p>
-						</div>
-						<div class="export-panel__actions">
-							<button
-								class="btn btn--ghost btn--small"
-								type="button"
-								disabled={findingExportDownloading}
-								on:click={() => downloadFindingExport('json')}
-							>
-								{$t('overview.currentModel.export.downloadFindingJson')}
-							</button>
-							<button
-								class="btn btn--ghost btn--small"
-								type="button"
-								disabled={findingExportDownloading}
-								on:click={() => downloadFindingExport('training_jsonl')}
-							>
-								{$t('overview.currentModel.export.downloadFindingJsonl')}
-							</button>
-							<button
-								class="btn btn--ghost btn--small"
-								type="button"
-								disabled={findingExportDownloading}
-								on:click={() => downloadFindingExport('gold_draft')}
-							>
-								{$t('overview.currentModel.export.downloadGoldDraft')}
-							</button>
-							{#if findingExportDownloading}<span class="export-status" role="status"
-									>{$t('overview.currentModel.export.findingDownloading')}</span
-								>{/if}
-						</div>
-						{#if findingExportNotice}<p class="export-success" role="status">
-								{findingExportNotice}
-							</p>{/if}
-						{#if findingExportError}<p class="export-error" role="alert">
-								{findingExportError}
-							</p>{/if}
-					</div>
 				</div>{/if}
 		</details>
 	{/if}
@@ -841,17 +771,6 @@
 	.export-success {
 		margin: 0;
 		color: var(--success-text, #256346) !important;
-	}
-
-	.export-finding-section {
-		display: grid;
-		gap: 10px;
-		padding-top: 12px;
-		border-top: 1px solid var(--border-default);
-	}
-
-	.export-finding-section strong {
-		font-size: 13px;
 	}
 
 	.overview-heading,

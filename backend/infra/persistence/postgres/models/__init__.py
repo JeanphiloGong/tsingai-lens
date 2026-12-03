@@ -33,14 +33,11 @@ from infra.persistence.postgres.models.training_data import (
 )
 from infra.persistence.postgres.models.evaluation import EvaluationGoldSetORM, EvaluationPredictionSnapshotORM, EvaluationRunORM
 from infra.persistence.postgres.models.finding import (
-    FindingCurationORM,
-    FindingFeedbackORM,
     ExperimentFindingORM,
     FindingComparisonGroupORM,
     FindingSelectionORM,
 )
 from infra.persistence.postgres.models.objective import (
-    ObjectiveAnalysisLegacyCheckpointORM,
     ObjectiveAnalysisORM,
     ObjectiveResearchORM,
     ObjectiveExperimentPlanORM,
@@ -92,10 +89,7 @@ __all__ = [
     "ExperimentMeasurementResultORM",
     "ExperimentTestConditionORM",
     "ExperimentalVariantORM",
-    "FindingCurationORM",
-    "FindingFeedbackORM",
     "ObjectiveAnalysisORM",
-    "ObjectiveAnalysisLegacyCheckpointORM",
     "ObjectiveExperimentSelectionORM",
     "ObjectiveExperimentPlanORM",
     "ObjectiveResearchORM",

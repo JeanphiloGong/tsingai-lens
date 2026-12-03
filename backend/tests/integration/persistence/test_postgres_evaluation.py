@@ -78,7 +78,7 @@ async def test_postgres_evaluation_repository_preserves_lineage_and_scope(
         target_layer="core",
         fact_source="objective_first",
         system_context={"model": "qwen"},
-        artifact_counts={"objective_evidence_units": 1},
+        artifact_counts={"paper_experiment_revisions": 1},
         items=(
             EvaluationPredictionItem(
                 item_id="pred-1",

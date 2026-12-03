@@ -1,108 +1,32 @@
+"""Research Objective discovery records and lineage rules."""
+
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field, replace
-from datetime import datetime
+from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha1
 from typing import Any, Final, Iterable, Mapping
 
-from domain.core.scientific_fact import (
-    ScientificComparison,
-    ScientificContext,
-    ScientificResult,
-    ScientificVariable,
+from research.discovery.domain.paper_map import (
+    PaperResearchMap,
+    PaperResearchRelationship,
+    PaperResearchScope,
+    PaperResearchSignal,
+    PaperResearchSourceRef,
+    PaperSourceUnitCoverage,
+    PaperSourceUnitCoverageStatus,
+    PreparedDocumentInput,
+    build_paper_research_relationship,
+    build_paper_research_scope,
+    build_paper_research_scope_id,
+    build_paper_research_signal,
 )
+from research.discovery.domain.review_map import ReviewKnowledgeItem, ReviewSynthesisMap
+from research.domain.objective import ResearchObjective
 
-PAPER_RELEVANCE_VALUES: Final[frozenset[str]] = frozenset(
-    {"high", "medium", "low", "irrelevant", "uncertain"}
-)
-PAPER_ROLE_VALUES: Final[frozenset[str]] = frozenset(
-    {
-        "primary_experiment",
-        "supporting_method",
-        "supporting_background",
-        "review",
-        "modeling_only",
-        "irrelevant",
-        "mixed",
-        "uncertain",
-    }
-)
-PAPER_CONTRIBUTION_STATUSES: Final[frozenset[str]] = frozenset(
-    {"pending", "analyzed", "excluded", "failed"}
-)
-PAPER_EVIDENCE_DISPOSITIONS: Final[frozenset[str]] = frozenset(
-    {
-        "excluded",
-        "no_routable_evidence",
-        "no_grounded_evidence",
-        "coverage_incomplete",
-        "extraction_failed",
-        "no_comparable_evidence",
-        "comparable_evidence",
-    }
-)
-SOURCE_KIND_VALUES: Final[frozenset[str]] = frozenset(
-    {"text_window", "table", "figure"}
-)
-EVIDENCE_ROLE_VALUES: Final[frozenset[str]] = frozenset(
-    {
-        "direct_result",
-        "condition_context",
-        "mechanism_context",
-        "baseline_context",
-        "comparison_context",
-        "background_context",
-        "contradictory_result",
-        "irrelevant",
-    }
-)
-EVIDENCE_ATTRIBUTION_SCOPES: Final[frozenset[str]] = frozenset(
-    {
-        "isolated_effect",
-        "joint_effect",
-        "association_only",
-        "descriptive_only",
-        "not_attributable",
-    }
-)
-EVIDENCE_STATUS_VALUES: Final[frozenset[str]] = frozenset(
-    {
-        "comparable",
-        "association_only",
-        "descriptive",
-        "needs_context",
-        "non_comparable",
-        "extraction_failed",
-    }
-)
-EVIDENCE_RESOLUTION_STATUS_VALUES: Final[frozenset[str]] = frozenset(
-    {"resolved", "partial", "unresolved", "skipped", "unknown"}
-)
-EVIDENCE_ORIGINS: Final[frozenset[str]] = frozenset(
-    {"system_generated", "human_authored", "human_revised", "agent_authored"}
-)
-OBJECTIVE_CONFIRMATION_STATUSES: Final[frozenset[str]] = frozenset(
-    {"candidate", "confirmed"}
-)
-OBJECTIVE_ORIGINS: Final[frozenset[str]] = frozenset(
-    {"system_discovered", "chat_assisted"}
-)
-OBJECTIVE_DERIVATION_BASIS_KINDS: Final[frozenset[str]] = frozenset(
-    {"finding", "evidence_gap", "paper_contribution"}
-)
-OBJECTIVE_EVIDENCE_STATES: Final[frozenset[str]] = frozenset(
-    {"candidate", "selected", "extracted", "rejected", "failed"}
-)
-OBJECTIVE_EVIDENCE_STATE_TRANSITIONS: Final[dict[str, frozenset[str]]] = {
-    "candidate": frozenset({"selected", "rejected", "failed"}),
-    "selected": frozenset({"extracted", "rejected", "failed"}),
-    "extracted": frozenset(),
-    "rejected": frozenset(),
-    "failed": frozenset(),
-}
+
 _QUESTION_SIGNAL_TERMS: Final[tuple[str, ...]] = (
     "how ",
     "what ",
@@ -127,9 +51,6 @@ _QUESTION_SIGNAL_TERMS: Final[tuple[str, ...]] = (
     "improve",
 )
 _SLUG_NON_WORD_PATTERN = re.compile(r"[^a-z0-9]+")
-_PAPER_RESEARCH_SOURCE_KINDS = frozenset(
-    {"document", "block", "table", "table_row", "figure"}
-)
 
 
 class PaperStudyDispositionStatus(StrEnum):
@@ -170,486 +91,6 @@ class PaperStudyDisposition:
         elif self.objective_id or self.reason:
             raise ValueError("pending paper study disposition cannot have a result")
 
-
-@dataclass(frozen=True)
-class InspectedObjectiveSourceRef:
-    """Canonical Source identity inspected while evaluating one Objective."""
-
-    source_kind: str
-    source_ref: str
-    source_digest: str | None = None
-
-
-@dataclass(frozen=True)
-class PaperContribution:
-    workspace_id: str
-    objective_id: str
-    analysis_version: int
-    document_id: str
-    analysis_status: str
-    relevance: str
-    paper_role: str
-    contribution_summary: str | None
-    material_match: tuple[str, ...]
-    changed_variables: tuple[str, ...]
-    measured_property_scope: tuple[str, ...]
-    test_environment_scope: tuple[str, ...]
-    exclusion_reason: str | None
-    warnings: tuple[str, ...]
-    confidence: float
-    evidence_disposition: str | None = None
-    routed_source_count: int | None = None
-    extracted_source_count: int | None = None
-    comparable_evidence_count: int | None = None
-    failed_source_count: int | None = None
-    # Optional so persisted contributions from pre-coverage versions remain
-    # readable. New analyses always populate this count.
-    uninspected_source_count: int | None = None
-    evidence_disposition_reason: str | None = None
-    evidence_status_counts: tuple[tuple[str, int], ...] = ()
-    inspected_source_refs: tuple[InspectedObjectiveSourceRef, ...] = ()
-
-    def __post_init__(self) -> None:
-        if not all(
-            value
-            for value in (self.workspace_id, self.objective_id, self.document_id)
-        ):
-            raise ValueError("paper contribution requires scoped identity")
-        if self.analysis_version < 1:
-            raise ValueError("paper contribution requires positive analysis_version")
-        if self.analysis_status in {"excluded", "failed"} and not (
-            self.exclusion_reason
-            or self.warnings
-            or self.evidence_disposition_reason
-        ):
-            raise ValueError(
-                "excluded or failed paper contribution requires a reason or warning"
-            )
-        seen_sources: set[tuple[str, str]] = set()
-        for source in self.inspected_source_refs:
-            identity = (source.source_kind, source.source_ref)
-            if identity in seen_sources:
-                raise ValueError(
-                    f"duplicate inspected Source: {source.source_kind}/{source.source_ref}"
-                )
-            seen_sources.add(identity)
-        self._validate_evidence_accounting()
-        if self.uninspected_source_count is not None and self.uninspected_source_count < 0:
-            raise ValueError("uninspected source count cannot be negative")
-        for status, count in self.evidence_status_counts:
-            if status not in EVIDENCE_STATUS_VALUES:
-                raise ValueError(f"unsupported evidence status: {status}")
-            if count < 0:
-                raise ValueError("evidence status counts cannot be negative")
-
-    def _validate_evidence_accounting(self) -> None:
-        values = (
-            self.evidence_disposition,
-            self.routed_source_count,
-            self.extracted_source_count,
-            self.comparable_evidence_count,
-            self.failed_source_count,
-        )
-        if not any(value is not None for value in values):
-            return
-        if not all(value is not None for value in values):
-            raise ValueError(
-                "paper evidence disposition and counts must be all present or all absent"
-            )
-        if self.evidence_disposition not in PAPER_EVIDENCE_DISPOSITIONS:
-            raise ValueError(
-                "unsupported paper evidence disposition: "
-                f"{self.evidence_disposition}"
-            )
-        counts = (
-            self.routed_source_count,
-            self.extracted_source_count,
-            self.comparable_evidence_count,
-            self.failed_source_count,
-        )
-        if any(count is None or count < 0 for count in counts):
-            raise ValueError("paper evidence counts cannot be negative")
-        routed = self.routed_source_count or 0
-        extracted = self.extracted_source_count or 0
-        comparable = self.comparable_evidence_count or 0
-        failed = self.failed_source_count or 0
-        uninspected = self.uninspected_source_count or 0
-        if extracted > routed or failed > routed:
-            raise ValueError(
-                "extracted and failed source counts cannot exceed routed sources"
-            )
-        disposition = self.evidence_disposition
-        if disposition == "excluded":
-            if self.analysis_status != "excluded" or any(counts) or uninspected:
-                raise ValueError("excluded evidence disposition requires zero counts")
-            return
-        if disposition == "coverage_incomplete":
-            if self.analysis_status != "analyzed" or uninspected <= 0:
-                raise ValueError(
-                    "coverage_incomplete disposition requires uninspected sources"
-                )
-            if not self.evidence_disposition_reason:
-                raise ValueError(
-                    "coverage_incomplete disposition requires an evidence reason"
-                )
-            return
-        if disposition == "extraction_failed":
-            if (
-                self.analysis_status != "failed"
-                or routed == 0
-                or extracted != 0
-                or comparable != 0
-                or failed == 0
-            ):
-                raise ValueError(
-                    "extraction_failed disposition requires failed routed sources"
-                )
-        elif self.analysis_status != "analyzed":
-            raise ValueError(
-                "non-excluded evidence disposition requires analyzed paper status"
-            )
-        if disposition == "no_routable_evidence" and (any(counts) or uninspected):
-            raise ValueError("no_routable_evidence disposition requires zero counts")
-        if disposition == "no_grounded_evidence" and (
-            routed == 0
-            or extracted != 0
-            or comparable != 0
-            or failed != 0
-            or uninspected != 0
-        ):
-            raise ValueError(
-                "no_grounded_evidence disposition requires inspected routed Sources "
-                "without extracted Evidence"
-            )
-        if disposition == "no_grounded_evidence" and (
-            len(self.inspected_source_refs) != routed
-        ):
-            raise ValueError(
-                "no_grounded_evidence disposition must identify every inspected Source"
-            )
-        if disposition == "no_comparable_evidence" and (
-            routed == 0 or comparable != 0
-        ):
-            raise ValueError(
-                "no_comparable_evidence disposition requires routed sources"
-            )
-        if disposition == "comparable_evidence" and (
-            extracted == 0 or comparable == 0
-        ):
-            raise ValueError(
-                "comparable_evidence disposition requires comparable Evidence"
-            )
-        if disposition in {
-            "no_routable_evidence",
-            "no_grounded_evidence",
-            "extraction_failed",
-            "no_comparable_evidence",
-        } and not self.evidence_disposition_reason:
-            raise ValueError(
-                f"{disposition} disposition requires an evidence reason"
-            )
-
-    @property
-    def key(self) -> tuple[str, str, int, str]:
-        return (
-            self.workspace_id,
-            self.objective_id,
-            self.analysis_version,
-            self.document_id,
-        )
-
-
-@dataclass(frozen=True)
-class ObjectiveEvidence:
-    workspace_id: str
-    objective_id: str
-    analysis_version: int
-    evidence_id: str
-    document_id: str
-    source_kind: str
-    source_ref: str
-    source_excerpt: str
-    page_numbers: tuple[int, ...]
-    related_source_refs: tuple[dict[str, Any], ...]
-    evidence_role: str
-    selection_status: str
-    selection_reason: str | None
-    changed_variables: tuple[ScientificVariable, ...]
-    comparison: ScientificComparison | None
-    reported_result: ScientificResult | None
-    attribution_scope: str
-    scientific_context: ScientificContext
-    resolution_status: str
-    failure_reason: str | None
-    confidence: float
-    related_source_refs_explicit: bool = field(
-        default=False,
-        repr=False,
-        compare=False,
-    )
-    origin: str = "system_generated"
-    source_analysis_version: int | None = None
-    supersedes_evidence_id: str | None = None
-    superseded_by_evidence_id: str | None = None
-    created_by_user_id: str | None = None
-    created_by_tool_call_id: str | None = None
-    created_at: datetime | None = None
-    authoring_note: str | None = None
-    # Scientific review observations are advisory in authored Deep Path
-    # records. They remain attached to the immutable Evidence version so the
-    # reviewer can see why the record may need attention.
-    warnings: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        if not all(
-            value
-            for value in (
-                self.workspace_id,
-                self.objective_id,
-                self.evidence_id,
-                self.document_id,
-                self.source_ref,
-                self.source_excerpt,
-            )
-        ):
-            raise ValueError("objective evidence requires scoped identity and source")
-        if self.analysis_version < 1:
-            raise ValueError("objective evidence requires positive analysis_version")
-        if self.source_analysis_version is not None and self.source_analysis_version < 1:
-            raise ValueError("objective evidence source version must be positive")
-        if self.supersedes_evidence_id == self.evidence_id:
-            raise ValueError("objective evidence cannot supersede itself")
-        if self.superseded_by_evidence_id == self.evidence_id:
-            raise ValueError("objective evidence cannot be superseded by itself")
-        if self.origin == "system_generated" and any(
-            value is not None
-            for value in (
-                self.supersedes_evidence_id,
-                self.created_by_user_id,
-                self.created_by_tool_call_id,
-                self.authoring_note,
-            )
-        ):
-            raise ValueError("system-generated evidence cannot contain authoring provenance")
-        if self.origin == "agent_authored":
-            if not self.created_by_user_id or not self.created_by_tool_call_id:
-                raise ValueError(
-                    "agent-authored evidence requires user and tool-call provenance"
-                )
-            if self.created_at is None:
-                raise ValueError("authored evidence requires creation time")
-        elif self.origin != "system_generated":
-            if self.source_analysis_version is None or not self.created_by_user_id:
-                raise ValueError(
-                    "authored evidence requires source version and authenticated creator"
-                )
-            if self.created_at is None:
-                raise ValueError("authored evidence requires creation time")
-        if self.origin == "human_revised" and not self.supersedes_evidence_id:
-            raise ValueError("revised evidence requires supersession lineage")
-        if self.selection_status == "failed" and not self.failure_reason:
-            raise ValueError("failed objective evidence requires failure_reason")
-        if self.selection_status == "extracted":
-            if self.resolution_status not in {"resolved", "partial"}:
-                raise ValueError("extracted evidence must be resolved or partial")
-            if not self._has_scientific_content():
-                raise ValueError("extracted evidence requires scientific content")
-        self._validate_attribution(
-            evidence_role=self.evidence_role,
-            selection_status=self.selection_status,
-            attribution_scope=self.attribution_scope,
-            has_reported_result=self.reported_result is not None,
-            comparison_comparable=(self.comparison.comparable if self.comparison else None),
-            comparison_axes=self.comparison.axis_names if self.comparison else (),
-            changed_variables=self.changed_variables,
-        )
-
-    @property
-    def key(self) -> tuple[str, str, int, str]:
-        return (
-            self.workspace_id,
-            self.objective_id,
-            self.analysis_version,
-            self.evidence_id,
-        )
-
-    @property
-    def supports_finding(self) -> bool:
-        return (
-            self.selection_status == "extracted"
-            and self.resolution_status in {"resolved", "partial"}
-            and self.evidence_role
-            not in {"background_context", "irrelevant"}
-        )
-
-    @property
-    def eligible_for_finding_authoring(self) -> bool:
-        # Historical Findings retain their original, structurally valid Evidence.
-        return self.supports_finding and self.superseded_by_evidence_id is None
-
-    @property
-    def evidence_status(self) -> str:
-        """Return the scientific disposition a researcher can act on.
-
-        This is deliberately derived from source-backed fields.  Technical
-        failure, missing context, and non-comparability remain distinct from a
-        valid cross-paper comparison.
-        """
-        if self.selection_status == "failed":
-            return "extraction_failed"
-        if self.selection_status in {"candidate", "selected"}:
-            return "needs_context"
-        if (
-            self.reported_result is not None
-            and self.reported_result.result_kind
-            in {"predicted", "simulated", "modeled"}
-        ):
-            return "descriptive"
-        if self.comparison is not None and not self.comparison.comparable:
-            return "non_comparable"
-        if (
-            self.reported_result is not None
-            and self.attribution_scope in {"isolated_effect", "joint_effect"}
-            and self.comparison is not None
-            and self.comparison.comparable
-            and self.resolution_status in {"resolved", "partial"}
-            and all(
-                variable.baseline_value is not None
-                and variable.target_value is not None
-                for variable in self.changed_variables
-            )
-        ):
-            return "comparable"
-        if self.reported_result is not None:
-            if self.attribution_scope == "descriptive_only":
-                return "descriptive"
-            if self.attribution_scope == "association_only" or self.changed_variables:
-                return "association_only"
-            return "descriptive"
-        return "needs_context"
-
-    @property
-    def evidence_status_reason(self) -> str:
-        if self.evidence_status == "extraction_failed":
-            return self.failure_reason or "Technical extraction failure."
-        if self.evidence_status == "non_comparable":
-            return "; ".join(self.comparison.incomparability_reasons) if self.comparison else "Source conditions cannot be compared."
-        if self.evidence_status == "comparable":
-            return "Source-backed variables, comparison endpoints, and outcome are complete."
-        if self.evidence_status == "association_only":
-            return "The Source supports an observed relationship but not a complete isolated comparison."
-        if self.evidence_status == "descriptive":
-            if (
-                self.reported_result is not None
-                and self.reported_result.result_kind
-                in {"predicted", "simulated", "modeled"}
-            ):
-                return "The Source reports a model or predicted result, not an experimental measurement."
-            return "The Source reports an outcome without a source-local comparison."
-        return self.selection_reason or "Relevant Source retained while same-paper context is needed."
-
-    def select(
-        self,
-        *,
-        evidence_role: str,
-        reason: str | None = None,
-    ) -> "ObjectiveEvidence":
-        if evidence_role not in EVIDENCE_ROLE_VALUES:
-            raise ValueError(f"unsupported objective evidence role: {evidence_role}")
-        return self._transition(
-            "selected",
-            evidence_role=evidence_role,
-            selection_reason=reason,
-        )
-
-    def mark_extracted(self, **scientific_content: Any) -> "ObjectiveEvidence":
-        """Apply already parsed scientific values without rebuilding source identity."""
-        scientific_content.pop("selection_status", None)
-        scientific_content.setdefault("resolution_status", "resolved")
-        scientific_content["failure_reason"] = None
-        return self._transition("extracted", **scientific_content)
-
-    def reject(self, reason: str) -> "ObjectiveEvidence":
-        if not reason.strip():
-            raise ValueError("rejected evidence requires reason")
-        return self._transition(
-            "rejected",
-            selection_reason=reason,
-        )
-
-    def fail(self, reason: str) -> "ObjectiveEvidence":
-        if not reason.strip():
-            raise ValueError("failed evidence requires reason")
-        return self._transition(
-            "failed",
-            failure_reason=reason,
-        )
-
-    def _transition(self, target: str, **changes: Any) -> "ObjectiveEvidence":
-        if target not in OBJECTIVE_EVIDENCE_STATE_TRANSITIONS[self.selection_status]:
-            raise ValueError(
-                "invalid objective evidence transition: "
-                f"{self.selection_status} -> {target}"
-            )
-        return replace(self, selection_status=target, **changes)
-
-    def _has_scientific_content(self) -> bool:
-        return bool(
-            self.changed_variables
-            or self.comparison
-            or self.reported_result
-            or self.scientific_context.has_content
-        )
-
-    @staticmethod
-    def _validate_attribution(
-        *,
-        evidence_role: str,
-        selection_status: str,
-        attribution_scope: str,
-        has_reported_result: bool,
-        comparison_comparable: bool | None,
-        comparison_axes: Iterable[str],
-        changed_variables: tuple[ScientificVariable, ...],
-    ) -> None:
-        names = [item.name.casefold() for item in changed_variables]
-        if len(names) != len(set(names)):
-            raise ValueError("objective evidence changed variables must be unique")
-        result_role = evidence_role in {"direct_result", "contradictory_result"}
-        if selection_status == "extracted" and result_role:
-            if not has_reported_result:
-                raise ValueError("result evidence requires one reported result")
-        if not result_role and has_reported_result:
-            raise ValueError("context evidence cannot report an experimental result")
-        if not result_role and attribution_scope in {
-            "isolated_effect",
-            "joint_effect",
-        }:
-            raise ValueError("context evidence cannot claim experimental attribution")
-        if comparison_comparable is False:
-            if attribution_scope != "not_attributable":
-                raise ValueError("incomparable evidence cannot be attributed")
-        if attribution_scope not in {"isolated_effect", "joint_effect"}:
-            return
-        if comparison_comparable is not True:
-            raise ValueError("experimental attribution requires a comparable comparison")
-        variable_names = {item.name.casefold() for item in changed_variables}
-        axis_names = {item.casefold() for item in comparison_axes}
-        if variable_names != axis_names:
-            raise ValueError("comparison axes must match all changed variables")
-        if any(
-            item.baseline_value is None or item.target_value is None
-            for item in changed_variables
-        ):
-            raise ValueError("experimental attribution requires baseline and target values")
-        if any(
-            item.baseline_value == item.target_value for item in changed_variables
-        ):
-            raise ValueError("experimental attribution requires changed variable values")
-        if attribution_scope == "isolated_effect" and len(variable_names) != 1:
-            raise ValueError("isolated effect requires exactly one changed variable")
-        if attribution_scope == "joint_effect" and len(variable_names) < 2:
-            raise ValueError("joint effect requires at least two changed variables")
 
 
 @dataclass(frozen=True)
@@ -847,34 +288,26 @@ def _scoped_id(prefix: str, *parts: Any) -> str:
     return f"{prefix}_{digest}"
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# Discovery Paper Map models are owned by research.discovery.domain.
-from research.discovery.domain.paper_map import (
-    PaperResearchMap,
-    PaperResearchRelationship,
-    PaperResearchScope,
-    PaperResearchSignal,
-    PaperResearchSourceRef,
-    PaperSourceUnitCoverage,
-    PaperSourceUnitCoverageStatus,
-    PreparedDocumentInput,
-    build_paper_research_relationship,
-    build_paper_research_scope,
-    build_paper_research_scope_id,
-    build_paper_research_signal,
-)
-from research.discovery.domain.review_map import ReviewKnowledgeItem, ReviewSynthesisMap
+__all__ = [
+    "ObjectiveFactSet",
+    "PaperStudyDisposition",
+    "PaperStudyDispositionStatus",
+    "PaperResearchMap",
+    "PaperResearchRelationship",
+    "PaperResearchScope",
+    "PaperResearchSignal",
+    "PaperResearchSourceRef",
+    "PaperSourceUnitCoverage",
+    "PaperSourceUnitCoverageStatus",
+    "PreparedDocumentInput",
+    "build_paper_research_relationship",
+    "build_paper_research_scope",
+    "build_paper_research_scope_id",
+    "build_paper_research_signal",
+    "ReviewKnowledgeItem",
+    "ReviewSynthesisMap",
+    "build_research_objective_id",
+    "is_question_shaped_objective",
+    "normalize_objective_terms",
+    "_scoped_id",
+]

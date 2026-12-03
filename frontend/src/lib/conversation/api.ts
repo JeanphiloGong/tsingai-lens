@@ -197,6 +197,7 @@ export async function branchChatMessage(
 	messageId: string,
 	requestId: string,
 	message: string | undefined,
+	modelConnectionId: string,
 	signal?: AbortSignal,
 	mode: 'revise' | 'continue' = 'revise'
 ) {
@@ -205,7 +206,11 @@ export async function branchChatMessage(
 		`${conversationPath(conversationId)}/messages/${encodeURIComponent(messageId)}/${action}`,
 		{
 			signal, method: 'POST',
-			body: JSON.stringify({ request_id: requestId, ...(mode === 'revise' ? { message } : {}) })
+			body: JSON.stringify({
+				request_id: requestId,
+				model_connection_id: modelConnectionId,
+				...(mode === 'revise' ? { message } : {})
+			})
 		}
 	)) as AcceptedTask;
 }

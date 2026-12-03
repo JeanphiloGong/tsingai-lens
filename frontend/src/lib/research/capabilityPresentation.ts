@@ -21,18 +21,6 @@ export function capabilityName(toolName: string | null, translate: Translate) {
 			return translate('researchAgent.capability.researchProcess');
 		case 'start_research_process':
 			return translate('researchAgent.capability.startResearchProcess');
-		case 'query_published_findings':
-			return translate('researchAgent.capability.findings');
-		case 'inspect_published_finding':
-			return translate('researchAgent.capability.findingReview');
-		case 'record_finding_feedback':
-			return translate('researchAgent.capability.findingFeedback');
-		case 'curate_finding':
-			return translate('researchAgent.capability.findingCuration');
-		case 'create_finding_draft':
-			return translate('researchAgent.capability.findingDraft');
-		case 'create_finding_version':
-			return translate('researchAgent.capability.findingAuthoring');
 		case 'propose_paper_experiment_draft':
 			return translate('researchAgent.capability.paperExperimentDraft');
 		case 'create_paper_experiment_revision':
@@ -216,33 +204,6 @@ export function resultSummary(message: ConversationMessage, toolName: string | n
 				return translate('researchAgent.capability.researchProcessUnavailable');
 		}
 	}
-	if (name === 'query_published_findings') {
-		if (result.data.scientific_absence === true)
-			return translate('researchAgent.capability.absence');
-		return translate('researchAgent.capability.findingCount', {
-			findings: numberValue(result.data, 'finding_count'),
-			evidence: numberValue(result.data, 'evidence_count')
-		});
-	}
-	if (name === 'inspect_published_finding') {
-		return translate('researchAgent.capability.findingEvidenceCount', {
-			count: numberValue(result.data, 'evidence_total')
-		});
-	}
-	if (name === 'record_finding_feedback') {
-		return translate('researchAgent.capability.feedbackRecorded');
-	}
-	if (name === 'curate_finding') {
-		return translate('researchAgent.capability.curationRecorded');
-	}
-	if (name === 'create_finding_version') {
-		return result.data.finding
-			? translate('researchAgent.capability.findingPublished')
-			: translate('researchAgent.capability.findingAbstentionPublished');
-	}
-	if (name === 'create_finding_draft') {
-		return translate('researchAgent.capability.findingDraftReady');
-	}
 	if (name === 'propose_paper_experiment_draft') {
 		return translate('researchAgent.capability.paperExperimentDraftReady');
 	}
@@ -270,14 +231,6 @@ export function resultSummary(message: ConversationMessage, toolName: string | n
 	}
 	if (name === 'create_research_plan') {
 		return translate('researchAgent.capability.researchPlanSaved');
-	}
-	if (name === 'assess_objective_quality') {
-		return translate('researchAgent.capability.qualitySummary', {
-			findings: numberValue(result.data, 'finding_count'),
-			evidence: numberValue(result.data, 'total_evidence_count'),
-			gaps: numberValue(result.data, 'scientific_gap_count'),
-			failures: numberValue(result.data, 'technical_failure_count')
-		});
 	}
 	if (name === 'preview_research_scope') {
 		const counts = result.data.scope_counts as Record<string, unknown> | undefined;

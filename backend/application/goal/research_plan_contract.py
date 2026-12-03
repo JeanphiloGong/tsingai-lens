@@ -22,7 +22,7 @@ class ResearchPlanVariable(BaseModel):
     role: PlanVariableRole
     planned_values: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=12)
     basis: PlanVariableBasis
-    basis_evidence_ids: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=12)
+    basis_selection_ids: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=12)
 
     @field_validator("planned_values")
     @classmethod
@@ -36,16 +36,16 @@ class ResearchPlanVariable(BaseModel):
                 result.append(value)
         return result
 
-    @field_validator("basis_evidence_ids")
+    @field_validator("basis_selection_ids")
     @classmethod
-    def _deduplicate_evidence_ids(cls, values: list[str]) -> list[str]:
+    def _deduplicate_selection_ids(cls, values: list[str]) -> list[str]:
         return list(dict.fromkeys(values))
 
     @model_validator(mode="after")
     def _require_literature_basis(self) -> "ResearchPlanVariable":
-        if self.basis == "literature_derived" and not self.basis_evidence_ids:
+        if self.basis == "literature_derived" and not self.basis_selection_ids:
             raise ValueError(
-                "literature-derived plan variables require at least one Evidence ID"
+                "literature-derived plan variables require at least one experiment selection ID"
             )
         return self
 

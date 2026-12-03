@@ -1,5 +1,5 @@
 from infra.persistence.postgres.models.workspace import WorkspaceORM
-from domain.source.workspace import Workspace
+from workspace.domain.workspace import Workspace
 
 
 def test_workspace_is_the_persisted_ownership_boundary() -> None:

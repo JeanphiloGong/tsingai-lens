@@ -29,12 +29,19 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import URL
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "b71000000008"
+HEAD_REVISION = "20261207_0117"
 IDENTITY_REVISION = "20261104_0099"
 # Keep historical rollback cases before the irreversible PostgreSQL identity cutover.
 PRE_IDENTITY_REVISION = "20261102_0098"
 POSTGRES_IDENTIFIER_LIMIT = 63
 AFTER_IDENTITY_TABLES = {
+    "research_work_items",
+    "research_work_item_tasks",
+    "research_work_item_revisions",
+    "sft_export_runs",
+    "training_data_candidates",
+    "training_data_feedback_events",
+    "training_data_jobs",
     "agent_tasks",
     "agent_operations",
     "agent_task_steps",
@@ -48,6 +55,7 @@ def _expected_pre_identity_tables() -> list[str]:
     tables.discard("workspaces")
     tables.add("collections")
     historical_tables = {
+        "finding_curation_records", "finding_feedback_records", "objective_analysis_legacy_checkpoints",
         "analysis_jobs", "chat_message_feedback", "chat_sessions", "chat_tool_calls",
         "feedback_analysis_results", "feedback_annotations", "feedback_cases",
         "feedback_dataset_exports", "feedback_dataset_migration_runs",

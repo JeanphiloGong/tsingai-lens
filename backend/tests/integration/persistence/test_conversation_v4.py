@@ -99,11 +99,11 @@ async def test_conversation_commands_tree_and_fork(
         )
         retry_b = await client.post(
             f"{BASE}/{conversation_id}/messages/{question.message_id}/regenerations",
-            json={},
+            json={"model_connection_id": "lab-b"},
         )
         edited = await client.post(
             f"{BASE}/{conversation_id}/messages/{question.message_id}/edits",
-            json={"message": "Compare only matched heat treatments."},
+            json={"message": "Compare only matched heat treatments.", "model_connection_id": "lab-c"},
         )
         assert retry_a.status_code == retry_b.status_code == edited.status_code == 200
         task_ids = {
@@ -114,6 +114,10 @@ async def test_conversation_commands_tree_and_fork(
         assert len(task_ids) == 3
 
         edited_task = edited.json()["data"]
+        async with postgres_session_factory() as db:
+            for result, model in ((retry_a, None), (retry_b, "lab-b"), (edited, "lab-c")):
+                task = await db.get(AgentTaskORM, result.json()["data"]["task_id"])
+                assert task.model_connection_id == model
         current = (await client.get(path)).json()["data"]
         assert current["conversation"]["current_task_id"] == edited_task["task_id"]
         assert current["conversation"]["path_revision"] == 4

@@ -45,8 +45,7 @@ flowchart LR
     PE --> SEL[ObjectiveExperimentSelection]
     SEL -->|when cross-paper comparison is needed| CG[ComparisonGroup]
     SEL --> F[Experiment Finding]
-    F --> E[Evidence compatibility projection]
-    F --> V[Human feedback / curation]
+    F --> SR[SourceReference projection]
     F --> X[Optional experiment plan]
     U --> H[Chat session and tool trajectory]
     H --> R
@@ -96,9 +95,8 @@ class is in `infra/persistence/postgres/models`.
 | Triage papers and discover Objectives | `application/core/document_profiles`, `application/core/objectives/discovery`, `application/core/objectives` | `workspaces`, `document_preparations`, `research_objectives` | Workspace-owned discovery state, current paper triage, embedded navigation-map cache, selected inputs, and Objective candidates. |
 | Inspect experiments and compare papers | `application/core/objectives`, `application/core/paper_facts` | `paper_experiment`, `objective_experiment_selection`, `comparison_group`, `experiment_finding`, `objective_analyses` | Automatic analysis stores immutable experiment revisions, explicit selections, optional cross-paper groups, and Finding references. `paper_facts` is an extraction helper, not a separate persisted aggregate. |
 | Run workspace-bound Agent Chat | `conversation/`, `agent_core/`, `conversation/agent/`, `research/agent/` | `chat_conversations`, `chat_messages`, `agent_tasks`, `agent_operations` | Auditable conversation, capability calls, approval decisions, embedded structured results, and selected Source context. |
-| Assess an answer's usefulness | `conversation/feedback/` | `chat_message_feedback` | One mutable user assessment of a saved answer, separate from scientific Finding review and model context. |
+| Assess an answer's usefulness | `conversation/feedback/` | `chat_message_feedback` | One mutable user assessment of a saved answer, separate from scientific result data and model context. |
 | Plan a follow-up experiment | `application/goal`, `controllers/goal` | `objective_experiment_plans` | Objective-scoped plan revisions with Source/Finding links and author provenance. |
-| Review and evaluate outputs | `application/evaluation`, `controllers/core/finding_review` | `finding_feedback_records`, `finding_curation_records`, `evaluation_gold_sets`, `evaluation_prediction_snapshots`, `evaluation_runs` | Human review of exact Finding versions and reproducible prediction/gold evaluation lineage. Evaluation items, scores, and failures remain inside their aggregate payloads. |
 
 ### Why the remaining tables stay separate
 
@@ -113,7 +111,6 @@ count. The remaining tables are separate for these concrete reasons:
 | `pipeline_runs` | Technical retry/progress history must remain observable without being confused with scientific artifacts. |
 | `research_objectives`, `objective_analyses` | One Objective can have multiple immutable analysis attempts; the analysis version is the scientific result boundary. |
 | `objective_experiment_plans` | Plan revisions form an immutable successor chain and are optional downstream decisions, not analysis output. |
-| `finding_feedback_records`, `finding_curation_records` | Feedback is append-only judgment history; curation is one replaceable canonical state. They intentionally have different cardinality and update semantics. |
 | `evaluation_gold_sets`, `evaluation_prediction_snapshots`, `evaluation_runs` | Gold data and prediction snapshots are reusable immutable inputs; runs reference both and retain reproducible scores/failures. |
 
 Only lifecycle-local children that are always read and replaced with their
@@ -131,7 +128,7 @@ Repositories import their mapped classes directly from the owning module.
 | `workspace.py` | Workspace metadata, current documents and document preparation |
 | `paper_experiment.py` | Immutable paper experiments and revision-local measurements/comparisons |
 | `objective.py` | Research objectives, analysis versions, selections, comparison groups and follow-up plans |
-| `finding.py` | Findings, selection/group links, expert feedback and curation |
+| `finding.py` | Findings and selection/group links |
 | `execution.py` | Pipeline execution history |
 | `conversation.py` | Conversations, messages, and answer ratings |
 | `chat.py` | Agent Tasks, Operations, Steps, and internal ModelCalls |
@@ -221,7 +218,7 @@ a Source-only row does not yet satisfy the Paper Map's Profile prerequisite.
 ### 5. Document Triage and Objective Discovery
 
 The core application uses profiles and maps to decide which papers deserve
-deeper inspection. They are navigation inputs, not Evidence.
+deeper inspection. They are navigation inputs, not scientific results.
 
 | Table | Primary identity | Important columns and constraints |
 | --- | --- | --- |
@@ -242,21 +239,20 @@ Workspaces from colliding. `created_by_tool_call_id` is a uniqueness-checked
 provenance value; the Chat trajectory remains the authority for the call
 record.
 
-### 6. Objective Analysis, Evidence, and Findings
+### 6. Objective Analysis, Experiment Results, and Findings
 
 `objective_analysis_service` and the experiment analysis writer implement
-the evidence-first comparison flow: frame each selected paper, route exact
-Sources, extract and ground facts, reconstruct within-paper experiments, select
-the results needed by the Objective, compare only compatible selections, and
-publish a reviewable Finding set.
+the Source-grounded comparison flow: reconstruct each selected paper experiment,
+select the results needed by the Objective, compare only compatible selections,
+and publish a reviewable Finding set.
 
 | Table | Primary identity | Important columns and constraints |
 | --- | --- | --- |
-| `objective_analyses` | `(workspace_id, objective_id, analysis_version)` | One versioned analysis attempt and its execution metadata. Automatic scientific facts live in PaperExperiment/Selection/Group/Finding tables; authored snapshots remain in this payload. |
+| `objective_analyses` | `(workspace_id, objective_id, analysis_version)` | One versioned analysis attempt and its execution metadata. Scientific facts live in PaperExperiment, Selection, Group and Finding tables. |
 | `paper_experiment`, `experimental_variant`, `test_condition`, `measurement_result`, `experiment_comparison`, `experiment_comparison_measurement`, `reported_interpretation` | revision-local identities | Immutable same-paper experiment revisions and their source-bound components. A revision can be partial; unresolved bindings remain explicit. |
 | `objective_experiment_selection`, `selection_measurement`, `selection_comparison` | `selection_id` plus Objective analysis identity | The exact experiment revision, measurements, and comparisons used by one Objective analysis version. Selections never mean “latest”. |
 | `comparison_group`, `comparison_group_member` | `group_id` | Optional cross-paper comparison context and member disposition; no duplicate measurement values. |
-| `finding`, `finding_selection`, `finding_comparison_group` | `finding_id` | Automatic Findings that reference fixed selections/groups. Authored Finding snapshots remain in `objective_analyses.payload`. |
+| `finding`, `finding_selection`, `finding_comparison_group` | `finding_id` | Automatic Findings that reference fixed selections/groups. |
 
 Analysis identity always includes the selected preparation state. Before Source
 reads begin, the service verifies every frozen Document ID and fingerprint. A
@@ -265,9 +261,7 @@ mismatch is stale input and blocks the run; it cannot mix Source generations.
 Retries allocate a new `analysis_version`. A failed or interrupted attempt does
 not replace the Objective's published pointer. Automatic publication writes the
 PaperExperiment revisions, selections, optional groups, and Finding references
-in one workflow. Human- or Agent-authored versions continue to use their own
-immutable snapshot payload. The retired checkpoint payload is classified by
-migration `20260924_0075` and is not used at runtime.
+in one workflow.
 
 ### 7. Workspace-Bound Agent Chat
 
@@ -294,32 +288,10 @@ constraint permits only one successor per parent. The first revision is version
 Chat message is `RESTRICT`-protected so its provenance cannot disappear while a
 plan depends on it. Author identities use `SET NULL` when a user is removed.
 
-### 9. Finding Review and Evaluation
+### 9. Evaluation
 
-Review and evaluation consume already-persisted Core outputs. They never
-prepare Source or rerun Objective analysis.
-
-#### Finding review
-
-`finding_feedback_records` and `finding_curation_records` both use the exact
-Finding identity `(workspace_id, objective_id, analysis_version, finding_id)`.
-The review repository validates that identity against the automatic `finding`
-row and its fixed selection/group references, or against the authored snapshot
-when the analysis origin is human- or agent-authored. Migration `20260908_0055`
-merged the historical public result payload; migrations `20260924_0066` through
-`20260924_0070` now persist the automatic experiment graph.
-
-- `finding_feedback_records` records a review status, issue type, note,
-  reviewer, and creation time. Multiple feedback events are retained.
-- `finding_curation_records` stores one complete canonical `curated_finding`
-  payload, curated status, note, reviewer, and update time. Partial corrections
-  or alternate conclusion IDs are not valid records.
-
-These two review tables intentionally remain separate. Feedback is an append-only
-sequence of independent judgments, while curation is one replaceable canonical
-record for the current reviewed Finding. Combining them would make both the
-event history and the current state nullable, type-discriminated columns in one
-less-readable table.
+Evaluation consumes already-persisted Core outputs. It never prepares Source or
+reruns Objective analysis.
 
 #### Evaluation lineage
 
@@ -364,8 +336,6 @@ erDiagram
     CHAT_CONVERSATIONS ||--o{ AGENT_TASKS : executes
     AGENT_TASKS ||--o{ AGENT_OPERATIONS : records
     RESEARCH_OBJECTIVES ||--o{ OBJECTIVE_EXPERIMENT_PLANS : plans
-    FINDING ||--o{ FINDING_FEEDBACK_RECORDS : reviews
-    FINDING ||--o{ FINDING_CURATION_RECORDS : curates
     COLLECTIONS ||--o{ EVALUATION_GOLD_SETS : defines
     EVALUATION_GOLD_SETS ||--o{ EVALUATION_RUNS : scores_against
     EVALUATION_PREDICTION_SNAPSHOTS ||--o{ EVALUATION_RUNS : evaluates
@@ -379,9 +349,7 @@ resolved against the exact artifact row that produced it.
 The current model keeps lifecycle-local state together: the complete Source,
 Profile, and Paper Map preparation result lives on `document_preparations`,
 discovery state lives on `workspaces`, and automatic experiment selections and
-Findings use their own versioned tables. Authored Evidence/Finding snapshots
-remain in `objective_analyses.payload`; capability results live on
-`agent_operations`.
+Findings use their own versioned tables. Capability results live on `agent_operations`.
 
 ## Fingerprints, Versions, and Reuse
 
@@ -464,11 +432,11 @@ Chat trajectory/call history and remove the retired correction workflow.
 Revisions `0066`-`0070` add the PaperExperiment, Objective selection,
 ComparisonGroup, and automatic Finding graph. Revisions `0071`-`0074` add the
 feedback analysis, annotation, review, and dataset snapshot aggregates.
-Revision `0075` classifies retired per-document Objective checkpoints into
-`objective_analysis_legacy_checkpoints` with `manual_review_required` status and
-removes those payload entries from active analysis snapshots. Upgrade,
-downgrade, and PostgreSQL metadata parity are verified without runtime schema
-fallbacks.
+Revision `0117` discards retired Objective Evidence snapshots and review tables.
+Fixed experiment graphs retain their version numbers and Source references.
+Objective publication pointers fall back to surviving published history.
+A Work Item with a saved PaperExperiment advances to selection.
+One without an experiment resumes reconstruction.
 
 When a persisted contract changes, update these surfaces together:
 
@@ -481,7 +449,7 @@ When a persisted contract changes, update these surfaces together:
 Do not add a generic storage abstraction, compatibility table, runtime table
 probe, JSON fallback, or dual read/write path. Keep technical retry metadata
 out of scientific payloads, and keep Source provenance in the exact Source
-identity used by the Evidence or Finding.
+identity used by the PaperExperiment or Finding.
 
 ## Repository Ownership Map
 
@@ -492,14 +460,13 @@ identity used by the Evidence or Finding.
 | `SourceArtifactRepository` | `document_preparations.source_*`, `document_preparations.artifact_json` |
 | `DocumentProfileRepository` | `document_preparations.profile_json` |
 | `PaperMapRepository` | `document_preparations.paper_map_payload` |
-| `ObjectiveRepository` | `workspaces.discovery_*`, `research_objectives`, and `objective_analyses` lifecycle metadata; authored snapshots remain in the analysis payload |
+| `ObjectiveRepository` | `workspaces.discovery_*`, `research_objectives`, and `objective_analyses` lifecycle metadata |
 | `PaperExperimentRepository` / `ObjectiveExperimentSelectionRepository` | Immutable automatic experiment revisions and Objective-scoped selections |
 | `ComparisonGroupRepository` / `ExperimentFindingRepository` | Optional comparison groups and Findings that reference fixed selections |
 | `AgentTaskRepository` | `agent_tasks`, `agent_operations`, `agent_task_steps`, `chat_model_calls` |
 | `FeedbackRepository` | `chat_message_feedback` |
 | `ConversationRepository` | `chat_conversations`, `chat_messages`, `chat_message_feedback`, `agent_tasks`, `workspaces` for the selected path read |
 | `ExperimentPlanRepository` | `objective_experiment_plans` |
-| `FindingReviewRepository` | `finding_feedback_records`, `finding_curation_records` |
 | `EvaluationRepository` | All `evaluation_*` tables |
 
 The composition root in `main.py` injects these repositories into application
@@ -520,7 +487,7 @@ integration tests use an independent PostgreSQL database.
   workspace and preparation flow.
 - [`../../application/core/README.md`](../../application/core/README.md):
   profiles, Paper Maps, Objective discovery, and analysis.
-- [`../../application/evaluation/README.md`](../../application/evaluation/README.md):
+- `evaluation_repository.py` and the evaluation record contract:
   review and evaluation lineage.
 - [`../../application/goal/README.md`](../../application/goal/README.md):
   Objective-scoped experiment plans.
@@ -543,7 +510,7 @@ descriptions explain each field's business role in the Lens research chain. `JSO
 - [Document Profiles and Objectives](#document-profiles-and-objectives)
 - [Agent Chat](#agent-chat)
 - [Experiment plans](#experiment-plans)
-- [Finding review and evaluation](#finding-review-and-evaluation)
+- [Evaluation](#evaluation)
 - [Alembic version table](#alembic-version-table)
 
 ### Field Conventions
@@ -611,7 +578,7 @@ One row represents one pipeline invocation. The indexed relational columns
 support admission, reuse, polling, and workspace history queries. The
 `record_json` column stores the complete typed `PipelineRun` snapshot in the
 same row; it replaces the former separate stage rows without becoming a store
-for Source, Profile, Objective, Evidence, or Finding results.
+for Source, Profile, Objective, PaperExperiment, or Finding results.
 
 | Field | Type | Nullable | Key / constraints | Description |
 | :--- | :--- | :---: | :--- | :--- |
@@ -698,9 +665,10 @@ and upload-validation support, but it does not require another Source table.
 
 ### Document Profiles and Objectives
 
-These tables carry the `document preparation -> research Objective -> evidence comparison` flow. Profiles and Paper Maps
-are navigation and candidate-formation inputs; only the
-Evidence and Findings produced after Objective analysis reads exact Source material are scientific Artifacts in the conclusion chain.
+These tables carry the `document preparation -> Research Work Item -> paper experiment -> comparison` flow. Profiles and Paper Maps
+are navigation and candidate-formation inputs. Scientific output is stored in
+PaperExperiment revisions, ObjectiveExperimentSelections, ComparisonGroups,
+Findings, and Research Plans after exact Source reads.
 
 Profile and parser provenance belongs to the named section that produced it:
 `document_preparations` owns both without making them file identity fields.
@@ -744,7 +712,7 @@ The complete identity is `(workspace_id, objective_id, analysis_version)` and li
 | `objective_id` | `VARCHAR(128)` | No | PK (composite); composite FK -> `research_objectives` | Stable identifier of the research Objective. |
 | `analysis_version` | `INTEGER` | No | PK (composite); positive integer | Positive analysis version; retries create a new version. |
 | `status` | `VARCHAR(16)` | No | `queued` / `running` / `succeeded` / `failed`; IDX | Lifecycle or execution status for the objective analyses record. |
-| `payload` | `JSONB` | No | — | Frozen document inputs, execution statistics, authored snapshot data, and analysis metadata. Automatic experiment facts are stored in the PaperExperiment family. |
+| `payload` | `JSONB` | No | — | Frozen document inputs, execution statistics and analysis metadata. Automatic experiment facts are stored in the PaperExperiment family. |
 | `worker_id` | `VARCHAR(255)` | Yes | — | Process identity of the current execution owner. |
 | `lease_version` | `INTEGER` | No | default `0` | Increments on each claim; stale owners cannot publish. |
 | `lease_expires_at` | `TIMESTAMP WITH TIME ZONE` | Yes | Worker-claim index | Expiry used for renewal and takeover. |
@@ -752,23 +720,11 @@ The complete identity is `(workspace_id, objective_id, analysis_version)` and li
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | No | — | Created timestamp. |
 | `updated_at` | `TIMESTAMP WITH TIME ZONE` | No | — | Updated timestamp. |
 
-Authored analysis payloads can keep their immutable public result arrays:
-
-```json
-{
-  "evidence_records": [
-    {"evidence_id": "...", "document_id": "...", "source_ref": "..."}
-  ],
-  "findings": [
-    {"finding_id": "...", "display_rank": 1, "supporting_evidence_ids": []}
-  ]
-}
-```
-
-The repository applies bounded application-level pagination to those arrays.
-Automatic experiment projections instead read the fixed revision and selection
-rows for the requested analysis version, so a published analysis cannot mix
-revisions from another run.
+Analysis rows store frozen input fingerprints, execution metadata, and
+publication pointers. They do not embed an retired objective-scoped evidence or
+retired paper coverage payload payload. Experiment projections read the fixed revision and
+Selection rows for the requested analysis version, so a published result cannot
+mix revisions from another run.
 
 ### Agent Chat
 
@@ -784,7 +740,7 @@ analysis tables after the historical data is reviewed and archived.
 
 #### `objective_experiment_plans` — Objective-scoped experiment plan revisions
 
-An experiment plan is an optional downstream decision artifact after Evidence/Findings. Each revision is
+An experiment plan is an optional downstream decision artifact after Findings. Each revision is
 an immutable row; new revisions form a one-way chain through `parent_plan_id`.
 
 | Field | Type | Nullable | Key / constraints | Description |
@@ -796,7 +752,7 @@ an immutable row; new revisions form a one-way chain through `parent_plan_id`.
 | `content` | `TEXT` | No | — | Human- or system-readable text content. |
 | `status` | `VARCHAR(64)` | No | `draft` / `ready_for_review` / `archived` | Lifecycle or execution status for the objective experiment plans record. |
 | `source_message_id` | `VARCHAR(128)` | Yes | FK -> `chat_messages.message_id`; `ON DELETE RESTRICT` | Chat message that originated the plan; its provenance is retained. |
-| `source_links` | `JSONB` | No | — | Structured references to the supporting Source, Evidence, Finding, or related resource. |
+| `source_links` | `JSONB` | No | — | Structured references to supporting SourceReference, Finding, Selection, or related resources. |
 | `metadata_json` | `JSONB` | No | — | Parser, provider, annotation, or display metadata. |
 | `plan_version` | `INTEGER` | No | default 1; positive integer | Revision number within the plan chain. |
 | `parent_plan_id` | `VARCHAR(128)` | Yes | self FK; version 1 must be NULL; UQ | Identifier of the immediately preceding plan revision; each parent has at most one successor. |
@@ -806,40 +762,7 @@ an immutable row; new revisions form a one-way chain through `parent_plan_id`.
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | No | — | Created timestamp. |
 | `updated_at` | `TIMESTAMP WITH TIME ZONE` | No | — | Updated timestamp. |
 
-### Finding review and evaluation
-
-These tables consume persisted Core output; they do not prepare Source or rerun Objective
-analysis. Review records always bind to the exact Finding version.
-
-#### `finding_feedback_records` — Finding feedback events
-
-| Field | Type | Nullable | Key / constraints | Description |
-| :--- | :--- | :---: | :--- | :--- |
-| `feedback_id` | `VARCHAR(128)` | No | PK | Stable identifier of a Finding feedback event. |
-| `workspace_id` | `VARCHAR(64)` | No | IDX; validated against `objective_analyses.payload`; `ON DELETE` through workspace ownership | Identifier of the owning research workspace. |
-| `objective_id` | `VARCHAR(128)` | No | IDX; validated against the analysis payload | Stable identifier of the research Objective. |
-| `analysis_version` | `INTEGER` | No | validated against the analysis payload | Positive analysis version; retries create a new version. |
-| `finding_id` | `VARCHAR(128)` | No | validated against the analysis payload | Stable identifier of the Finding within the analysis version. |
-| `review_status` | `VARCHAR(64)` | No | `correct` / `incorrect` / `partial` / `unclear` | Reviewer's judgment of Finding correctness. |
-| `issue_type` | `VARCHAR(64)` | No | constrained by domain review constants | Review issue category, such as `evidence_not_grounded`, `wrong_context`, or `overclaim`. |
-| `note` | `TEXT` | Yes | — | Reviewer's additional explanation. |
-| `reviewer` | `VARCHAR(255)` | Yes | — | Reviewer name or external identifier. |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | No | — | Created timestamp. |
-
-#### `finding_curation_records` — Current Finding curation
-
-| Field | Type | Nullable | Key / constraints | Description |
-| :--- | :--- | :---: | :--- | :--- |
-| `curation_id` | `VARCHAR(128)` | No | PK | Stable identifier of the current Finding curation record. |
-| `workspace_id` | `VARCHAR(64)` | No | IDX; validated against `objective_analyses.payload` | Identifier of the owning research workspace. |
-| `objective_id` | `VARCHAR(128)` | No | IDX; validated against the analysis payload | Stable identifier of the research Objective. |
-| `analysis_version` | `INTEGER` | No | validated against the analysis payload | Positive analysis version; retries create a new version. |
-| `finding_id` | `VARCHAR(128)` | No | validated against the analysis payload | Stable identifier of the Finding within the analysis version. |
-| `curated_status` | `VARCHAR(64)` | No | `supported` / `limited` / `conflicted` / `unsupported` | Expert's final support classification for the Finding. |
-| `curated_finding` | `JSONB` | No | — | Complete canonical Finding object; partial field-only corrections are not valid. |
-| `note` | `TEXT` | Yes | — | Curation rationale. |
-| `reviewer` | `VARCHAR(255)` | Yes | — | Curator name or external identifier. |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | No | — | Updated timestamp. |
+### Evaluation
 
 #### `evaluation_gold_sets` — Evaluation gold sets
 
@@ -894,7 +817,7 @@ to ensure each migration is applied once.
 
 | Field | Type | Nullable | Key / constraints | Description |
 | :--- | :--- | :---: | :--- | :--- |
-| `version_num` | `VARCHAR(32)` | No | PK | Alembic revision currently applied to the database, currently `20261031_0090` for a fully migrated database. |
+| `version_num` | `VARCHAR(32)` | No | PK | Alembic revision currently applied to the database, currently `20261207_0117` for a fully migrated database. |
 
 ## Research Execution Leases
 

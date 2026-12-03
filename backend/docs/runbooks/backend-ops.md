@@ -401,8 +401,8 @@ it. The application does not maintain configuration history.
 
 Before enabling registry-backed Chat, add the intended enabled connections.
 Available rows sort by `priority` descending, then `display_name` and
-`connection_id` ascending. The first row is the default for both a newly loaded
-browser selector and API clients that omit a choice. `priority` defaults to `0`;
+`connection_id` ascending. The first row is the default for a browser with no
+saved choice for this account and for API clients that omit a choice. `priority` defaults to `0`;
 set the preferred model higher, for example:
 
 ```sql
@@ -415,10 +415,10 @@ Remove the obsolete `LENS_DEFAULT_MODEL_CONNECTION_ID` from `backend.env`;
 Chat no longer reads it. An omitted choice with no enabled row fails with
 `model_connection_default_unavailable`; there is no fallback to `LLM_MODEL`.
 Priority edits take effect on subsequent directory reads and new API requests
-without a restart. Reload an open browser to update its initial selection; a
-researcher's current explicit choice is not overwritten. API clients may also
-send an explicit selection on each new question. The browser lists enabled
-connections in the composer and sends the selected connection ID.
+without a restart. The browser remembers each account's explicit choice on this
+device. If that connection disappears from the catalog, the composer asks the
+researcher to choose another model. Sending, editing and regenerating all use
+the model shown in the composer.
 Running answers and pending approvals retain the selected `connection_id` in their
 response snapshot; model-call audits record the same binding. Disabling a row
 only blocks new questions. It does not cancel generation or revoke credentials.

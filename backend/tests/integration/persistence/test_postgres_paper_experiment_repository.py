@@ -62,7 +62,6 @@ async def paper_experiment_repository(postgres_session_factory):
                     filename="paper.pdf",
                     sha256="a" * 64,
                     media_type="application/pdf",
-                    status="ready",
                     size_bytes=10,
                 ),
                 storage_key="experiment-workspace/input/paper-1",

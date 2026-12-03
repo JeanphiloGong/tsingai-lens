@@ -87,7 +87,7 @@ def build_table_matrix_repair_prompt(payload: dict[str, Any]) -> tuple[str, str]
             for item in source["reading_context"]
         ]
     user_prompt = (
-        "Repair this parsed table matrix before objective evidence extraction.\n\n"
+        "Repair this parsed table matrix before source-grounded paper-experiment preparation.\n\n"
         f"Input JSON:\n{json.dumps(model_payload, ensure_ascii=False, indent=2)}\n\n"
         "Reading process:\n"
         "1. Identify the table's specimens, columns, and units from the caption "
@@ -143,7 +143,7 @@ def build_table_matrix_repair_prompt(payload: dict[str, Any]) -> tuple[str, str]
 
 
 class PaperFactsExtractor:
-    """Repair table structure before Objective evidence extraction."""
+    """Repair table structure before Source-grounded PaperExperiment preparation."""
 
     def __init__(
         self,

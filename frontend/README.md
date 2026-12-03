@@ -1,8 +1,8 @@
 # TsingAI-Lens Frontend
 
 The frontend is a SvelteKit browser application for collection creation,
-independent paper preparation, ready-paper selection, Objective discovery and
-analysis, published Finding comparison, Objective Evidence Map inspection, and exact Source
+independent paper preparation, Objective discovery, Research Work Item execution,
+fixed PaperExperiment result inspection, and exact Source
 verification through same-origin `/api/*` and `/api/v1/*`; account requests use
 the sibling user-service through same-origin `/user-api/v1/*`.
 
@@ -18,7 +18,7 @@ to code.
   Global Research Agent launcher; outside a collection it asks the user to
   select the collection that defines the research workspace.
 - `src/routes/workspaces/`
-  Collection paper, Objective, Finding, Evidence Map, and Source route family
+  Workspace paper, Objective, Research Task, and Source route family
 - `src/routes/_shared/`
   Shared browser-side API clients, i18n, and route support code
 - `src/lib/conversation/`, `src/lib/agent/`, `src/lib/workspace/`,
@@ -45,8 +45,8 @@ to code.
 - [`docs/research-agent-chat.md`](docs/research-agent-chat.md)
   Collection-bound Research Agent Chat and approval presentation contract
 - [`src/routes/workspaces/lens-v1-interface-spec.md`](src/routes/workspaces/lens-v1-interface-spec.md)
-  Maintained Lens v1 collection interface for papers, Objectives, published
-  Findings, and Source documents
+  Maintained Lens v1 workspace interface for papers, Objectives, Research Tasks,
+  PaperExperiments, and Source documents
 - [`src/routes/workspaces/workspace-ui-restructure-proposal.md`](src/routes/workspaces/workspace-ui-restructure-proposal.md)
   Narrow proposal for collection UI information architecture, state machine,
   and page hierarchy cleanup after the first Lens v1 frontend wave
@@ -86,11 +86,10 @@ npm run test:e2e
 - Upload and per-paper preparation remain available independently. Ready papers
   may be selected for Objective discovery or analysis while other papers are
   processing or failed.
-- Objective discovery and analysis send exact `document_ids`; the browser never
-  infers a hidden all-Collection scope.
+- Objective discovery reads the persisted Work Item and Objective contracts; Research
+  execution starts through a Work Item Task and event stream.
 - Shared API helpers live under `src/routes/_shared/`.
-- The collection Evidence Map is a read-only projection of one published
-  Objective analysis. It does not use the retired collection-wide Graph API or
-  restore a Graph persistence model.
+- Objective detail reads fixed PaperExperiment analysis projections. The retired
+  Evidence Map, Finding review and old Objective Analysis routes are absent.
 - Retired debug-style routes remain explanatory only and should not introduce
   alternate browser contracts.

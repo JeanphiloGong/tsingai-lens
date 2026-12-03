@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from tests.support.research_jobs import analysis_job_fixture, claim_analysis_fixture
 
 from contextlib import asynccontextmanager
 from copy import deepcopy
@@ -10,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from application.core.objectives import finding_authoring_service
 from research.application.results import experiment_analysis_writer
 from research.application.results.experiment_analysis_writer import (
     stable_draft_experiment_id,
@@ -21,12 +19,8 @@ from research.application.results.paper_experiment_contract import (
     ReconciledPaperExperimentOutput,
     reconcile_model_output,
 )
-from domain.core.finding import (
-    PAPER_CONTRIBUTION_STATUSES,
-)
 from domain.core.research_objective import (
     ObjectiveFactSet,
-    PaperContribution,
     PreparedDocumentInput,
     normalize_objective_terms,
 )
@@ -616,7 +610,7 @@ async def test_writer_creates_revision_selection_and_finding_idempotently():
     assert first.groups == ()
     assert len(first.findings) == 1
     assert first.findings == second.findings
-    assert first.findings[0].paper_contributions == ()
+    assert first.findings[0].selection_ids
     assert len(analyses.graphs) == 2
 
 
@@ -704,139 +698,6 @@ async def test_abstention_revision_writes_no_placeholder_finding():
     assert result.selections == ()
     assert result.groups == ()
     assert len(analyses.graphs) == 1
-
-
-async def test_researcher_revises_limits_then_abstains_without_changing_source(
-    monkeypatch,
-    workspace_service,
-    *,
-    postgres_session_factory,
-    workspace_files,
-):
-    from tests.support.postgres import seed_workspace
-
-    workspace = await workspace_service.create_workspace(
-        "316L preheat and elongation",
-        owner_user_id="researcher-1",
-    )
-    workspace_id = workspace.workspace.workspace_id
-    await seed_workspace(
-        postgres_session_factory, workspace_id, document_ids=("paper-a", "paper-b")
-    )
-    objective = replace(_objective(), workspace_id=workspace_id)
-    repository = ObjectiveRepository()
-    await repository.replace(
-        workspace_id,
-        ObjectiveFactSet(research_objectives=(objective,)),
-    )
-    await repository.queue_analysis(
-        workspace_id,
-        objective.objective_id,
-        document_inputs=_analysis().document_inputs,
-        pipeline_version="test",
-        model_name=None,
-        prompt_versions={},
-    )
-    analysis = await claim_analysis_fixture(
-        repository, workspace_id, objective.objective_id, 1
-    )
-    writer, _, graphs = _writer()
-    source = await writer.write_experiment_analysis(
-        workspace_id=workspace_id,
-        objective=objective,
-        analysis=analysis,
-        experiment_outputs=(_comparison_experiment("paper-a"),),
-        db=object(),
-    )
-    coverage = tuple(
-        PaperContribution(
-            workspace_id=workspace_id or "",
-            objective_id=objective.objective_id or "",
-            analysis_version=1,
-            document_id=paper or "",
-            analysis_status="analyzed" if paper == "paper-a" else "excluded",
-            relevance="uncertain",
-            paper_role="uncertain",
-            contribution_summary=None,
-            material_match=(),
-            changed_variables=(),
-            measured_property_scope=(),
-            test_environment_scope=(),
-            exclusion_reason=None,
-            warnings=normalize_objective_terms(
-                [] if paper == "paper-a" else ["No comparable elongation measurement."]
-            ),
-            confidence=0.0,
-        )
-        for paper in ("paper-a", "paper-b")
-    )
-    async with database.AsyncSessionLocal() as db, db.begin():
-        await repository.publish_experiment_analysis(
-            db,
-            workspace_id,
-            objective.objective_id,
-            1,
-            contributions=coverage,
-            job=analysis_job_fixture(
-                repository, workspace_id, objective.objective_id, 1
-            ),
-        )
-    query = SimpleNamespace(read_analysis_bundle=AsyncMock(return_value=source))
-
-    @asynccontextmanager
-    async def db():
-        yield None
-
-    monkeypatch.setattr(
-        "application.core.objectives.finding_authoring_service.AsyncSessionLocal",
-        database.AsyncSessionLocal,
-    )
-    finding_authoring_service.workspace_service = workspace_service
-    finding_authoring_service.ObjectiveRepo = repository
-    finding_authoring_service.experiment_query_service = query
-    finding_authoring_service.experiment_analysis_writer = writer
-    service = finding_authoring_service
-    revised = await service.create_selection_version(
-        workspace_id=workspace_id,
-        objective_id=objective.objective_id,
-        source_analysis_version=1,
-        selection_ids=tuple(item.selection_id for item in source.selections),
-        parent_finding_id=source.findings[0].finding_id,
-        limitations=(" Supported only within the tested preheat conditions. ",),
-        created_by_user_id="researcher-1",
-    )
-    assert revised.analysis.status == "succeeded"
-    assert revised.finding.parent_finding_id == source.findings[0].finding_id
-    assert (
-        "Supported only within the tested preheat conditions."
-        in revised.finding.limitations
-    )
-    query.read_analysis_bundle.return_value = SimpleNamespace(
-        revisions=source.revisions,
-        selections=graphs.graphs[-1].selections,
-        groups=graphs.graphs[-1].groups,
-        findings=graphs.graphs[-1].findings,
-    )
-    abstained = await service.create_selection_version(
-        workspace_id=workspace_id,
-        objective_id=objective.objective_id,
-        source_analysis_version=2,
-        selection_ids=(),
-        created_by_user_id="researcher-1",
-        abstention_reason="no_comparable_evidence",
-        limitations=("The second paper lacks a comparable elongation measurement.",),
-    )
-    assert abstained.analysis.analysis_version == 3
-    assert abstained.analysis.abstention_reason == "no_comparable_evidence"
-    assert abstained.finding is None
-    assert graphs.graphs[-1].findings == ()
-    assert await repository.list_contributions(
-        workspace_id, objective.objective_id, 3
-    ) == tuple(replace(item, analysis_version=3) for item in coverage)
-    assert (
-        await repository.read_analysis(workspace_id, objective.objective_id, 1)
-    ).status == "succeeded"
-    assert source.findings[0].parent_finding_id is None
 
 
 async def test_writer_keeps_selection_for_exact_partial_protocol() -> None:
@@ -945,7 +806,6 @@ async def test_writer_acquires_multi_draft_identities_in_deterministic_order():
         objective=_objective(),
         analysis=_analysis(),
         experiment_outputs=ordered_inputs,
-        allow_finding=False,
         db=object(),
     )
 
@@ -974,7 +834,7 @@ async def test_writer_synthesizes_and_publishes_from_fixed_experiment_records():
     assert finding.factors == ("preheat",)
     assert finding.direction == "increase"
     assert finding.synthesis_status == "single_study"
-    assert finding.paper_contributions == ()
+    assert finding.selection_ids
     assert analyses.graphs[0].findings == (finding,)
 
 
@@ -1228,7 +1088,6 @@ async def test_parent_identity_is_reused_for_objective_variant_subset():
         objective=_objective(),
         analysis=_analysis(),
         experiment_outputs=(subset,),
-        allow_finding=False,
         db=object(),
     )
 

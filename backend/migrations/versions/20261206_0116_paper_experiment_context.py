@@ -17,12 +17,12 @@ _KIND_CHECK = (
 
 def upgrade() -> None:
     op.drop_constraint(
-        "ck_reported_interpretation_kind_valid",
+        op.f("ck_reported_interpretation_kind_valid"),
         "reported_interpretation",
         type_="check",
     )
     op.create_check_constraint(
-        "ck_reported_interpretation_kind_valid",
+        op.f("ck_reported_interpretation_kind_valid"),
         "reported_interpretation",
         _KIND_CHECK,
     )
@@ -30,12 +30,12 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint(
-        "ck_reported_interpretation_kind_valid",
+        op.f("ck_reported_interpretation_kind_valid"),
         "reported_interpretation",
         type_="check",
     )
     op.create_check_constraint(
-        "ck_reported_interpretation_kind_valid",
+        op.f("ck_reported_interpretation_kind_valid"),
         "reported_interpretation",
         "kind IN ('result_summary', 'mechanism_hypothesis', 'limitation')",
     )

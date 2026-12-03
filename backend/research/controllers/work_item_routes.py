@@ -240,6 +240,7 @@ async def work_item_task_events(
         )
 
     async def body():
+        sequence = 0
         async def on_completed(context):
             if context.action == "reconstruct_experiments":
                 await paper_experiments.accept_task_output(context, user_id)
@@ -251,6 +252,8 @@ async def work_item_task_events(
             after_revision=after_revision,
             on_completed=on_completed,
         ):
+            sequence += 1
+            event = {**event, "sequence": sequence}
             yield frame(event)
 
     return StreamingResponse(

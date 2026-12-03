@@ -4,7 +4,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from infra.identity.client import SESSION_COOKIE_NAME
-from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
+from infra.persistence.postgres.models.chat import (
+    AgentOperationORM,
+    AgentTaskMessageORM,
+    AgentTaskORM,
+)
 from infra.persistence.postgres.models.workspace import WorkspaceORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from conversation.agent.runtime import conversation_task_execution as task_execution
@@ -173,11 +177,26 @@ async def test_task_api_approval_resume_and_sse(
         assert updated.json()["data"]["checkpoint_revision"] == 1
         assert updated.json()["data"]["active_operation_id"] is None
 
+        async with postgres_session_factory.begin() as db:
+            db.add(
+                AgentTaskMessageORM(
+                    entry_id="agent-v4-transcript-entry",
+                    task_id="agent-v4-task",
+                    sequence=1,
+                    checkpoint_revision=1,
+                    kind="tool_use",
+                    operation_id="agent-v4-operation",
+                    tool_name="write_result",
+                )
+            )
+
         events = await client.get(f"{task_path}/events?after_revision=0")
         assert events.status_code == 200
         assert events.headers["content-type"].startswith("text/event-stream")
         assert "event: task.snapshot\n" in events.text
         assert '"checkpoint_revision": 1' in events.text
+        assert "event: transcript.appended\n" in events.text
+        assert '"entry_id": "agent-v4-transcript-entry"' in events.text
         assert (await client.get(f"{task_path}/events?after_revision=1")).text == ""
         hidden_events = await other.get(f"{task_path}/events?after_revision=0")
         assert hidden_events.status_code == 404
@@ -217,3 +236,97 @@ async def test_task_api_approval_resume_and_sse(
     assert operation is not None and operation.status == "approved"
     assert task is not None and task.status == "running"
     assert task.checkpoint_revision == 3
+
+
+async def test_terminal_task_events_replay_transcript_after_revision(
+    postgres_session_factory, identity_subjects
+):
+    owner = await identity_subjects.create_subject(email="agent-v4-terminal@example.test")
+    session = await identity_subjects.issue_session(
+        email="agent-v4-terminal@example.test"
+    )
+    now = datetime.now(UTC)
+    async with postgres_session_factory.begin() as db:
+        db.add(
+            WorkspaceORM(
+                workspace_id="agent-v4-terminal-workspace",
+                owner_user_id=owner["user_id"],
+                name="Agent V4 terminal",
+                status="idle",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        await db.flush()
+        db.add(
+            ConversationORM(
+                conversation_id="agent-v4-terminal-conversation",
+                user_id=owner["user_id"],
+                workspace_id="agent-v4-terminal-workspace",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        db.add(
+            MessageORM(
+                message_id="agent-v4-terminal-question",
+                conversation_id="agent-v4-terminal-conversation",
+                role="user",
+                content="Inspect the Source.",
+                created_at=now,
+            )
+        )
+        await db.flush()
+        db.add(
+            AgentTaskORM(
+                task_id="agent-v4-terminal-task",
+                session_id="agent-v4-terminal-conversation",
+                trigger_kind="user_message",
+                trigger_message_id="agent-v4-terminal-question",
+                status="failed",
+                checkpoint_revision=2,
+                checkpoint={"operations": [], "steps": [], "messages": []},
+                started_at=now,
+                updated_at=now,
+            )
+        )
+        await db.flush()
+        db.add_all(
+            (
+                AgentTaskMessageORM(
+                    entry_id="agent-v4-terminal-entry-1",
+                    task_id="agent-v4-terminal-task",
+                    sequence=1,
+                    checkpoint_revision=1,
+                    kind="narration",
+                    text="I will inspect the Source.",
+                ),
+                AgentTaskMessageORM(
+                    entry_id="agent-v4-terminal-entry-2",
+                    task_id="agent-v4-terminal-task",
+                    sequence=2,
+                    checkpoint_revision=2,
+                    kind="error",
+                    summary="Source read failed",
+                ),
+            )
+        )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://lens.test",
+        cookies={SESSION_COOKIE_NAME: session["session_id"]},
+    ) as client:
+        task_path = (
+            f"{BASE}/agent-v4-terminal-conversation/tasks/agent-v4-terminal-task"
+        )
+        replay = await client.get(f"{task_path}/events?after_revision=0")
+        assert replay.status_code == 200
+        assert "event: task.snapshot\n" in replay.text
+        assert '"sequence": 1' in replay.text
+        assert '"entry_id": "agent-v4-terminal-entry-1"' in replay.text
+        assert '"entry_id": "agent-v4-terminal-entry-2"' in replay.text
+        after_one = await client.get(f"{task_path}/events?after_revision=1")
+        assert '"entry_id": "agent-v4-terminal-entry-1"' not in after_one.text
+        assert '"entry_id": "agent-v4-terminal-entry-2"' in after_one.text
+        assert (await client.get(f"{task_path}/events?after_revision=2")).text == ""

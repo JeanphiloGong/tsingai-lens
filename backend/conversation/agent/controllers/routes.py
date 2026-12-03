@@ -159,6 +159,7 @@ async def task_events(
 
     async def body():
         citations = None
+        sequence = 0
         async for event in service.stream_task(
             conversation_id=conversation_id,
             task_id=task_id,
@@ -191,6 +192,8 @@ async def task_events(
                 if visible is None:
                     continue
                 event = {**event, "source": visible}
+            sequence += 1
+            event = {**event, "sequence": sequence}
             yield frame(event)
 
     return StreamingResponse(

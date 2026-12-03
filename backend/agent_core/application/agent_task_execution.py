@@ -146,6 +146,12 @@ class AgentTaskExecution:
                 "status": operation.status,
                 **(operation_activity(operation) if operation.result else {}),
             })
+        replayed_entries = await self.repository.list_task_messages(
+            conversation_id=conversation_id,
+            task_id=task_id,
+            user_id=user_id,
+            after_revision=after_revision,
+        )
         if snapshot["checkpoint_revision"] > after_revision:
             yield {
                 "event": "task.snapshot",
@@ -154,6 +160,13 @@ class AgentTaskExecution:
                 "status": snapshot["status"],
                 "final_message_id": snapshot["final_message_id"],
                 "operations": activities,
+            }
+        for entry in replayed_entries:
+            yield {
+                "event": "transcript.appended",
+                "task_id": task_id,
+                "checkpoint_revision": entry["checkpoint_revision"],
+                "entry": entry,
             }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
             return

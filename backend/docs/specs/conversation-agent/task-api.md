@@ -85,8 +85,11 @@ part of this response. Reading the transcript never starts execution.
 ### `GET /api/v1/conversations/{conversation_id}/tasks/{task_id}/events`
 
 Return Task snapshots and incremental events as `text/event-stream`. Reconnect with
-the `after_revision` query parameter. The server returns events after that
-checkpoint or the current complete snapshot.
+the `after_revision` query parameter. The server first replays committed
+`transcript.appended` entries whose `checkpoint_revision` is greater than that
+value, then continues with events committed during the connection. A terminal
+Task ends after the replay. An active Task continues execution streaming after
+the replay.
 
 Example events:
 
@@ -107,9 +110,9 @@ event: message.completed
 data: {"task_id":"task_07","final_message_id":"msg_10"}
 ```
 
-The client discards events with an old `revision`. When multiple Tasks run in
-parallel, every event includes `task_id`, allowing the client to route output by
-Task.
+The client deduplicates replayed entries by `entry_id` and routes events by
+`task_id`. `sequence` orders entries inside one Task. `checkpoint_revision`
+is the reconnect cursor and is not a display field.
 
 ## 3. Stop a Task
 

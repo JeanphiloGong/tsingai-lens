@@ -88,7 +88,9 @@ export function getTurnNotice(turn: AgentTurn | TaskSnapshot | null) {
 				: `researchAgent.${recovery}`,
 		isError:
 			Boolean(specificReason) || recovery === 'technicalFailure' || recovery === 'permissionDenied',
-		canContinue: recovery !== 'permissionDenied'
+		canContinue:
+			(turn.status === 'completed' && (recovery === 'resourceLimited' || recovery === 'noProgress')) ||
+			(turn.status === 'interrupted' && !specificReason)
 	};
 }
 

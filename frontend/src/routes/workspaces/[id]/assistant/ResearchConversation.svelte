@@ -1826,7 +1826,7 @@
 				<span>{notice}</span>
 			</div>
 		{/if}
-		{#if responseSnapshot?.status === 'interrupted'}
+		{#if responseSnapshot?.status === 'interrupted' && !getModelServiceErrorKey(responseSnapshot.error_code)}
 			<div class="status" role="status">
 				<button type="button" disabled={recoveryLoading} on:click={resumeInterruptedTask}>
 					{$t('researchAgent.task.resume')}

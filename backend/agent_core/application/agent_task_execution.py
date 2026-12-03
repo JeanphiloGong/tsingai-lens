@@ -322,7 +322,7 @@ class AgentTaskExecution:
                         "skill_snapshots": checkpoint.get("skill_snapshots", []),
                     },
                 )
-                return "interrupted"
+                return "failed"
 
             initial_operation_ids = {item.operation_id for item in operations}
 
@@ -556,7 +556,7 @@ class AgentTaskExecution:
                         "skill_snapshots": snapshots_to_checkpoint(skill_snapshots),
                     },
                 )
-                return "interrupted"
+                return "failed"
             status = final.task.status
             if status == "completed" and on_completed is not None:
                 completed_context = await self.repository.load_for_execution(

@@ -44,7 +44,7 @@
 			on:click={() => (progressHistoryExpanded = !progressHistoryExpanded)}
 		>
 			<span class="progress-main"
-				><span class="progress-dot" aria-hidden="true"></span><span role="status"
+				><LoaderCircle size={14} class="progress-spinner" aria-hidden="true" /><span role="status"
 					>{progressLabel(progress)}</span
 				></span
 			>
@@ -211,12 +211,10 @@
 		color: var(--text-primary);
 		font-weight: 600;
 	}
-	.progress-dot {
-		width: 6px;
-		height: 6px;
+	.progress-main :global(svg.progress-spinner) {
 		flex-shrink: 0;
-		border-radius: 50%;
-		background: var(--brand-primary);
+		color: var(--brand-primary);
+		animation: progress-spin 900ms linear infinite;
 	}
 	button:focus-visible,
 	summary:focus-visible {
@@ -301,6 +299,9 @@
 		font-variant-numeric: tabular-nums;
 	}
 	@media (prefers-reduced-motion: reduce) {
+		.progress-main :global(svg.progress-spinner) {
+			animation: none;
+		}
 		.progress-trail li.current :global(svg) {
 			animation: none;
 		}

@@ -364,6 +364,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		});
 		await send('Read the methods.');
 		await vi.waitFor(() => expect(stream).toBeDefined());
+		await expect.element(browserPage.getByTestId('research-progress')).toBeVisible();
+		expect(document.querySelector('.progress-spinner')).not.toBeNull();
 		const emit = (event: string, sequence: number, fields: object) => stream.enqueue(
 			new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify({ task_id: 'task_live', sequence, ...fields })}\n\n`)
 		);
@@ -383,6 +385,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		stream!.close();
 		await expect.element(browserPage.getByText('Saved answer.', { exact: true })).toBeVisible();
 		await expect.element(row).not.toBeInTheDocument();
+		expect(document.querySelector('.progress-spinner')).toBeNull();
 	});
 
 	it('restores the live activity row from a running Task checkpoint', async () => {
@@ -3518,13 +3521,17 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						const notice = browserPage.getByTestId('turn-notice');
 						await expect.element(notice).toHaveTextContent(locale === 'en' ? english : chinese);
 						await expect.element(browserPage.getByText(partial)).toBeVisible();
-						await expect
-							.element(
-								notice.getByRole('button', {
-									name: locale === 'en' ? 'Continue research' : '继续研究'
-								})
-							)
-							.toBeEnabled();
+						if (status === 'interrupted') {
+							await expect
+								.element(
+									notice.getByRole('button', {
+										name: locale === 'en' ? 'Continue research' : '继续研究'
+									})
+								)
+								.toBeEnabled();
+						} else {
+							expect(document.querySelector('[data-testid="turn-notice"] button')).toBeNull();
+						}
 						expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
 						expect(document.querySelectorAll('[data-testid="research-recovery"]')).toHaveLength(0);
 						expect(notice.element().textContent).not.toContain('researchAgent.');

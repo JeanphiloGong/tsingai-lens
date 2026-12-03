@@ -549,7 +549,7 @@ class AgentTaskRepository:
                 "error_code": error_code,
             }
             task.checkpoint_revision += 1
-            task.status = "interrupted"
+            task.status = "failed"
             task.updated_at = _now()
 
     async def read_task(

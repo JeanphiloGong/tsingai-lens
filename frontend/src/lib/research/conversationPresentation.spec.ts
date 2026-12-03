@@ -89,7 +89,7 @@ describe('getTurnNotice', () => {
 		expect(getTurnNotice({ ...failed, error_code })).toMatchObject({
 			messageKey,
 			isError: true,
-			canContinue: true
+			canContinue: false
 		});
 	});
 
@@ -109,6 +109,16 @@ describe('getTurnNotice', () => {
 			isError: true,
 			canContinue: false
 		});
+	});
+
+	it('keeps resource-limited turns continuable', () => {
+		expect(
+			getTurnNotice({
+				...failed,
+				status: 'completed',
+				completion_reason: 'resource_budget'
+			})
+		).toMatchObject({ canContinue: true, isError: false });
 	});
 
 	it('does not expose an old plan failure while a turn runs or awaits approval', () => {

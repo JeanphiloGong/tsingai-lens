@@ -144,6 +144,19 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
     )
     assert saved["status"] == "completed"
     assert saved["checkpoint_revision"] == 2
+    transcript = await repository.list_task_messages(
+        conversation_id="agent-v2-conversation",
+        task_id="agent-v2-task",
+        user_id=owner["user_id"],
+        after_revision=0,
+    )
+    assert [entry["kind"] for entry in transcript] == ["narration", "tool_result"]
+    assert await repository.list_task_messages(
+        conversation_id="agent-v2-conversation",
+        task_id="agent-v2-task",
+        user_id=owner["user_id"],
+        after_revision=2,
+    ) == ()
     async with postgres_session_factory() as db:
         entries = (
             await db.scalars(

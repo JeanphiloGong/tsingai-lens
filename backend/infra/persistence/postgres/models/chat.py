@@ -207,6 +207,48 @@ class AgentTaskStepORM(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AgentTaskMessageORM(Base):
+    """Safe ordered execution transcript visible to Task clients."""
+
+    __tablename__ = "agent_task_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["task_id"], ["agent_tasks.task_id"], ondelete="CASCADE",
+            name="agent_task_message_task_fk",
+        ),
+        UniqueConstraint("task_id", "sequence", name="agent_task_message_task_sequence_unique"),
+        CheckConstraint("sequence >= 1", name="agent_task_message_sequence_valid"),
+        CheckConstraint(
+            "kind IN ('narration', 'tool_use', 'tool_result', 'error', 'final_message_ref')",
+            name="agent_task_message_kind_valid",
+        ),
+        CheckConstraint(
+            "kind <> 'final_message_ref' OR message_id IS NOT NULL",
+            name="agent_task_message_final_ref_required",
+        ),
+        Index("agent_task_message_task_revision_idx", "task_id", "checkpoint_revision"),
+    )
+
+    entry_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    checkpoint_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_turn_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    operation_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    tool_call_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    tool_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    safe_input: Mapped[dict[str, Any] | None] = mapped_column(_JSON_DOCUMENT, nullable=True)
+    safe_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_truncated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default="now()"
+    )
+
+
 class ChatModelCallORM(Base):
     """One exact request submitted to an LLM provider."""
 
@@ -288,4 +330,5 @@ __all__ = [
     "AgentTaskORM",
     "AgentOperationORM",
     "AgentTaskStepORM",
+    "AgentTaskMessageORM",
 ]

@@ -13,13 +13,15 @@ observation window are complete.
 1. Conversation owns the message tree.
 2. A Task represents one complete and resumable Agent execution.
 3. A user Message can trigger a Task, but it is normally not produced by that Task.
-4. Assistant and tool Messages belong to a Task through `produced_by_task_id`.
+4. A normal chat Task produces at most one final Assistant Message through `final_message_id`.
 5. `agent_operations` stores tool requests, execution state, and results.
-6. `task_id` is the unique identity of a complete execution. `response_id` is not a
+6. `agent_task_messages` stores the safe ordered execution transcript. It does not replace
+   Operation as the execution source of truth.
+7. `task_id` is the unique identity of a complete execution. `response_id` is not a
    second execution identity.
-7. `operation_id` identifies one logical Operation. Physical retries reuse the same
+8. `operation_id` identifies one logical Operation. Physical retries reuse the same
    `operation_id`.
-8. Feedback binds to a specific assistant Message, not to a whole Task, and is not
+9. Feedback binds to a specific assistant Message, not to a whole Task, and is not
    included in model context.
 
 ## 2. Domain Relationships
@@ -30,10 +32,11 @@ Conversation 1 ─── N Task
 Conversation 1 ─── N Feedback
 
 Task ───> trigger Message
-Task 1 ─── N produced Message
+Task 1 ─── 0..1 final Assistant Message
 Task 1 ─── N ModelCall
 Task 1 ─── N Operation
 Task 1 ─── N TaskStep
+Task 1 ─── N AgentTaskMessage
 
 Operation 1 ─── N execution attempts
 Message 1 ─── N Feedback, one row per user
@@ -88,15 +91,14 @@ after creation.
 | `citations` | jsonb | no | Structured Source citations on a final assistant Message, default `[]` |
 | `created_at` | timestamptz | no | Creation time |
 
-Ordinary user Messages have no `produced_by_task_id`. A Task reading historical
-context does not create a new ownership relationship.
+New normal-chat Tasks use `produced_by_task_id` only on their final Assistant Message.
+Tool-turn narration and tool results are stored as `agent_task_messages`, so they do not
+create Conversation Message rows. Ordinary user Messages have no `produced_by_task_id`.
+A Task reading historical context does not create a new ownership relationship.
 
-`agent_operations.assistant_message_id` identifies the assistant Message that
-requested the tool. The Operation stores the tool name, arguments, and result.
-
-A model-produced tool Message uses `tool_call_id` to connect the assistant request
-and Operation. An internal Operation without a model tool call uses `operation_id`
-to connect its tool Message.
+`agent_operations.assistant_message_id` is nullable legacy linkage. New tool-turn Operations
+leave it null and use `AgentTaskMessage.operation_id` for the safe display projection. The
+Operation stores the tool name, arguments, and result.
 
 Final assistant Messages store `citations` together with the answer content. The
 model writes `[[cite:<document_id>/<source_ref>]]` markers according to the Agent
@@ -141,8 +143,8 @@ Constraints:
 ## 6. `agent_tasks`
 
 Each row represents one complete and resumable Agent execution. A Task triggered by
-a user starts from a saved user Message and can produce multiple assistant or tool
-Messages.
+a user starts from a saved user Message and can produce one final Assistant Message.
+Tool-turn narration and results live in `agent_task_messages`.
 
 | Field | Type | Nullable | Purpose |
 | --- | --- | --- | --- |
@@ -230,6 +232,35 @@ physical execution attempt under the same Operation. An uncertain side effect en
 `needs_reconciliation`, and blind replay is forbidden until it is checked. If future
 requirements need every physical attempt persisted, add `chat_operation_attempts`.
 
+### `agent_task_messages`
+
+`agent_task_messages` is the safe ordered projection consumed by Task Transcript API,
+SSE replay, and the assistant timeline. It stores `narration`, `tool_use`, `tool_result`,
+`error`, and `final_message_ref` entries. `(task_id, sequence)` is unique. The row does
+not contain complete Operation arguments or complete results.
+
+| Field | Type | Nullable | Purpose |
+| --- | --- | --- | --- |
+| `entry_id` | varchar(128) | no | Transcript entry identity |
+| `task_id` | varchar(128) | no | Owning Task |
+| `sequence` | bigint | no | Task-local display order, starting at 1 |
+| `checkpoint_revision` | bigint | no | Revision that committed this entry |
+| `kind` | varchar(32) | no | Safe transcript event kind |
+| `model_turn_id` | varchar(128) | yes | Groups one model turn's narration and operations |
+| `operation_id` | varchar(128) | yes | Operation represented by the entry |
+| `tool_call_id` | varchar(128) | yes | Provider tool-call identity |
+| `tool_name` | varchar(128) | yes | Displayable capability name |
+| `text` | text | yes | Safe narration text |
+| `summary` | text | yes | Safe operation summary |
+| `safe_input` | jsonb | yes | Filtered display context |
+| `safe_output` | text | yes | Bounded result excerpt |
+| `output_truncated` | boolean | yes | Whether the excerpt was shortened |
+| `message_id` | varchar(128) | yes | Final Conversation Message for `final_message_ref` |
+| `created_at` | timestamptz | no | Commit entry creation time |
+
+The checkpoint transaction inserts Operation updates and new Transcript entries before
+advancing the Task revision. SSE publishes an entry only after that transaction returns.
+
 ## 9. `agent_task_steps`
 
 A Step is a Durable Execution recovery checkpoint. It is neither a ModelCall nor a
@@ -256,26 +287,28 @@ T1
   trigger_message_id = M1
   status = running
 
-M2 assistant: request read_file
-  produced_by_task_id = T1
-
 OP1
   task_id = T1
-  assistant_message_id = M2
+  assistant_message_id = null
   tool_call_id = TC1
   operation_id = OP1
   status = approved
 
-M3 tool: read_file result
-  produced_by_task_id = T1
-  tool_call_id = TC1
+AgentTaskMessage
+  task_id = T1
+  sequence = 1, kind = narration
+  sequence = 2, kind = tool_use, operation_id = OP1
+  sequence = 3, kind = tool_result, operation_id = OP1
 
-M4 assistant: final explanation
+M2 assistant: final explanation
   produced_by_task_id = T1
 
 T1
-  final_message_id = M4
+  final_message_id = M2
   status = completed
+
+AgentTaskMessage
+  sequence = 4, kind = final_message_ref, message_id = M2
 ```
 
 ## 11. Fork, Edit, and Retry

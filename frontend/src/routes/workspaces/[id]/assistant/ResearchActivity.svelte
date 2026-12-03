@@ -64,6 +64,7 @@
 	}
 
 	function operationContext(operation: ToolActivityOperation) {
+		if (operation.transcriptSummary) return operation.transcriptSummary;
 		const args = operationArguments(operation);
 		const data = resultData(operation);
 		const document =
@@ -101,6 +102,7 @@
 	}
 
 	function operationExcerpt(operation: ToolActivityOperation) {
+		if (operation.transcriptExcerpt) return operation.transcriptExcerpt.slice(0, 520);
 		const data = resultData(operation);
 		return (
 			textValue(data.content) ||
@@ -147,13 +149,14 @@
 	function operationTitle(operation: ToolActivityOperation) {
 		return operation.resultMessage
 			? resultTitle(operation.resultMessage, operation.toolName, $t)
-			: capabilityRequestLabel(operation.toolName, $t);
+			: operation.transcriptStatus === 'completed'
+				? capabilityName(operation.toolName, $t)
+				: capabilityRequestLabel(operation.toolName, $t);
 	}
 
 	function operationSummary(operation: ToolActivityOperation) {
-		return operation.resultMessage
-			? resultSummary(operation.resultMessage, operation.toolName, $t)
-			: '';
+		if (operation.transcriptSummary) return operation.transcriptSummary;
+		return operation.resultMessage ? resultSummary(operation.resultMessage, operation.toolName, $t) : '';
 	}
 
 </script>
@@ -185,7 +188,7 @@
 		</summary>
 		<div class="activity-operations">
 			{#each activityOperations(item) as operation (operation.toolCallId)}
-				{@const resultStatus = operation.resultMessage?.tool_result?.status}
+				{@const resultStatus = operation.resultMessage?.tool_result?.status ?? operation.transcriptStatus}
 				<div
 					class="activity-operation"
 					data-status={resultStatus}

@@ -7,6 +7,7 @@ from infra.persistence.postgres.models.execution import (
 from infra.persistence.postgres.models.chat import (
     AgentOperationORM,
     AgentTaskORM,
+    AgentTaskMessageORM,
     AgentTaskStepORM,
 )
 from infra.persistence.postgres.models.chat import ChatModelCallORM
@@ -65,6 +66,7 @@ __all__ = [
     "MessageFeedbackORM",
     "ConversationORM",
     "AgentTaskORM",
+    "AgentTaskMessageORM",
     "AgentTaskStepORM",
     "WorkspaceORM",
     "ComparisonGroupMemberORM",

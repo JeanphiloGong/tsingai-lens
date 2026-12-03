@@ -223,14 +223,19 @@ async def test_runner_persists_one_assistant_message_for_a_multi_tool_turn():
         message for message in result.messages if message["role"] == "assistant"
     ]
     assert [message["content"] for message in assistant_messages] == [
-        "I will inspect both Sources first.",
         "Both Sources were inspected.",
     ]
     assert assistant_messages[0]["message_id"]
-    assert {
-        operation.assistant_message_id
-        for operation in result.operations
-    } == {assistant_messages[0]["message_id"]}
+    assert {operation.assistant_message_id for operation in result.operations} == {None}
+    assert [entry.kind for entry in result.transcript] == [
+        "narration",
+        "tool_use",
+        "tool_use",
+        "tool_result",
+        "tool_result",
+        "final_message_ref",
+    ]
+    assert result.transcript[0].text == "I will inspect both Sources first."
 
 
 @pytest.mark.anyio

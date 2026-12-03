@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	appendChatProgress,
+	fetchTaskTranscript,
 	formatChatElapsed,
 	getChatProgressActions,
 	readTaskUpdates,
@@ -10,6 +11,34 @@ import { sendConversationMessage } from '$lib/conversation/api';
 import { fetchModelConnections } from '$lib/agent/model-connections';
 
 describe('direct Task API lifecycle', () => {
+	it('reads committed transcript entries after a checkpoint revision', async () => {
+		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			Response.json({
+				code: 200,
+				message: 'success',
+				data: {
+					task_id: 'task_1',
+					checkpoint_revision: 4,
+					items: [{ entry_id: 'entry_2', task_id: 'task_1', sequence: 2, checkpoint_revision: 3, kind: 'tool_result' }]
+				},
+				meta: null
+			})
+		);
+		try {
+			await expect(fetchTaskTranscript('chat_1', 'task_1', 2)).resolves.toMatchObject({
+				task_id: 'task_1',
+				checkpoint_revision: 4,
+				items: [{ entry_id: 'entry_2', kind: 'tool_result' }]
+			});
+			expect(fetch).toHaveBeenCalledWith(
+				'/api/v1/conversations/chat_1/tasks/task_1/transcript?after_revision=2',
+				expect.objectContaining({ signal: undefined })
+			);
+		} finally {
+			fetch.mockRestore();
+		}
+	});
+
 	it('accepts a message through Conversation and exposes the task identity', async () => {
 		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
 			new Response(

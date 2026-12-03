@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationMessage } from '$lib/conversation/api';
-import type { ChatToolResult, AgentTurn } from '$lib/agent/api';
+import type { ChatToolResult, AgentTurn, TaskTranscriptEntry } from '$lib/agent/api';
 import {
 	buildChatPresentation,
 	getChatSessionActivity,
@@ -9,7 +9,9 @@ import {
 	getModelServiceErrorKey,
 	getRecoveredChatProgress,
 	getCurrentReadings,
-	sanitizeStreamingCitationText
+	sanitizeStreamingCitationText,
+	operationsFromTranscript,
+	transcriptStatus
 } from './conversationPresentation';
 
 describe('getModelServiceErrorKey', () => {
@@ -634,5 +636,50 @@ describe('buildChatPresentation', () => {
 		if (activity.kind !== 'activity') return;
 		expect(activity.artifacts).toHaveLength(1);
 		expect(activity.status).toBe('completed');
+	});
+});
+
+describe('Task transcript projection', () => {
+	const entry = (
+		kind: TaskTranscriptEntry['kind'],
+		sequence: number,
+		extra: Partial<TaskTranscriptEntry> = {}
+	): TaskTranscriptEntry => ({
+		entry_id: `entry-${sequence}`,
+		task_id: 'task-1',
+		sequence,
+		checkpoint_revision: sequence,
+		kind,
+		operation_id: 'operation-1',
+		tool_call_id: 'call-1',
+		tool_name: 'read_source',
+		...extra
+	});
+
+	it('joins a committed operation request and result without Conversation messages', () => {
+		const operations = operationsFromTranscript([
+			entry('tool_result', 2, {
+				summary: 'Read Paper A · Methods · p. 8',
+				safe_output: 'The hold time was 30 minutes.'
+			}),
+			entry('tool_use', 1)
+		]);
+		expect(operations).toHaveLength(1);
+		expect(operations[0]).toMatchObject({
+			toolName: 'read_source',
+			requestMessage: null,
+			resultMessage: null,
+			transcriptStatus: 'completed',
+			transcriptSummary: 'Read Paper A · Methods · p. 8',
+			transcriptExcerpt: 'The hold time was 30 minutes.'
+		});
+		expect(transcriptStatus([entry('tool_use', 1)])).toBe('in_progress');
+		expect(transcriptStatus([entry('tool_use', 1), entry('tool_result', 2)])).toBe('completed');
+	});
+
+	it('deduplicates the same SSE entry on reconnect', () => {
+		const entries = [entry('tool_use', 1), entry('tool_use', 1)];
+		const unique = [...new Map(entries.map((item) => [item.entry_id, item])).values()];
+		expect(unique).toHaveLength(1);
 	});
 });

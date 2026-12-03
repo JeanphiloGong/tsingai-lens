@@ -8,7 +8,9 @@
 		buildChatPresentation,
 		getRecoveredChatProgress,
 		getCurrentReadings,
-		getTurnNotice
+		getTurnNotice,
+		operationsFromTranscript,
+		transcriptStatus
 	} from '$lib/research/conversationPresentation';
 	import { ArrowRight, RotateCw } from '@lucide/svelte';
 	import type {
@@ -16,7 +18,8 @@
 		ChatProgress,
 		AgentTurn,
 		TaskSnapshot,
-		TaskExecutionEvent
+		TaskExecutionEvent,
+		TaskTranscriptEntry
 	} from '$lib/agent/api';
 	import type {
 		ConversationMessage,
@@ -36,6 +39,7 @@
 		operation: TaskExecutionEvent;
 	};
 	export let messages: ConversationMessage[] = [];
+	export let transcript: TaskTranscriptEntry[] = [];
 	$: readings = getCurrentReadings(messages);
 	export let branches: ChatBranchOptions[] = [];
 	export let revisionDisabled = false;
@@ -175,17 +179,32 @@
 		responseMessage ? [...messages, responseMessage] : messages,
 		pendingApproval?.tool_call_id ?? null
 	);
+	$: transcriptActivity = transcript.length
+		? {
+				kind: 'activity' as const,
+				id: `activity-${transcript[0].task_id}`,
+				operations: operationsFromTranscript(transcript),
+				artifacts: [],
+				status: transcriptStatus(transcript)
+			}
+		: null;
 	let timelineItems: TimelineItem[] = [];
 	$: timelineItems = (() => {
+		const items = [...conversationItems];
+		if (transcriptActivity) {
+			const index = items.findLastIndex(
+				(item) => item.kind === 'message' && item.message.role === 'user'
+			);
+			if (index < 0) items.unshift(transcriptActivity);
+			else items.splice(index + 1, 0, transcriptActivity);
+		}
 		const operation = liveOperations.at(-1);
-		if (!operation) return conversationItems;
+		if (!operation || transcriptActivity) return items;
 		const index = conversationItems.findLastIndex(
 			(item) => item.kind === 'message' && item.message.role === 'user'
 		);
 		const live = { kind: 'live_activity' as const, id: 'live-' + operation.task_id, operation };
-		return index < 0
-			? [live, ...conversationItems]
-			: [...conversationItems.slice(0, index + 1), live, ...conversationItems.slice(index + 1)];
+		return index < 0 ? [live, ...items] : [...items.slice(0, index + 1), live, ...items.slice(index + 1)];
 	})();
 	let scrollElement: HTMLDivElement;
 	let contentElement: HTMLDivElement;

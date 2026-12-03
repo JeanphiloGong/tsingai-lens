@@ -16,6 +16,8 @@ from conversation.agent.controllers.schemas import (
     TaskListResponse,
     TaskResponse,
     TaskStatus,
+    TaskTranscriptEntry,
+    TaskTranscriptResponse,
 )
 from agent_core.repositories.agent_task_repository import (
     CheckpointConflict,
@@ -109,6 +111,34 @@ async def list_tasks(
     )
 
 
+@agent_router.get(
+    "/{task_id}/transcript",
+    response_model=ApiResponse[TaskTranscriptResponse],
+)
+async def task_transcript(
+    conversation_id: str,
+    task_id: str,
+    user_id: CurrentUserId,
+    after_revision: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[TaskTranscriptResponse]:
+    task = await service.read_task(
+        conversation_id=conversation_id,
+        task_id=task_id,
+        user_id=user_id,
+    )
+    entries = await service.list_task_messages(
+        conversation_id=conversation_id,
+        task_id=task_id,
+        user_id=user_id,
+        after_revision=after_revision,
+    )
+    return ApiResponse(
+        data=TaskTranscriptResponse(
+            task_id=task_id,
+            checkpoint_revision=int(task["checkpoint_revision"]),
+            items=[TaskTranscriptEntry.model_validate(entry) for entry in entries],
+        )
+    )
 @agent_router.get("/{task_id}/events")
 async def task_events(
     conversation_id: str,

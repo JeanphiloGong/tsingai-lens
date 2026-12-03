@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,6 +38,38 @@ class TaskResponse(BaseModel):
     active_operation: dict[str, object] | None = None
     started_at: datetime
     updated_at: datetime
+
+
+class TaskTranscriptEntry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    entry_id: str
+    task_id: str
+    sequence: int
+    checkpoint_revision: int
+    kind: Literal[
+        "narration",
+        "tool_use",
+        "tool_result",
+        "error",
+        "final_message_ref",
+    ]
+    model_turn_id: str | None = None
+    operation_id: str | None = None
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+    text: str | None = None
+    summary: str | None = None
+    safe_input: dict[str, Any] | None = None
+    safe_output: str | None = None
+    output_truncated: bool | None = None
+    message_id: str | None = None
+
+
+class TaskTranscriptResponse(BaseModel):
+    task_id: str
+    checkpoint_revision: int
+    items: list[TaskTranscriptEntry]
 
 
 class TaskListResponse(BaseModel):
@@ -87,5 +119,7 @@ __all__ = [
     "TaskActionResponse",
     "TaskListResponse",
     "TaskResponse",
+    "TaskTranscriptEntry",
+    "TaskTranscriptResponse",
     "TaskStatus",
 ]

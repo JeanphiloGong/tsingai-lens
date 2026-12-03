@@ -4,6 +4,7 @@ from agent_core.domain.citations import AnswerCitation
 
 from agent_core.domain.models import (
     AgentTask,
+    AgentTaskMessage,
     ModelCall,
     Operation,
     OperationStatus,
@@ -16,6 +17,7 @@ from agent_core.domain.models import (
 __all__ = [
     "AnswerCitation",
     "AgentTask",
+    "AgentTaskMessage",
     "ModelCall",
     "Operation",
     "OperationStatus",

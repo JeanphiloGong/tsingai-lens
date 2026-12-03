@@ -1,4 +1,10 @@
-import type { ChatExecutionPlan, ChatProgress, AgentTurn, TaskSnapshot } from '$lib/agent/api';
+import type {
+	ChatExecutionPlan,
+	ChatProgress,
+	AgentTurn,
+	TaskSnapshot,
+	TaskTranscriptEntry
+} from '$lib/agent/api';
 import type { ConversationMessage } from '$lib/conversation/api';
 
 type RecoveryState =
@@ -323,6 +329,9 @@ export type ToolActivityOperation = {
 	toolName: string | null;
 	requestMessage: ConversationMessage | null;
 	resultMessage: ConversationMessage | null;
+	transcriptStatus?: 'pending' | 'completed' | 'failed';
+	transcriptSummary?: string | null;
+	transcriptExcerpt?: string | null;
 };
 
 export type ToolArtifact = ToolActivityOperation & {
@@ -380,6 +389,12 @@ function operationsFrom(messages: ConversationMessage[]) {
 }
 
 function activityStatus(operations: ToolActivityOperation[]) {
+	if (operations.some((operation) => operation.transcriptStatus === 'failed')) {
+		return 'failed' as const;
+	}
+	if (operations.some((operation) => operation.transcriptStatus === 'pending')) {
+		return 'in_progress' as const;
+	}
 	if (operations.some((operation) => operation.resultMessage?.tool_result?.status === 'failed')) {
 		return 'failed' as const;
 	}
@@ -392,6 +407,50 @@ function activityStatus(operations: ToolActivityOperation[]) {
 			: 'pending';
 	}
 	return 'completed' as const;
+}
+
+export function operationsFromTranscript(
+	entries: TaskTranscriptEntry[]
+): ToolActivityOperation[] {
+	const operations = new Map<string, ToolActivityOperation>();
+	for (const entry of [...entries].sort((a, b) => a.sequence - b.sequence)) {
+		if (!entry.operation_id) continue;
+		const operation = operations.get(entry.operation_id) ?? {
+			toolCallId: entry.tool_call_id ?? entry.operation_id,
+			toolName: entry.tool_name ?? null,
+			requestMessage: null,
+			resultMessage: null
+		};
+		if (entry.tool_name) operation.toolName = entry.tool_name;
+		if (entry.kind === 'tool_use') operation.transcriptStatus = 'pending';
+		if (entry.kind === 'tool_result' || entry.kind === 'error') {
+			operation.transcriptStatus = entry.kind === 'error' ? 'failed' : 'completed';
+			operation.transcriptSummary = entry.summary;
+			operation.transcriptExcerpt = entry.safe_output;
+		}
+		operations.set(entry.operation_id, operation);
+	}
+	return [...operations.values()];
+}
+
+export function transcriptStatus(
+	entries: TaskTranscriptEntry[]
+): ToolActivityGroup['status'] {
+	if (entries.some((entry) => entry.kind === 'error')) return 'failed';
+	const requested = new Set(
+		entries
+			.filter((entry) => entry.kind === 'tool_use')
+			.map((entry) => entry.operation_id)
+			.filter((value): value is string => Boolean(value))
+	);
+	const completed = new Set(
+		entries
+			.filter((entry) => entry.kind === 'tool_result')
+			.map((entry) => entry.operation_id)
+			.filter((value): value is string => Boolean(value))
+	);
+	if ([...requested].some((operationId) => !completed.has(operationId))) return 'in_progress';
+	return requested.size ? 'completed' : 'pending';
 }
 
 function appendActivity(

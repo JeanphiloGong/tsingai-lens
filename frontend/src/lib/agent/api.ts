@@ -31,7 +31,7 @@ export type Operation = {
 	decision_basis?: 'explicit' | 'scope_grant' | 'registry';
 	authorization_revision?: number | null;
 	tool_call_id: string;
-	assistant_message_id: string;
+	assistant_message_id: string | null;
 	position: number;
 	name: string;
 	arguments: Record<string, unknown>;
@@ -89,6 +89,37 @@ export type TaskExecutionEvent = {
 	checkpoint_revision?: number;
 	status?: string;
 	[key: string]: unknown;
+};
+
+export type TaskTranscriptKind =
+	| 'narration'
+	| 'tool_use'
+	| 'tool_result'
+	| 'error'
+	| 'final_message_ref';
+
+export type TaskTranscriptEntry = {
+	entry_id: string;
+	task_id: string;
+	sequence: number;
+	checkpoint_revision: number;
+	kind: TaskTranscriptKind;
+	model_turn_id?: string | null;
+	operation_id?: string | null;
+	tool_call_id?: string | null;
+	tool_name?: string | null;
+	text?: string | null;
+	summary?: string | null;
+	safe_input?: Record<string, unknown> | null;
+	safe_output?: string | null;
+	output_truncated?: boolean | null;
+	message_id?: string | null;
+};
+
+export type TaskTranscriptResponse = {
+	task_id: string;
+	checkpoint_revision: number;
+	items: TaskTranscriptEntry[];
 };
 
 export type TaskSnapshot = {
@@ -303,6 +334,18 @@ export async function readTaskUpdates(
 		if (done) break;
 	}
 	return fetchTaskState(conversationId, signal, taskId);
+}
+
+export async function fetchTaskTranscript(
+	conversationId: string,
+	taskId: string,
+	afterRevision = 0,
+	signal?: AbortSignal
+): Promise<TaskTranscriptResponse> {
+	return (await requestJson(
+		`${taskPath(conversationId, taskId)}/transcript?after_revision=${afterRevision}`,
+		{ signal }
+	)) as TaskTranscriptResponse;
 }
 
 export async function decideOperation(

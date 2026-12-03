@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from agent_core.application.runner import DurableRunner, RunnerState
 from agent_core.tools.registry import CapabilityRegistry
-from agent_core.domain.models import AgentTask, Operation, TaskStep
+from agent_core.domain.models import AgentTask, AgentTaskMessage, Operation, TaskStep
 from agent_core.repositories.agent_task_repository import (
     CheckpointConflict,
     TaskBusyError,
@@ -298,6 +298,11 @@ class AgentTaskExecution:
                 operations=operations,
                 steps=tuple(TaskStep(**item) for item in checkpoint.get("steps", [])),
                 messages=tuple(checkpoint.get("messages", [])),
+                transcript=tuple(
+                    AgentTaskMessage(**item)
+                    for item in checkpoint.get("transcript", [])
+                    if isinstance(item, dict)
+                ),
             )
             expected_revision = state.task.checkpoint_revision
             previous_state = state
@@ -318,6 +323,7 @@ class AgentTaskExecution:
                         "operations": [asdict(item) for item in state.operations],
                         "steps": [asdict(item) for item in state.steps],
                         "messages": list(state.messages),
+                        "transcript": [asdict(item) for item in state.transcript],
                         "context_state": context_state.to_checkpoint(),
                         "skill_snapshots": checkpoint.get("skill_snapshots", []),
                     },
@@ -421,23 +427,40 @@ class AgentTaskExecution:
                     ]
                     steps.append(item)
                 steps.append(TaskStep(**step))
+                previous_entry_ids = {item.entry_id for item in previous_state.transcript}
+                revision = expected_revision + 1
+                new_entries = tuple(
+                    replace(item, checkpoint_revision=revision)
+                    for item in next_state.transcript
+                    if item.entry_id not in previous_entry_ids
+                )
+                transcript = tuple(previous_state.transcript) + new_entries
+                normalized_state = replace(next_state, transcript=transcript)
                 await self.repository.write_checkpoint_bundle(
                     task_id=task_id,
                     expected_revision=expected_revision,
                     message=message,
                     operation=asdict(operation) if operation is not None else None,
                     step=step,
+                    transcript_entries=tuple(asdict(item) for item in new_entries),
                     checkpoint={
                         "operations": [
                             asdict(item) for item in next_state.operations
                         ],
                         "steps": [asdict(item) for item in steps],
                         "messages": checkpoint_messages,
+                        "transcript": [asdict(item) for item in transcript],
                         "context_state": context_state.to_checkpoint(),
                         "skill_snapshots": snapshots_to_checkpoint(skill_snapshots),
                     },
                     status=next_state.task.status,
                 )
+                for entry in new_entries:
+                    await publish(
+                        "transcript.appended",
+                        checkpoint_revision=revision,
+                        entry=asdict(entry),
+                    )
                 if operation is not None:
                     previous_operation = previous_operations.get(operation.operation_id)
                     activity = operation_activity(operation)
@@ -496,9 +519,9 @@ class AgentTaskExecution:
                             checkpoint_revision=next_state.task.checkpoint_revision,
                             status=next_state.task.status,
                         )
-                expected_revision += 1
+                expected_revision = revision
                 previous_state = replace(
-                    next_state,
+                    normalized_state,
                     steps=tuple(steps),
                     messages=tuple(checkpoint_messages),
                 )
@@ -552,6 +575,7 @@ class AgentTaskExecution:
                         "operations": [asdict(item) for item in previous_state.operations],
                         "steps": [asdict(item) for item in previous_state.steps],
                         "messages": list(previous_state.messages),
+                        "transcript": [asdict(item) for item in previous_state.transcript],
                         "context_state": context_state.to_checkpoint(),
                         "skill_snapshots": snapshots_to_checkpoint(skill_snapshots),
                     },

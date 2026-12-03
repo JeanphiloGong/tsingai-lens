@@ -11,6 +11,7 @@ from infra.persistence.database import AsyncSessionLocal
 from infra.persistence.postgres.models.chat import (
     AgentOperationORM,
     AgentTaskORM,
+    AgentTaskMessageORM,
     AgentTaskStepORM,
     ChatModelCallORM,
 )
@@ -906,6 +907,7 @@ class AgentTaskRepository:
         step: dict[str, Any],
         checkpoint: dict[str, Any],
         status: str,
+        transcript_entries: tuple[dict[str, Any], ...] = (),
     ) -> int:
         async with AsyncSessionLocal() as db, db.begin():
             task = await self._lock_task_for_checkpoint(db, task_id)
@@ -916,6 +918,8 @@ class AgentTaskRepository:
             if operation is not None:
                 await self._upsert_operation(db, task_id, operation)
             await self._upsert_step(db, task_id, step)
+            for entry in transcript_entries:
+                await self._insert_task_message(db, task_id, entry)
 
             revision = expected_revision + 1
             task.checkpoint_revision = revision
@@ -941,6 +945,66 @@ class AgentTaskRepository:
                         now=task.updated_at,
                     )
             return revision
+
+    async def list_task_messages(
+        self,
+        *,
+        conversation_id: str,
+        task_id: str,
+        user_id: str,
+        after_revision: int,
+    ) -> tuple[dict[str, object], ...]:
+        async with AsyncSessionLocal() as db:
+            task = await db.scalar(
+                select(AgentTaskORM)
+                .join(
+                    ConversationORM,
+                    ConversationORM.conversation_id == AgentTaskORM.session_id,
+                )
+                .join(
+                    WorkspaceORM,
+                    WorkspaceORM.workspace_id == ConversationORM.workspace_id,
+                )
+                .where(
+                    AgentTaskORM.session_id == conversation_id,
+                    AgentTaskORM.task_id == task_id,
+                    ConversationORM.user_id == user_id,
+                    WorkspaceORM.owner_user_id == user_id,
+                    ConversationORM.deleted_at.is_(None),
+                )
+            )
+            if task is None:
+                raise TaskNotFound("task not found")
+            rows = (
+                await db.scalars(
+                    select(AgentTaskMessageORM)
+                    .where(
+                        AgentTaskMessageORM.task_id == task_id,
+                        AgentTaskMessageORM.checkpoint_revision > after_revision,
+                    )
+                    .order_by(AgentTaskMessageORM.sequence)
+                )
+            ).all()
+            return tuple(
+                {
+                    "entry_id": row.entry_id,
+                    "task_id": row.task_id,
+                    "sequence": row.sequence,
+                    "checkpoint_revision": row.checkpoint_revision,
+                    "kind": row.kind,
+                    "model_turn_id": row.model_turn_id,
+                    "operation_id": row.operation_id,
+                    "tool_call_id": row.tool_call_id,
+                    "tool_name": row.tool_name,
+                    "text": row.text,
+                    "summary": row.summary,
+                    "safe_input": row.safe_input,
+                    "safe_output": row.safe_output,
+                    "output_truncated": row.output_truncated,
+                    "message_id": row.message_id,
+                }
+                for row in rows
+            )
 
     async def _locked_task(self, db: AsyncSession, task_id: str) -> AgentTaskORM:
         task = await db.scalar(
@@ -1007,6 +1071,32 @@ class AgentTaskRepository:
                 operation_id=message.get("operation_id"),
                 produced_by_task_id=task.task_id,
                 created_at=message.get("created_at", _now()),
+            )
+        )
+
+    async def _insert_task_message(
+        self, db: AsyncSession, task_id: str, entry: dict[str, Any]
+    ) -> None:
+        if entry.get("task_id", task_id) != task_id:
+            raise ValueError("Transcript entry belongs to another Task")
+        db.add(
+            AgentTaskMessageORM(
+                entry_id=entry["entry_id"],
+                task_id=task_id,
+                sequence=entry["sequence"],
+                checkpoint_revision=entry["checkpoint_revision"],
+                kind=entry["kind"],
+                model_turn_id=entry.get("model_turn_id"),
+                operation_id=entry.get("operation_id"),
+                tool_call_id=entry.get("tool_call_id"),
+                tool_name=entry.get("tool_name"),
+                text=entry.get("text"),
+                summary=entry.get("summary"),
+                safe_input=entry.get("safe_input"),
+                safe_output=entry.get("safe_output"),
+                output_truncated=entry.get("output_truncated"),
+                message_id=entry.get("message_id"),
+                created_at=entry.get("created_at", _now()),
             )
         )
 

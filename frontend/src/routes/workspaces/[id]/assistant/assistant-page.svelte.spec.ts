@@ -3575,7 +3575,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			const items = [message('plan-question', 'user', 'Compare the tensile conditions.')];
 			if (pending) {
 				items.push(
-					message(pending.assistant_message_id, 'assistant', '', {
+					message(pending.assistant_message_id ?? 'pending-plan-message', 'assistant', '', {
 						tool_calls: [
 							{
 								tool_call_id: pending.tool_call_id,

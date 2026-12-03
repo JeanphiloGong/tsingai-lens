@@ -45,6 +45,41 @@ List Tasks in the current Conversation. The endpoint supports `status`, `limit`,
 and `offset` query parameters. A recovery page can request only `running`,
 `approval_required`, and `interrupted` Tasks.
 
+### `GET /api/v1/conversations/{conversation_id}/tasks/{task_id}/transcript`
+
+Read the safe, committed execution projection for one Task. The endpoint accepts
+`after_revision` and returns entries whose `checkpoint_revision` is greater than that
+value, ordered by the Task-local `sequence`.
+
+```json
+{
+  "task_id":"task_07",
+  "checkpoint_revision":5,
+  "items":[
+    {
+      "entry_id":"entry_01",
+      "task_id":"task_07",
+      "sequence":2,
+      "checkpoint_revision":3,
+      "kind":"tool_use",
+      "model_turn_id":"turn_01",
+      "operation_id":"op_03",
+      "tool_call_id":"call_03",
+      "tool_name":"read_source",
+      "text":null,
+      "summary":null,
+      "safe_input":null,
+      "safe_output":null,
+      "output_truncated":null,
+      "message_id":null
+    }
+  ]
+}
+```
+
+`arguments`, complete Operation results, provider requests, and hidden reasoning are not
+part of this response. Reading the transcript never starts execution.
+
 ## 2. SSE Output
 
 ### `GET /api/v1/conversations/{conversation_id}/tasks/{task_id}/events`
@@ -62,10 +97,13 @@ data: {"task_id":"task_07","revision":4,"status":"running"}
 event: message.delta
 data: {"task_id":"task_07","message_id":"msg_09","content":"Reading the file"}
 
-event: operation.updated
+event: operation.completed
 data: {"task_id":"task_07","operation_id":"op_03","status":"succeeded"}
 
-event: task.completed
+event: transcript.appended
+data: {"task_id":"task_07","sequence":3,"checkpoint_revision":5,"entry":{"kind":"tool_result","operation_id":"op_03","summary":"Read Methods"}}
+
+event: message.completed
 data: {"task_id":"task_07","final_message_id":"msg_10"}
 ```
 

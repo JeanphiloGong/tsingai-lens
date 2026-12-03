@@ -43,6 +43,21 @@ class TaskService:
             offset=offset,
         )
 
+    async def list_task_messages(
+        self,
+        *,
+        conversation_id: str,
+        task_id: str,
+        user_id: str,
+        after_revision: int,
+    ) -> tuple[dict[str, object], ...]:
+        return await self.repository.list_task_messages(
+            conversation_id=conversation_id,
+            task_id=task_id,
+            user_id=user_id,
+            after_revision=after_revision,
+        )
+
     async def stream_task(
         self,
         *,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import json
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 
 
 TaskStatus = Literal[
@@ -123,6 +123,33 @@ class TaskStep:
 
 
 @dataclass(frozen=True)
+class AgentTaskMessage:
+    """Safe, ordered execution transcript entry for one Agent Task."""
+
+    entry_id: str
+    task_id: str
+    sequence: int
+    checkpoint_revision: int
+    kind: Literal[
+        "narration",
+        "tool_use",
+        "tool_result",
+        "error",
+        "final_message_ref",
+    ]
+    model_turn_id: str | None = None
+    operation_id: str | None = None
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+    text: str | None = None
+    summary: str | None = None
+    safe_input: dict[str, Any] | None = None
+    safe_output: str | None = None
+    output_truncated: bool | None = None
+    message_id: str | None = None
+
+
+@dataclass(frozen=True)
 class ModelCall:
     model_call_id: str
     task_id: str
@@ -133,6 +160,7 @@ class ModelCall:
 
 __all__ = [
     "AgentTask",
+    "AgentTaskMessage",
     "Decision",
     "ModelCall",
     "ModelCallStatus",

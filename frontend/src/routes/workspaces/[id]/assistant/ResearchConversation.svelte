@@ -39,6 +39,7 @@
 	} from '$lib/document/source-context';
 	import {
 		decideOperation,
+		fetchTaskTranscript,
 		fetchTaskState,
 		appendChatProgress,
 		resumeTask,
@@ -48,6 +49,7 @@
 		type TaskSnapshot,
 		type TaskState,
 		type TaskExecutionEvent,
+		type TaskTranscriptEntry,
 		type Operation,
 		type AgentTurn
 	} from '$lib/agent/api';
@@ -171,6 +173,8 @@
 	let progressHistory: ChatProgress[] = [];
 	let streamingText = '';
 	let liveOperations: TaskExecutionEvent[] = [];
+	let transcript: TaskTranscriptEntry[] = [];
+	let transcriptRevision = 0;
 	let responseSnapshot: TaskSnapshot | null = null;
 	let modelConnections: ModelConnectionChoice[] = [];
 	let selectedModelConnectionId = '';
@@ -695,6 +699,8 @@
 		streamingText = '';
 
 		liveOperations = [];
+		transcript = [];
+		transcriptRevision = 0;
 		deciding = false;
 		progressHistory = [];
 		failedSessionId = null;
@@ -749,6 +755,9 @@
 				acceptTrajectory(trajectory);
 			}
 			session = nextSession;
+			if (nextSession.current_task_id) {
+				await refreshTranscript(nextSession.current_task_id, controller.signal);
+			}
 			const savedCheckpoint = window.localStorage.getItem(
 				`${sessionStorageKey()}:checkpoint:${session.conversation_id}`
 			);
@@ -863,6 +872,29 @@
 		if (!running) void refreshSessionTitle();
 	}
 
+	function acceptTranscriptEntries(entries: TaskTranscriptEntry[]) {
+		const byId = new Map(transcript.map((entry) => [entry.entry_id, entry]));
+		for (const entry of entries) byId.set(entry.entry_id, entry);
+		transcript = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
+		transcriptRevision = Math.max(
+			transcriptRevision,
+			...transcript.map((entry) => entry.checkpoint_revision),
+			0
+		);
+	}
+
+	async function refreshTranscript(taskId: string, signal?: AbortSignal, afterRevision = 0) {
+		if (!session) return;
+		const response = await fetchTaskTranscript(
+			session.conversation_id,
+			taskId,
+			afterRevision,
+			signal
+		);
+		acceptTranscriptEntries(response.items);
+		transcriptRevision = Math.max(transcriptRevision, response.checkpoint_revision);
+	}
+
 	function taskEventListener(taskId: string, signal?: AbortSignal) {
 		let lastSequence = -1;
 		let messageId: string | undefined;
@@ -873,6 +905,10 @@
 				if (event.sequence <= lastSequence) return;
 				lastSequence = event.sequence;
 			}
+		if (event.event === 'transcript.appended' && event.entry) {
+			acceptTranscriptEntries([event.entry as TaskTranscriptEntry]);
+			return;
+		}
 			if (event.event === 'message.completed' || (event.event === 'task.snapshot' && event.status !== 'running')) {
 				liveOperations = [];
 				return;
@@ -913,9 +949,16 @@
 			updatesController === controller &&
 			!controller.signal.aborted;
 		try {
+			await refreshTranscript(
+				responseSnapshot.task_id,
+				controller.signal,
+				transcriptRevision
+			);
 			const trajectory = await readTaskUpdates(
 				session.conversation_id, responseSnapshot.task_id,
-				liveOperations.length ? responseSnapshot.checkpoint_revision : 0, controller.signal, taskEventListener(responseSnapshot.task_id, controller.signal)
+				responseSnapshot.checkpoint_revision,
+				controller.signal,
+				taskEventListener(responseSnapshot.task_id, controller.signal)
 			);
 			if (!current()) return;
 			acceptTrajectory(trajectory);
@@ -949,6 +992,9 @@
 			recoveryError = '';
 			error = '';
 			acceptTrajectory(trajectory);
+			if (trajectory.response?.task_id) {
+				await refreshTranscript(trajectory.response.task_id, sessionController?.signal);
+			}
 			failedSessionId = null;
 			session = {
 				...activeSession,
@@ -1822,6 +1868,7 @@
 			{workspaceId}
 			sessionId={activeSessionId}
 			messages={visibleMessages}
+				{transcript}
 			{branches}
 			running={!checkpointId && running}
 			revisionDisabled={revising || !selectedModelConnectionId ||

@@ -18,6 +18,9 @@ from research.agent.capabilities.paper_experiment_authoring import (
 from research.agent.capabilities.objective_selection import (
     ProposeObjectiveSelectionCapability,
 )
+from research.agent.capabilities.finding_synthesis import (
+    ProposeFindingSynthesisCapability,
+)
 from agent_core.skills.runtime import load_skill_spec
 from agent_core.skills.registry import skill_catalog, skill_loader
 from agent_core.tools.registry import CapabilityRegistry
@@ -36,6 +39,7 @@ _business_specs = tuple(
         CreatePaperExperimentRevisionCapability(),
         ProposePaperExperimentDraftCapability(),
         ProposeObjectiveSelectionCapability(),
+        ProposeFindingSynthesisCapability(),
     )
 )
 

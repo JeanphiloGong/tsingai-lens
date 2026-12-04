@@ -55,6 +55,19 @@ complete Selection proposal. The completion callback resolves its local keys,
 validates the fixed experiment revision, writes the formal Selection and Work
 Item revision association in one transaction, then advances the Work Item to
 `synthesizing_findings`.
+After the Work Item reaches `synthesizing_findings`, the same Research Agent
+can submit a Finding synthesis proposal. Research restores the factors,
+outcome and direction from the selected PaperExperiment comparisons, validates
+the proposal's Selection references, writes ComparisonGroup and Finding
+records, and completes the Work Item in one transaction.
+
+The proposal contains only the model's dimension-level judgment:
+`selection_keys`, `statement`, `attribution_scope`, `synthesis_status`,
+`certainty`, and `limitations`. Formal Finding IDs, Selection lineage,
+factors, outcome, direction, and Work Item revisions remain Research-owned.
+The existing experiment-analysis read projection and Finding UI fields remain
+the display contract. This stage changes how a Finding is produced, not how an
+already materialized Finding is rendered.
 
 ## Recovery and conflicts
 

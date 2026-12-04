@@ -338,6 +338,9 @@ experiment revision. A partial experiment remains an auditable archive until a
 source-grounded selection can use it. When comparisons are not scientifically
 comparable, the Research result records an abstention with its limitations and
 keeps the Work Item out of a false successful conclusion.
+Finding responses keep the existing projection fields used by the Objective
+workspace, including the statement, factors, outcome, direction, status,
+certainty, limitations, Selection IDs, and ComparisonGroup IDs.
 
 ### Work Item Task Events
 
@@ -352,12 +355,14 @@ connection. `checkpoint_revision` is the persisted recovery cursor. Refreshing
 a page starts from the snapshot and continues from the committed checkpoint.
 Opening the event stream runs the accepted Task and invokes the Research
 completion handler. The start route accepts `defining_scope`,
-`reconstructing_experiments`, and `selecting_experiments`. A successful
+`reconstructing_experiments`, `selecting_experiments`, and
+`synthesizing_findings`. A successful
 experiment handoff saves the PaperExperiment revisions and advances the Work
 Item to `selecting_experiments`. A successful Selection Task materializes the
 formal Selection revision and advances the Work Item to
-`synthesizing_findings` in the same transaction. Selection, comparison and
-Finding reads use the fixed analysis graph.
+`synthesizing_findings` in the same transaction. A successful Finding Task
+materializes ComparisonGroup and Finding records and completes the Work Item.
+Selection, comparison and Finding reads use the fixed analysis graph.
 
 ### Objective Experiment Plans
 

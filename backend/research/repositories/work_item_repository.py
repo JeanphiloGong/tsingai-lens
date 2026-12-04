@@ -581,7 +581,17 @@ class WorkItemRepository:
         revision_ids: tuple[tuple[str, str], ...],
         next_stage: str,
         document_ids: tuple[str, ...] = (),
+        status: str = "active",
     ) -> WorkItemDetail:
+        if status not in {
+            "active",
+            "waiting_for_review",
+            "blocked",
+            "completed",
+            "failed",
+            "cancelled",
+        }:
+            raise RequestInvalidException(data={"code": "research_stage_invalid"})
         item = await db.scalar(
             select(WorkItemORM)
             .join(WorkspaceORM)
@@ -662,6 +672,7 @@ class WorkItemRepository:
             )
         )
         item.current_stage = next_stage
+        item.status = status
         item.revision += 1
         item.updated_at = datetime.now(UTC)
         await db.flush()

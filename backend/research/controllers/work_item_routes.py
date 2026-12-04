@@ -15,10 +15,15 @@ from research.application.paper_experiment_service import PaperExperimentService
 from research.application.results.selection_materialization_service import (
     SelectionMaterializationService,
 )
+from research.application.results.finding_synthesis_materialization_service import (
+    FindingSynthesisMaterializationService,
+)
 from research.application.task_execution_service import ResearchTaskExecution
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
+from repositories.comparison_group_repository import ComparisonGroupRepository
+from repositories.experiment_finding_repository import ExperimentFindingRepository
 from repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from utils.response import ApiResponse, make_api_response
@@ -32,11 +37,21 @@ selection_materializer = SelectionMaterializationService(
     selections=ObjectiveExperimentSelectionRepository(),
     paper_experiments=PaperExperimentRepository(),
 )
+finding_materializer = FindingSynthesisMaterializationService(
+    work_items=work_items,
+    selections=ObjectiveExperimentSelectionRepository(),
+    paper_experiments=PaperExperimentRepository(),
+    groups=ComparisonGroupRepository(),
+    findings=ExperimentFindingRepository(),
+)
 
 
 async def accept_research_task_output(context, user_id: str) -> None:
     if context.action == "select_objective_experiments":
         await selection_materializer.materialize(context=context, user_id=user_id)
+        return
+    if context.action == "synthesize_findings":
+        await finding_materializer.materialize(context=context, user_id=user_id)
         return
     if context.action == "reconstruct_experiments":
         await paper_experiments.accept_task_output(context, user_id)

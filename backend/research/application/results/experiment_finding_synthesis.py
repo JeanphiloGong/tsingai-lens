@@ -10,7 +10,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
 from domain.core.finding import Finding
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,

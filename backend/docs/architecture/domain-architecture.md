@@ -65,8 +65,8 @@ conversation/
   agent/        Conversation Agent registry and capabilities
 agent_core/     shared Agent Runtime, Task, Operation, checkpoint, events
 domain/
-  core/         Objective, PaperExperiment, Selection, ComparisonGroup, Finding
-  research/     Work Item state and stage transitions
+  core/         PaperExperiment, ComparisonGroup, Finding
+  research/     Objective, Selection, Work Item state and stage transitions
 infra/
   persistence/  PostgreSQL connections, ORM tables, transactions, file storage
 ```

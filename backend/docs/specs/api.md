@@ -351,11 +351,13 @@ stream supports `task.snapshot`, `message.delta`, `operation.requested`,
 connection. `checkpoint_revision` is the persisted recovery cursor. Refreshing
 a page starts from the snapshot and continues from the committed checkpoint.
 Opening the event stream runs the accepted Task and invokes the Research
-completion handler. The current start route accepts `defining_scope` and
-`reconstructing_experiments`. A successful experiment handoff saves the
-PaperExperiment revisions and advances the Work Item to `selecting_experiments`.
-Selection, comparison and Finding reads are available for existing fixed
-analysis graphs. Starting those stages through this Task route is pending.
+completion handler. The start route accepts `defining_scope`,
+`reconstructing_experiments`, and `selecting_experiments`. A successful
+experiment handoff saves the PaperExperiment revisions and advances the Work
+Item to `selecting_experiments`. A successful Selection Task materializes the
+formal Selection revision and advances the Work Item to
+`synthesizing_findings` in the same transaction. Selection, comparison and
+Finding reads use the fixed analysis graph.
 
 ### Objective Experiment Plans
 

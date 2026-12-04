@@ -285,6 +285,7 @@ class AgentTaskRepository:
         action: str,
         model_connection_id: str | None = None,
         initial_message: dict[str, Any] | None = None,
+        initial_checkpoint: dict[str, Any] | None = None,
     ) -> None:
         work_item = await db.scalar(
             select(WorkItemORM)
@@ -298,9 +299,9 @@ class AgentTaskRepository:
         if work_item.current_stage != stage:
             raise TaskResumeConflict("research Task stage is stale")
         now = _now()
-        checkpoint = {
-            "messages": [initial_message],
-        } if initial_message is not None else {}
+        checkpoint = dict(initial_checkpoint or {})
+        if initial_message is not None:
+            checkpoint["messages"] = [initial_message]
         db.add(
             AgentTaskORM(
                 task_id=task_id,

@@ -51,7 +51,7 @@ the persistence path.
 | [paper_map_repository.py](../research/discovery/repositories/paper_map_repository.py) | Current `PaperResearchMap` values |
 | [objective_repository.py](objective_repository.py) | Objectives, discovery, analysis lifecycle and authored snapshots |
 | [paper_experiment_repository.py](paper_experiment_repository.py) | Immutable paper experiment revisions |
-| [objective_experiment_selection_repository.py](objective_experiment_selection_repository.py) | Objective-scoped experiment selections |
+| [objective_experiment_selection_repository.py](../research/repositories/objective_experiment_selection_repository.py) | Objective-scoped experiment selections |
 | [comparison_group_repository.py](comparison_group_repository.py) | Cross-paper comparison groups |
 | [experiment_finding_repository.py](experiment_finding_repository.py) | Findings referencing fixed experiment selections |
 | [experiment_analysis_repository.py](experiment_analysis_repository.py) | Atomic experiment graph publication |

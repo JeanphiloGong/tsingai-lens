@@ -27,8 +27,10 @@ create a hidden Conversation.
 
 An `objective_research` child starts at `defining_scope`. The Research
 composition maps that entry stage, and a resumed `reconstructing_experiments`
-stage, to the `reconstruct_experiments` action. The client supplies only the
-current Work Item revision.
+stage, to the `reconstruct_experiments` action. After PaperExperiment revisions
+are accepted, `selecting_experiments` maps to
+`select_objective_experiments`. The client supplies only the current Work Item
+revision.
 
 ## Execution flow
 
@@ -48,7 +50,11 @@ For `reconstruct_experiments`, acceptance parses the accumulated
 links the accepted revisions. The resulting Work Item stage is
 `selecting_experiments`. Objective Selection and ComparisonGroup use the fixed
 PaperExperiment revisions to determine the dimensions available to Finding
-synthesis.
+synthesis. For `select_objective_experiments`, the Research Agent submits a
+complete Selection proposal. The completion callback resolves its local keys,
+validates the fixed experiment revision, writes the formal Selection and Work
+Item revision association in one transaction, then advances the Work Item to
+`synthesizing_findings`.
 
 ## Recovery and conflicts
 

@@ -320,6 +320,11 @@ class AgentTaskExecution:
                     expected_revision=expected_revision,
                     error_code="skill_snapshot_unavailable",
                     checkpoint={
+                        **(
+                            {"research_state": checkpoint["research_state"]}
+                            if isinstance(checkpoint.get("research_state"), dict)
+                            else {}
+                        ),
                         "operations": [asdict(item) for item in state.operations],
                         "steps": [asdict(item) for item in state.steps],
                         "messages": list(state.messages),
@@ -444,6 +449,11 @@ class AgentTaskExecution:
                     step=step,
                     transcript_entries=tuple(asdict(item) for item in new_entries),
                     checkpoint={
+                        **(
+                            {"research_state": checkpoint["research_state"]}
+                            if isinstance(checkpoint.get("research_state"), dict)
+                            else {}
+                        ),
                         "operations": [
                             asdict(item) for item in next_state.operations
                         ],
@@ -572,6 +582,11 @@ class AgentTaskExecution:
                     expected_revision=expected_revision,
                     error_code=exc.reason,
                     checkpoint={
+                        **(
+                            {"research_state": checkpoint["research_state"]}
+                            if isinstance(checkpoint.get("research_state"), dict)
+                            else {}
+                        ),
                         "operations": [asdict(item) for item in previous_state.operations],
                         "steps": [asdict(item) for item in previous_state.steps],
                         "messages": list(previous_state.messages),

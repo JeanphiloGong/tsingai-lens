@@ -11,7 +11,7 @@ from typing import Any
 from application.source import workspace_service
 from domain.core.comparison_group import ComparisonGroup
 from domain.core.finding import Finding
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from exceptions import ResourceConflictException, ResourceNotFoundException
 from infra.persistence.database import AsyncSessionLocal
 from repositories.paper_experiment_repository import StoredPaperExperimentRevision
@@ -29,7 +29,7 @@ class ExperimentAnalysisBundle:
 
 from repositories.comparison_group_repository import ComparisonGroupRepo
 from repositories.experiment_finding_repository import ExperimentFindingRepo
-from repositories.objective_experiment_selection_repository import (
+from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepo,
 )
 from repositories.objective_repository import ObjectiveRepo
@@ -152,6 +152,7 @@ async def export_analysis_json(
                     "comparison_keys": list(item.comparison_keys),
                     "missing_context": list(item.missing_context),
                     "reasons": list(item.reasons),
+                    "limitations": list(item.limitations),
                 }
                 for item in bundle.selections
             ],

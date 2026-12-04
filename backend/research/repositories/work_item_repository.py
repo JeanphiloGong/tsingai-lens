@@ -596,6 +596,13 @@ class WorkItemRepository:
                 data={"code": "research_work_item_not_found"}
             )
         if item.revision != expected_revision:
+            requested_ids = {revision_id for _kind, revision_id in revision_ids}
+            if (
+                item.current_stage == next_stage
+                and requested_ids
+                and requested_ids <= set(item.output_revision_ids or ())
+            ):
+                return await _detail(db, item)
             raise ResourceConflictException(
                 "research Work Item revision is stale",
                 data={

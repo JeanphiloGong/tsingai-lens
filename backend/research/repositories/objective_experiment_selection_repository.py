@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from infra.persistence.postgres.models.objective import (
     ObjectiveAnalysisORM,
     ObjectiveExperimentSelectionORM,
@@ -132,6 +132,14 @@ async def _add_selection(
         raise ValueError("selection measurements use another outcome")
     if any(item.outcome != selection.outcome for item in comparisons):
         raise ValueError("selection comparisons use another outcome")
+    if any(item.binding_status != "direct" for item in measurements):
+        raise ValueError("selection measurement binding is incomplete")
+    if any(
+        item.status != "ready"
+        or item.relation_status not in {"direct", "derived"}
+        for item in comparisons
+    ):
+        raise ValueError("selection comparison is not ready")
     measurements_by_key = {item.measurement_key: item for item in measurements}
     comparisons_by_key = {item.comparison_key: item for item in comparisons}
 
@@ -146,6 +154,7 @@ async def _add_selection(
         outcome=selection.outcome,
         missing_context_json=list(selection.missing_context),
         reasons_json=list(selection.reasons),
+        limitations_json=list(selection.limitations),
     )
     db.add(row)
     db.add_all(
@@ -218,6 +227,7 @@ async def load_experiment_selection(
         comparison_keys=comparison_keys,
         missing_context=tuple(row.missing_context_json),
         reasons=tuple(row.reasons_json),
+        limitations=tuple(row.limitations_json),
     )
 
 

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from research.application.results import experiment_query_service
 from domain.core.finding import Finding
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import (
     ExperimentalVariant,
     ExperimentMeasurementResult,

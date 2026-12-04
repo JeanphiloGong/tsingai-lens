@@ -118,6 +118,7 @@ class ObjectiveExperimentSelectionORM(Base):
         _JSON_DOCUMENT, nullable=False
     )
     reasons_json: Mapped[list[str]] = mapped_column(_JSON_DOCUMENT, nullable=False)
+    limitations_json: Mapped[list[str]] = mapped_column(_JSON_DOCUMENT, nullable=False)
 
 
 class SelectionMeasurementORM(Base):

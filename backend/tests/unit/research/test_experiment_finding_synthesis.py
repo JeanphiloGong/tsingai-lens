@@ -6,7 +6,7 @@ import pytest
 from research.application.results import (
     experiment_finding_synthesis as experiment_finding_synthesis_service,
 )
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,

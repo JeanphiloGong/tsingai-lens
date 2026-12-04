@@ -148,8 +148,10 @@ Research validation, which parses the accumulated draft, persists immutable
 PaperExperiment revisions, links them to the Work Item, and advances its stage
 in one PostgreSQL transaction. Every draft document must belong to the Work
 Item's intake snapshot. The accepted PaperExperiment revision advances
-the Work Item to `selecting_experiments`. That stage is the handoff point. The current Task start route only accepts
-`defining_scope` and `reconstructing_experiments`.
+the Work Item to `selecting_experiments`. Starting that stage creates the
+`select_objective_experiments` action, provides the fixed experiment projection
+and local-key mapping, and invokes Selection materialization after the Task
+completes. The formal Selection and Work Item handoff are committed together.
 
 The Task event route uses Server-Sent Events. Every connection starts with a
 `task.snapshot` containing the current `checkpoint_revision`, status, and safe

@@ -25,7 +25,7 @@ from research.application.results.paper_experiment_contract import (
 )
 from domain.core.comparison_group import ComparisonGroup
 from domain.core.finding import Finding
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import ExperimentComparison, PaperExperimentRevision
 from research.domain.objective import ResearchObjective
 from repositories.experiment_analysis_repository import ExperimentAnalysisWrite

@@ -6,12 +6,12 @@ from dataclasses import dataclass
 
 from domain.core.comparison_group import ComparisonGroup
 from domain.core.finding import Finding
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import PaperExperimentRevision
 from infra.persistence.postgres.models.objective import ObjectiveAnalysisORM
 from repositories.comparison_group_repository import ComparisonGroupRepository
 from repositories.experiment_finding_repository import _add_finding
-from repositories.objective_experiment_selection_repository import _add_selection
+from research.repositories.objective_experiment_selection_repository import _add_selection
 from repositories.paper_experiment_repository import (
     StoredPaperExperimentRevision,
     _add_revision,

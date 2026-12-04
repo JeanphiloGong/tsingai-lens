@@ -7,7 +7,7 @@ from infra.persistence import database
 import pytest
 from domain.core import Finding
 from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import (
     ExperimentalVariant,
     ExperimentMeasurementResult,
@@ -27,7 +27,7 @@ from repositories.experiment_analysis_repository import (
 from repositories.experiment_finding_repository import (
     ExperimentFindingRepository,
 )
-from repositories.objective_experiment_selection_repository import (
+from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
 from repositories.paper_experiment_repository import (

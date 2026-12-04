@@ -9,7 +9,6 @@ from domain.core.finding import (
     FindingMechanismRelation,
     directions_contradict,
 )
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
 from domain.core.paper_experiment import (
     COMPARISON_BASIS,
     COMPARISON_DIRECTIONS,
@@ -67,7 +66,6 @@ __all__ = [
     "Finding",
     "FindingMechanismRelation",
     "directions_contradict",
-    "ObjectiveExperimentSelection",
     "COMPARISON_BASIS",
     "COMPARISON_DIRECTIONS",
     "COMPARISON_STATUSES",

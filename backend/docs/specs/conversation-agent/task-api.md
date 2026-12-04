@@ -71,6 +71,7 @@ value, ordered by the Task-local `sequence`.
       "safe_input":null,
       "safe_output":null,
       "output_truncated":null,
+      "artifacts":[],
       "message_id":null
     }
   ]
@@ -78,7 +79,10 @@ value, ordered by the Task-local `sequence`.
 ```
 
 `arguments`, complete Operation results, provider requests, and hidden reasoning are not
-part of this response. Reading the transcript never starts execution.
+part of this response. `artifacts` is a bounded safe list. Each item contains an opaque
+`artifact_id`, a `kind` (`source`, `table`, `figure`, `image`, or `text`), a display title,
+optional summary, an optional workspace `href`, optional `image_url` and `alt`, and optional
+page, heading, and caption metadata. Reading the transcript never starts execution.
 
 ## 2. SSE Output
 
@@ -104,7 +108,7 @@ event: operation.completed
 data: {"task_id":"task_07","operation_id":"op_03","status":"succeeded"}
 
 event: transcript.appended
-data: {"task_id":"task_07","sequence":3,"checkpoint_revision":5,"entry":{"kind":"tool_result","operation_id":"op_03","summary":"Read Methods"}}
+data: {"task_id":"task_07","sequence":3,"checkpoint_revision":5,"entry":{"kind":"tool_result","operation_id":"op_03","summary":"Read Methods","artifacts":[]}}
 
 event: message.completed
 data: {"task_id":"task_07","final_message_id":"msg_10"}

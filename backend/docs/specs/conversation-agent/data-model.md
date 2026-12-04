@@ -255,11 +255,21 @@ not contain complete Operation arguments or complete results.
 | `safe_input` | jsonb | yes | Filtered display context |
 | `safe_output` | text | yes | Bounded result excerpt |
 | `output_truncated` | boolean | yes | Whether the excerpt was shortened |
+| `artifacts` | jsonb | no | Safe links and media metadata for the result detail projection |
 | `message_id` | varchar(128) | yes | Final Conversation Message for `final_message_ref` |
 | `created_at` | timestamptz | no | Commit entry creation time |
 
 The checkpoint transaction inserts Operation updates and new Transcript entries before
 advancing the Task revision. SSE publishes an entry only after that transaction returns.
+
+`artifacts` is a bounded list of at most 16 safe presentation records. Each record contains an
+opaque `artifact_id`, a `kind` (`source`, `table`, `figure`, `image`, or `text`), a display
+`title`, optional `summary`, an optional user-accessible `href`, optional `image_url` and
+`alt`, and optional page, heading, and caption metadata. The projection can use
+`Operation.result.resource_refs` and result image metadata, but it never exposes complete
+Operation arguments, complete results, provider URLs, or raw resource identifiers. Failed
+and error entries have an empty artifact list. The final answer's claim citations remain
+owned by the Conversation Message `citations` field.
 
 ## 9. `agent_task_steps`
 

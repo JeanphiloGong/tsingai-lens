@@ -40,6 +40,21 @@ class TaskResponse(BaseModel):
     updated_at: datetime
 
 
+class TaskTranscriptArtifact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    artifact_id: str
+    kind: Literal["source", "table", "figure", "image", "text"]
+    title: str
+    summary: str | None = None
+    href: str | None = None
+    image_url: str | None = None
+    alt: str | None = None
+    page: int | str | None = None
+    heading_path: str | None = None
+    caption: str | None = None
+
+
 class TaskTranscriptEntry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -63,6 +78,7 @@ class TaskTranscriptEntry(BaseModel):
     safe_input: dict[str, Any] | None = None
     safe_output: str | None = None
     output_truncated: bool | None = None
+    artifacts: list[TaskTranscriptArtifact] = Field(default_factory=list)
     message_id: str | None = None
 
 
@@ -119,6 +135,7 @@ __all__ = [
     "TaskActionResponse",
     "TaskListResponse",
     "TaskResponse",
+    "TaskTranscriptArtifact",
     "TaskTranscriptEntry",
     "TaskTranscriptResponse",
     "TaskStatus",

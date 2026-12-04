@@ -243,6 +243,9 @@ class AgentTaskMessageORM(Base):
     safe_input: Mapped[dict[str, Any] | None] = mapped_column(_JSON_DOCUMENT, nullable=True)
     safe_output: Mapped[str | None] = mapped_column(Text, nullable=True)
     output_truncated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    artifacts: Mapped[list[dict[str, Any]]] = mapped_column(
+        _JSON_DOCUMENT, nullable=False, default=list
+    )
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default="now()"

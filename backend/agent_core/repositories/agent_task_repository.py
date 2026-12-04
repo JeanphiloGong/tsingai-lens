@@ -1002,6 +1002,7 @@ class AgentTaskRepository:
                     "safe_input": row.safe_input,
                     "safe_output": row.safe_output,
                     "output_truncated": row.output_truncated,
+                    "artifacts": row.artifacts or [],
                     "message_id": row.message_id,
                 }
                 for row in rows
@@ -1096,6 +1097,7 @@ class AgentTaskRepository:
                 safe_input=entry.get("safe_input"),
                 safe_output=entry.get("safe_output"),
                 output_truncated=entry.get("output_truncated"),
+                artifacts=entry.get("artifacts", []),
                 message_id=entry.get("message_id"),
                 created_at=entry.get("created_at", _now()),
             )

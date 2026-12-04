@@ -132,6 +132,15 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
                 "operation_id": "agent-v2-operation",
                 "tool_name": "read_source",
                 "summary": "Source read completed",
+                "artifacts": [
+                    {
+                        "artifact_id": "artifact-agent-v2",
+                        "kind": "source",
+                        "title": "Source.pdf",
+                        "summary": "Source read completed",
+                        "href": "/workspaces/agent-v2-workspace/documents/doc-1",
+                    }
+                ],
             },
         ),
     )
@@ -151,6 +160,7 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
         after_revision=0,
     )
     assert [entry["kind"] for entry in transcript] == ["narration", "tool_result"]
+    assert transcript[1]["artifacts"][0]["artifact_id"] == "artifact-agent-v2"
     assert await repository.list_task_messages(
         conversation_id="agent-v2-conversation",
         task_id="agent-v2-task",
@@ -176,6 +186,7 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
     assert [entry.sequence for entry in entries] == [1, 2]
     assert entries[0].checkpoint_revision == 2
     assert entries[1].operation_id == "agent-v2-operation"
+    assert entries[1].artifacts[0]["artifact_id"] == "artifact-agent-v2"
     assert len(jobs) == 1
     assert jobs[0].output_id == "agent-v2-answer"
     assert jobs[0].status == "queued"

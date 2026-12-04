@@ -93,6 +93,7 @@ class DurableRunner:
                         summary=activity["summary"],
                         safe_output=activity["excerpt"],
                         output_truncated=activity["result_truncated"],
+                        artifacts=tuple(activity["artifacts"]),
                     ),
                 )
                 continue

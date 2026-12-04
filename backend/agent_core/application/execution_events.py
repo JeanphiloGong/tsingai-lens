@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from hashlib import sha256
 from typing import Any
 
 from agent_core.domain.models import Operation
@@ -10,6 +11,16 @@ from agent_core.domain.models import Operation
 
 ExecutionEvent = dict[str, object]
 EventSink = Callable[[ExecutionEvent], Awaitable[None]]
+
+_SAFE_HREF_PREFIXES = ("/workspaces/", "/api/v1/workspaces/")
+_MAX_ARTIFACTS = 16
+_RESOURCE_KIND = {
+    "document": "source",
+    "source": "source",
+    "table": "table",
+    "figure": "figure",
+    "image": "image",
+}
 
 
 def operation_activity(operation: Operation) -> dict[str, object]:
@@ -44,6 +55,129 @@ def operation_activity(operation: Operation) -> dict[str, object]:
             or data.get("output_truncated")
             or (excerpt is not None and len(excerpt) > 520)
         ),
+        "artifacts": _artifacts(operation, result, data),
+    }
+
+
+def _artifacts(
+    operation: Operation,
+    result: Mapping[str, Any],
+    data: Mapping[str, Any],
+) -> list[dict[str, object]]:
+    if operation.status != "succeeded":
+        return []
+
+    records: list[dict[str, object]] = []
+    seen: set[tuple[str, str]] = set()
+    for reference in _mapping_values(result.get("resource_refs")):
+        if len(records) >= _MAX_ARTIFACTS:
+            break
+        href = _safe_href(reference.get("href"))
+        if href is None:
+            continue
+        kind = _RESOURCE_KIND.get(str(reference.get("resource_type") or "").lower(), "text")
+        if (kind, href) in seen:
+            continue
+        seen.add((kind, href))
+        records.append(
+            _artifact(
+                operation.operation_id,
+                len(records),
+                kind=kind,
+                title=_artifact_title(data, kind),
+                summary=_artifact_summary(data, kind),
+                href=href,
+                image_url=None,
+                alt=None,
+                data=data,
+            )
+        )
+
+    images = data.get("images")
+    if isinstance(images, list):
+        for image in images:
+            if len(records) >= _MAX_ARTIFACTS:
+                break
+            if not isinstance(image, Mapping):
+                continue
+            image_url = _safe_href(image.get("src") or image.get("url") or image.get("href"))
+            if image_url is None or ("image", image_url) in seen:
+                continue
+            seen.add(("image", image_url))
+            alt = _text(image.get("alt")) or _artifact_title(data, "image")
+            records.append(
+                _artifact(
+                    operation.operation_id,
+                    len(records),
+                    kind="image",
+                    title=alt,
+                    summary="Image from " + (_text(data.get("document_title")) or "Source"),
+                    href=image_url,
+                    image_url=image_url,
+                    alt=alt,
+                    data=data,
+                )
+            )
+    return records
+
+
+def _mapping_values(value: object) -> tuple[Mapping[str, Any], ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(item for item in value if isinstance(item, Mapping))
+
+
+def _safe_href(value: object) -> str | None:
+    href = _text(value)
+    return href if href.startswith(_SAFE_HREF_PREFIXES) else None
+
+
+def _text(value: object) -> str:
+    return str(value).strip() if isinstance(value, str) else ""
+
+
+def _artifact_title(data: Mapping[str, Any], kind: str) -> str:
+    if kind == "table":
+        return _text(data.get("caption")) or _text(data.get("table_ref")) or "Table"
+    if kind in {"figure", "image"}:
+        return _text(data.get("figure_label")) or _text(data.get("caption")) or "Figure"
+    title = _text(data.get("document_title")) or _text(data.get("title"))
+    return " · ".join(part for part in (title, _text(data.get("heading_path"))) if part) or "Source"
+
+
+def _artifact_summary(data: Mapping[str, Any], kind: str) -> str:
+    if kind == "table":
+        return _table_summary(data)
+    if kind in {"source", "figure"}:
+        return _source_summary(data)
+    return "Operation result"
+
+
+def _artifact(
+    operation_id: str,
+    index: int,
+    *,
+    kind: str,
+    title: str,
+    summary: str,
+    href: str,
+    image_url: str | None,
+    alt: str | None,
+    data: Mapping[str, Any],
+) -> dict[str, object]:
+    identity = f"{operation_id}:{index}:{href}"
+    artifact_id = "artifact_" + sha256(identity.encode("utf-8")).hexdigest()[:16]
+    return {
+        "artifact_id": artifact_id,
+        "kind": kind,
+        "title": title,
+        "summary": summary,
+        "href": href,
+        "image_url": image_url,
+        "alt": alt,
+        "page": data.get("page"),
+        "heading_path": _text(data.get("heading_path")) or None,
+        "caption": _text(data.get("caption")) or None,
     }
 
 

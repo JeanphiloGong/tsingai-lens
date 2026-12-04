@@ -201,6 +201,7 @@ async def test_task_api_approval_resume_and_sse(
         assert [item["entry_id"] for item in transcript.json()["data"]["items"]] == [
             "agent-v4-transcript-entry"
         ]
+        assert transcript.json()["data"]["items"][0]["artifacts"] == []
         assert (await client.get(f"{task_path}/events?after_revision=1")).text == ""
         hidden_events = await other.get(f"{task_path}/events?after_revision=0")
         assert hidden_events.status_code == 404

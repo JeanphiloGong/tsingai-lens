@@ -146,6 +146,7 @@ class AgentTaskMessage:
     safe_input: dict[str, Any] | None = None
     safe_output: str | None = None
     output_truncated: bool | None = None
+    artifacts: tuple[dict[str, Any], ...] = ()
     message_id: str | None = None
 
 

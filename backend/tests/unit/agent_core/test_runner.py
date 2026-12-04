@@ -5,7 +5,7 @@ from agent_core.application.runner import DurableRunner, RunnerState
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext, ToolSpec
 from agent_core.domain.models import AgentTask, Operation
 from agent_core.application.model import ModelToolCall, ModelTurn
-from domain.chat import ChatToolResult, ToolResultStatus
+from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 
 
 class ExecutionInterrupted(RuntimeError):
@@ -173,6 +173,13 @@ async def test_runner_persists_one_assistant_message_for_a_multi_tool_turn():
             tool_call_id=context.tool_call_id or "call-unknown",
             status=ToolResultStatus.SUCCEEDED,
             data={"source_ref": parsed.source_ref},
+            resource_refs=(
+                ChatResourceRef(
+                    resource_type="source",
+                    resource_id=parsed.source_ref,
+                    href=f"/workspaces/workspace-1/documents/{parsed.source_ref}",
+                ),
+            ),
         )
 
     registry = CapabilityRegistry(
@@ -236,6 +243,9 @@ async def test_runner_persists_one_assistant_message_for_a_multi_tool_turn():
         "final_message_ref",
     ]
     assert result.transcript[0].text == "I will inspect both Sources first."
+    result_entries = [entry for entry in result.transcript if entry.kind == "tool_result"]
+    assert len(result_entries) == 2
+    assert all(entry.artifacts[0]["kind"] == "source" for entry in result_entries)
 
 
 @pytest.mark.anyio

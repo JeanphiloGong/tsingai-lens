@@ -18,8 +18,7 @@
 		ChatProgress,
 		AgentTurn,
 		TaskSnapshot,
-		TaskExecutionEvent,
-		TaskTranscriptEntry,
+		TaskTranscriptResponse,
 		TaskMessageLink
 	} from '$lib/agent/api';
 	import type {
@@ -32,15 +31,9 @@
 	import AssistantMessage from './AssistantMessage.svelte';
 	import ResearchProgress from './ResearchProgress.svelte';
 	import ResearchActivity from './ResearchActivity.svelte';
-	import LiveActivityRow from './LiveActivityRow.svelte';
 	import ApprovalPanel from './ApprovalPanel.svelte';
 	type TimelineItem =
 		| ReturnType<typeof buildChatPresentation>[number]
-		| {
-				kind: 'live_activity';
-				id: string;
-				operation: TaskExecutionEvent;
-		  }
 		| {
 				kind: 'task_transcript';
 				id: string;
@@ -48,7 +41,7 @@
 		  };
 	export let messages: ConversationMessage[] = [];
 	export let tasks: TaskMessageLink[] = [];
-	export let transcriptsByTask = new Map<string, TaskTranscriptEntry[]>();
+	export let transcriptsByTask = new Map<string, TaskTranscriptResponse>();
 	export let liveTaskId: string | null = null;
 	export let onOpenTranscript: (taskId: string) => void = () => {};
 	$: readings = getCurrentReadings(messages);
@@ -105,7 +98,6 @@
 	export let workspaceId = '';
 	export let progress: ChatProgress | null = null;
 	export let progressHistory: ChatProgress[] = [];
-	export let liveOperations: TaskExecutionEvent[] = [];
 	export let settledTurn: AgentTurn | null = null;
 	$: currentTurn = responseSnapshot ?? settledTurn;
 	$: turnNotice = getTurnNotice(currentTurn);
@@ -217,23 +209,14 @@
 				items.push({ kind: 'task_transcript', id: `activity-${task.task_id}`, task });
 			}
 		}
-		const operation = liveOperations.at(-1);
-		if (
-			!operation ||
-			liveTaskId !== operation.task_id ||
-			items.some(
-				(item) => item.kind === 'task_transcript' && item.task.task_id === operation.task_id
-			)
-		)
-			return items;
-		const index = conversationItems.findLastIndex(
-			(item) => item.kind === 'message' && item.message.role === 'user'
-		);
-		const live = { kind: 'live_activity' as const, id: 'live-' + operation.task_id, operation };
-		return index < 0
-			? [live, ...items]
-			: [...items.slice(0, index + 1), live, ...items.slice(index + 1)];
+		return items;
 	})();
+	$: hasTaskActivity = Boolean(
+		liveTaskId &&
+		(transcriptsByTask.get(liveTaskId)?.items ?? []).some(
+			(entry) => entry.kind === 'tool_use' || entry.kind === 'tool_result' || entry.kind === 'error'
+		)
+	);
 	let scrollElement: HTMLDivElement;
 	let contentElement: HTMLDivElement;
 	let following = true;
@@ -399,7 +382,7 @@
 								feedbackState={feedbackByMessage[item.message.message_id]}
 								{onFeedback}
 								{streamingText}
-								progress={liveOperations.length
+								progress={hasTaskActivity
 									? null
 									: sending
 										? progress
@@ -417,7 +400,7 @@
 							<ResearchActivity {item} />
 						</div>
 					{:else if item.kind === 'task_transcript'}
-						{@const entries = transcriptsByTask.get(item.task.task_id) ?? []}
+						{@const entries = transcriptsByTask.get(item.task.task_id)?.items ?? []}
 						<details
 							class="timeline-item timeline-item--activity task-transcript"
 							open={item.task.task_id === liveTaskId}
@@ -441,17 +424,8 @@
 										status: transcriptStatus(entries)
 									}}
 								/>
-							{:else if item.task.task_id === liveTaskId && liveOperations.at(-1)}
-								{@const operation = liveOperations.at(-1)!}
-								<LiveActivityRow {operation} />
 							{/if}
 						</details>
-					{:else if item.kind === 'live_activity'}<div
-							class="timeline-item timeline-item--live"
-							data-testid="timeline-live-activity"
-						>
-							<LiveActivityRow operation={item.operation} />
-						</div>
 					{/if}{/each}
 			{/if}
 
@@ -479,7 +453,7 @@
 					recovering={showRecoveryRow && !streamingText}
 					streaming={showReadingRow || Boolean(streamingText)}
 					{streamingText}
-					progress={liveOperations.length ? null : showReadingRow ? progress : recoveredProgress}
+					progress={hasTaskActivity ? null : showReadingRow ? progress : recoveredProgress}
 					{readings}
 					{onFeedback}
 				/>

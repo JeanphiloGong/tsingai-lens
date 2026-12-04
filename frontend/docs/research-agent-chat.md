@@ -25,13 +25,18 @@ POST /api/v1/conversations
 GET  /api/v1/conversations/{conversation_id}
 GET  /api/v1/conversations/{conversation_id}/messages
 POST /api/v1/conversations/{conversation_id}/messages
+GET  /api/v1/conversations/{conversation_id}/tasks/{task_id}/transcript
+GET  /api/v1/conversations/{conversation_id}/tasks/{task_id}/events
 GET  /api/v1/research-work-items/{work_item_id}/timeline
 POST /api/v1/research-work-items/{work_item_id}/tasks
 GET  /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events
 
-The browser shows assistant text, safe Operation summaries, committed citations,
-and final persisted output. It does not display raw arguments, hidden reasoning,
-or internal revision identities.
+The browser keeps one Transcript state for each Task. Transcript GET and
+`transcript.appended` SSE events update that state. `entry_id` removes duplicate
+delivery, `sequence` orders entries inside the Task, and `operation_id` pairs a
+tool request with its result. The browser shows assistant text, safe Transcript
+summaries, committed citations, and final persisted output. It does not display
+raw arguments, hidden reasoning, or internal revision identities.
 
 ## Research result reads
 

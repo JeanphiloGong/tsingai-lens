@@ -51,6 +51,7 @@
 		type TaskState,
 		type TaskExecutionEvent,
 		type TaskTranscriptEntry,
+		type TaskTranscriptResponse,
 		type TaskMessageLink,
 		type Operation,
 		type AgentTurn
@@ -174,10 +175,8 @@
 	let settledTurn: AgentTurn | null = null;
 	let progressHistory: ChatProgress[] = [];
 	let streamingText = '';
-	let liveOperations: TaskExecutionEvent[] = [];
 	let taskLinks = new Map<string, TaskMessageLink>();
-	let transcriptsByTask = new Map<string, TaskTranscriptEntry[]>();
-	let transcriptRevisions = new Map<string, number>();
+	let transcriptsByTask = new Map<string, TaskTranscriptResponse>();
 	let liveTaskId: string | null = null;
 	let responseSnapshot: TaskSnapshot | null = null;
 	let modelConnections: ModelConnectionChoice[] = [];
@@ -701,10 +700,8 @@
 		submitting = false;
 		streamingText = '';
 
-		liveOperations = [];
 		taskLinks = new Map();
 		transcriptsByTask = new Map();
-		transcriptRevisions = new Map();
 		liveTaskId = null;
 		deciding = false;
 		progressHistory = [];
@@ -862,7 +859,6 @@
 		recoveryError = '';
 		turnRequestError = '';
 		retryableDecision = trajectory.retryable_decision ?? null;
-		if (!trajectory.running) liveOperations = [];
 		if (trajectory.task) {
 			if (trajectory.running) liveTaskId = trajectory.task.task_id;
 			else if (liveTaskId === trajectory.task.task_id) liveTaskId = null;
@@ -885,22 +881,27 @@
 		});
 	}
 
-	function acceptTranscriptEntries(taskId: string, entries: TaskTranscriptEntry[]) {
-		const previous = transcriptsByTask.get(taskId) ?? [];
-		const byId = new Map(previous.map((entry) => [entry.entry_id, entry]));
+	function acceptTranscriptEntries(
+		taskId: string,
+		entries: TaskTranscriptEntry[],
+		readRevision = 0
+	) {
+		const previous = transcriptsByTask.get(taskId);
+		const byId = new Map((previous?.items ?? []).map((entry) => [entry.entry_id, entry]));
 		for (const entry of entries) {
 			if (entry.task_id === taskId) byId.set(entry.entry_id, entry);
 		}
 		const ordered = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
-		transcriptsByTask = new Map(transcriptsByTask).set(taskId, ordered);
-		transcriptRevisions = new Map(transcriptRevisions).set(
-			taskId,
-			Math.max(
-				transcriptRevisions.get(taskId) ?? 0,
+		transcriptsByTask = new Map(transcriptsByTask).set(taskId, {
+			task_id: taskId,
+			items: ordered,
+			checkpoint_revision: Math.max(
+				previous?.checkpoint_revision ?? 0,
+				readRevision,
 				...ordered.map((entry) => entry.checkpoint_revision),
 				0
 			)
-		);
+		});
 	}
 
 	async function refreshTaskLinks(conversationId: string, signal?: AbortSignal) {
@@ -918,24 +919,20 @@
 	async function refreshTranscript(
 		taskId: string,
 		signal?: AbortSignal,
-		afterRevision = 0,
+		afterRevision = transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0,
 		conversationId = session?.conversation_id
 	) {
 		if (!conversationId) return;
 		const generation = sessionGeneration;
 		const response = await fetchTaskTranscript(conversationId, taskId, afterRevision, signal);
 		if (signal?.aborted || generation !== sessionGeneration) return;
-		acceptTranscriptEntries(taskId, response.items);
-		transcriptRevisions = new Map(transcriptRevisions).set(
-			taskId,
-			Math.max(transcriptRevisions.get(taskId) ?? 0, response.checkpoint_revision)
-		);
+		acceptTranscriptEntries(taskId, response.items, response.checkpoint_revision);
 	}
 
 	function refreshTranscriptInBackground(
 		taskId: string,
 		signal?: AbortSignal,
-		afterRevision = transcriptRevisions.get(taskId) ?? 0,
+		afterRevision = transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0,
 		conversationId = session?.conversation_id
 	) {
 		const generation = sessionGeneration;
@@ -960,42 +957,12 @@
 				return;
 			}
 			if (taskId !== liveTaskId) return;
-			if (
-				event.event === 'message.completed' ||
-				(event.event === 'task.snapshot' && event.status !== 'running')
-			) {
-				liveOperations = [];
-				return;
-			}
 			if (event.event === 'message.delta' && typeof event.text === 'string') {
 				if (messageId !== event.message_id) streamingText = '';
 				messageId = event.message_id;
 				streamingText += event.text;
-			} else if (event.event === 'task.snapshot' && Array.isArray(event.operations)) {
-				liveOperations = [];
-				for (const operation of event.operations) {
-					const phase = {
-						requested: 'requested',
-						running: 'started',
-						failed: 'failed',
-						succeeded: 'completed'
-					}[String(operation?.status)];
-					if (phase)
-						updateLiveOperation({ ...operation, event: 'operation.' + phase, task_id: taskId });
-				}
-			} else if (event.event.startsWith('operation.')) {
-				updateLiveOperation(event);
 			}
 		};
-	}
-
-	function updateLiveOperation(event: TaskExecutionEvent) {
-		if (typeof event.operation_id !== 'string') return;
-		const previous = liveOperations.find((item) => item.operation_id === event.operation_id);
-		liveOperations = [
-			...liveOperations.filter((item) => item.operation_id !== event.operation_id),
-			{ ...previous, ...event }
-		];
 	}
 
 	async function resumeResponse() {
@@ -1021,7 +988,7 @@
 					refreshTranscriptInBackground(
 						taskId,
 						controller.signal,
-						transcriptRevisions.get(taskId) ?? 0
+						transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0
 					)
 			);
 			if (!current()) return;
@@ -1413,10 +1380,8 @@
 			responseSnapshot = null;
 			streamingText = '';
 
-			liveOperations = [];
 			taskLinks = new Map();
 			transcriptsByTask = new Map();
-			transcriptRevisions = new Map();
 			acceptTrajectory(trajectory);
 			storeSessionId(branch.conversation_id);
 			upsertHistory(branch, content ?? message.content);
@@ -1513,7 +1478,6 @@
 		settledTurn = null;
 		streamingText = '';
 
-		liveOperations = [];
 		if (!isRevision) input = '';
 		sending = true;
 		submitting = true;
@@ -1569,7 +1533,7 @@
 					refreshTranscriptInBackground(
 						accepted.task_id,
 						signal,
-						transcriptRevisions.get(accepted.task_id) ?? 0
+						transcriptsByTask.get(accepted.task_id)?.checkpoint_revision ?? 0
 					)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
@@ -1739,7 +1703,7 @@
 					refreshTranscriptInBackground(
 						call.task_id,
 						sessionController?.signal,
-						transcriptRevisions.get(call.task_id) ?? 0
+						transcriptsByTask.get(call.task_id)?.checkpoint_revision ?? 0
 					)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
@@ -1776,7 +1740,7 @@
 					refreshTranscriptInBackground(
 						taskId,
 						sessionController?.signal,
-						transcriptRevisions.get(taskId) ?? 0
+						transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0
 					)
 			);
 			if (isCurrentSession(generation, ownerWorkspace)) {
@@ -2026,7 +1990,7 @@
 				refreshTranscriptInBackground(
 					taskId,
 					sessionController?.signal,
-					transcriptRevisions.get(taskId) ?? 0
+					transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0
 				);
 			}}
 			{branches}
@@ -2047,7 +2011,6 @@
 			pendingApproval={checkpointId ? null : pendingApproval}
 			progress={checkpointId ? null : progress}
 			progressHistory={checkpointId ? [] : progressHistory}
-			liveOperations={checkpointId ? [] : liveOperations}
 			settledTurn={checkpointId ? null : settledTurn}
 			requestError={checkpointId ? '' : turnRequestError}
 			approvalError={checkpointId ? '' : error}

@@ -342,7 +342,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		fetchMock.mockReset();
 	});
 
-	it('updates one live activity row before replacing the streamed answer', async () => {
+	it('updates one Task transcript activity before replacing the streamed answer', async () => {
 		installApi();
 		const base = fetchMock.getMockImplementation()!;
 		let stream: ReadableStreamDefaultController<Uint8Array>;
@@ -350,15 +350,20 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		fetchMock.mockImplementation((input, init) => {
 			const path = requestPath(input);
 			if (path.endsWith('/messages') && requestMethod(input, init) === 'POST')
-				return jsonResponse({ task_id: 'task_live', status: 'accepted' });
+				return jsonResponse({ task_id: 'task_live', status: 'accepted', trigger_message_id: 'question' });
 			if (path.endsWith('/events')) return new Response(new ReadableStream({
 				start(controller) { stream = controller; }
 			}), { headers: { 'Content-Type': 'text/event-stream' } });
+			if (path.endsWith('/transcript')) return jsonResponse({
+				task_id: 'task_live', checkpoint_revision: 0, items: []
+			});
 			if (finished && path.endsWith('/messages')) return jsonResponse({
-				conversation: session, items: [message('answer', 'assistant', 'Saved answer.')]
+				conversation: session,
+				items: [message('question', 'user', 'Read the methods.'), message('answer', 'assistant', 'Saved answer.')]
 			});
 			if (path.endsWith('/tasks/task_live')) return jsonResponse({
-				task_id: 'task_live', checkpoint_revision: 5, status: 'completed', final_message_id: 'answer'
+				task_id: 'task_live', trigger_message_id: 'question', checkpoint_revision: 5,
+				status: 'completed', final_message_id: null
 			});
 			return base(input, init);
 		});
@@ -369,26 +374,35 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		const emit = (event: string, sequence: number, fields: object) => stream.enqueue(
 			new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify({ task_id: 'task_live', sequence, ...fields })}\n\n`)
 		);
-		emit('operation.requested', 1, { operation_id: 'op_private', name: 'read_source' });
-		const row = browserPage.getByTestId('live-activity-row');
-		await expect.element(row).toHaveTextContent('Research action prepared');
+		emit('transcript.appended', 1, { entry: {
+			entry_id: 'entry_live_use', task_id: 'task_live', sequence: 1,
+			checkpoint_revision: 1, kind: 'tool_use', operation_id: 'op_private',
+			tool_call_id: 'call_read', tool_name: 'read_source'
+		} });
+		const row = browserPage.getByTestId('task-transcript-task_live');
+		await expect.element(row).toBeVisible();
 		const node = row.element();
 		emit('operation.started', 2, { operation_id: 'op_private' });
 		emit('operation.completed', 3, { operation_id: 'op_private', summary: 'Read Methods' });
-		emit('message.delta', 4, { message_id: 'answer', text: 'Partial answer.' });
+		emit('transcript.appended', 4, { entry: {
+			entry_id: 'entry_live_result', task_id: 'task_live', sequence: 2,
+			checkpoint_revision: 2, kind: 'tool_result', operation_id: 'op_private',
+			tool_call_id: 'call_read', tool_name: 'read_source', summary: 'Read Methods'
+		} });
+		emit('message.delta', 5, { message_id: 'answer', text: 'Partial answer.' });
 		await expect.element(row).toHaveTextContent('Read Methods');
 		await expect.element(browserPage.getByText('Partial answer.', { exact: true })).toBeVisible();
 		expect(row.element()).toBe(node);
 		expect(node.textContent).not.toContain('op_private');
 		finished = true;
-		emit('message.completed', 5, { message_id: 'answer' });
+		emit('message.completed', 6, { message_id: 'answer' });
 		stream!.close();
 		await expect.element(browserPage.getByText('Saved answer.', { exact: true })).toBeVisible();
-		await expect.element(row).not.toBeInTheDocument();
+		await expect.element(row).toBeVisible();
 		expect(document.querySelector('.progress-spinner')).toBeNull();
 	});
 
-	it('restores the live activity row from a running Task checkpoint', async () => {
+	it('restores the Task transcript from a running Task checkpoint', async () => {
 		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 		installApi();
 		const base = fetchMock.getMockImplementation()!;
@@ -401,9 +415,17 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				items: [message('question', 'user', 'Compare the papers.')]
 			});
 			if (path.endsWith('/transcript'))
-				return jsonResponse({ task_id: 'task_saved', checkpoint_revision: 4, items: [] });
+				return jsonResponse({ task_id: 'task_saved', checkpoint_revision: 4, items: [
+					{ entry_id: 'entry_saved_use', task_id: 'task_saved', sequence: 1,
+						checkpoint_revision: 3, kind: 'tool_use', operation_id: 'op_saved',
+						tool_call_id: 'call_saved', tool_name: 'search_sources' },
+					{ entry_id: 'entry_saved_result', task_id: 'task_saved', sequence: 2,
+						checkpoint_revision: 4, kind: 'tool_result', operation_id: 'op_saved',
+						tool_call_id: 'call_saved', tool_name: 'search_sources', summary: 'Found two papers' }
+				] });
 			if (path.endsWith('/tasks/task_saved')) return jsonResponse({
-				task_id: 'task_saved', status: finished ? 'completed' : 'running', checkpoint_revision: 4
+				task_id: 'task_saved', trigger_message_id: 'question', final_message_id: null,
+				status: finished ? 'completed' : 'running', checkpoint_revision: 4
 			});
 			if (path.endsWith('/events')) return new Response(new ReadableStream({
 				start(controller) {
@@ -416,7 +438,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			return base(input, init);
 		});
 		render(Conversation);
-		const row = browserPage.getByTestId('live-activity-row');
+		const row = browserPage.getByTestId('task-transcript-task_saved');
 		await expect.element(row).toHaveTextContent('Found two papers');
 		await expect
 			.element(browserPage.getByRole('button', { name: 'Check result', exact: true }))
@@ -426,7 +448,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await expect.element(browserPage.getByText(delta.text, { exact: true })).toBeVisible();
 		finished = true;
 		stream!.close();
-		await expect.element(row).not.toBeInTheDocument();
+		await expect.element(row).toBeVisible();
 	});
 
 	it('stops a response, ignores a late running acknowledgement, and accepts revised instructions', async () => {

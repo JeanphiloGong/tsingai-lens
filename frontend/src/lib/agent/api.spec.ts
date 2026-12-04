@@ -4,6 +4,7 @@ import {
 	fetchTaskTranscript,
 	formatChatElapsed,
 	getChatProgressActions,
+	listTaskLinks,
 	readTaskUpdates,
 	type ChatProgress
 } from '$lib/agent/api';
@@ -19,7 +20,15 @@ describe('direct Task API lifecycle', () => {
 				data: {
 					task_id: 'task_1',
 					checkpoint_revision: 4,
-					items: [{ entry_id: 'entry_2', task_id: 'task_1', sequence: 2, checkpoint_revision: 3, kind: 'tool_result' }]
+					items: [
+						{
+							entry_id: 'entry_2',
+							task_id: 'task_1',
+							sequence: 2,
+							checkpoint_revision: 3,
+							kind: 'tool_result'
+						}
+					]
 				},
 				meta: null
 			})
@@ -51,16 +60,53 @@ describe('direct Task API lifecycle', () => {
 			)
 		);
 		try {
-			await expect(sendConversationMessage('chat_1', 'Compare the papers', 'msg_0', [], 'lab-b')).resolves.toMatchObject({
-				status: 'accepted', task_id: 'task_1'
+			await expect(
+				sendConversationMessage('chat_1', 'Compare the papers', 'msg_0', [], 'lab-b')
+			).resolves.toMatchObject({
+				status: 'accepted',
+				task_id: 'task_1'
 			});
 			expect(fetch).toHaveBeenCalledWith(
 				'/api/v1/conversations/chat_1/messages',
 				expect.objectContaining({ method: 'POST' })
 			);
 			expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({
-				message: 'Compare the papers', parent_message_id: 'msg_0'
+				message: 'Compare the papers',
+				parent_message_id: 'msg_0'
 			});
+		} finally {
+			fetch.mockRestore();
+		}
+	});
+
+	it('loads Task-to-Message links for a Conversation', async () => {
+		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			Response.json({
+				code: 200,
+				message: 'success',
+				data: {
+					items: [
+						{
+							task_id: 'task_a',
+							trigger_message_id: 'question_a',
+							final_message_id: 'answer_a'
+						}
+					],
+					limit: 100,
+					offset: 0
+				},
+				meta: null
+			})
+		);
+		try {
+			await expect(listTaskLinks('chat_1')).resolves.toEqual([
+				{
+					task_id: 'task_a',
+					trigger_message_id: 'question_a',
+					final_message_id: 'answer_a'
+				}
+			]);
+			expect(fetch.mock.calls[0][0]).toBe('/api/v1/conversations/chat_1/tasks?limit=100');
 		} finally {
 			fetch.mockRestore();
 		}
@@ -70,22 +116,85 @@ describe('direct Task API lifecycle', () => {
 		const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
 			const path = String(input);
 			if (path.endsWith('/events?after_revision=1')) {
-				return new Response('event: task.snapshot\ndata: {"task_id":"task_1","revision":2,"status":"completed"}\n\n', {
-					headers: { 'Content-Type': 'text/event-stream' }
-				});
+				return new Response(
+					'event: task.snapshot\ndata: {"task_id":"task_1","revision":2,"status":"completed"}\n\n',
+					{
+						headers: { 'Content-Type': 'text/event-stream' }
+					}
+				);
 			}
 			const data = path.endsWith('/tasks/task_1')
-				? { task_id: 'task_1', status: 'completed', checkpoint_revision: 2, final_message_id: 'msg_2' }
-				: { conversation: { current_task_id: 'task_1' }, items: [{ message_id: 'msg_2', role: 'assistant', content: 'Methods report 30 minutes.' }] };
+				? {
+						task_id: 'task_1',
+						status: 'completed',
+						checkpoint_revision: 2,
+						final_message_id: 'msg_2'
+					}
+				: {
+						conversation: { current_task_id: 'task_1' },
+						items: [
+							{ message_id: 'msg_2', role: 'assistant', content: 'Methods report 30 minutes.' }
+						]
+					};
 			return Response.json({ code: 200, message: 'success', data, meta: null });
 		});
 		try {
 			const state = await readTaskUpdates('chat_1', 'task_1', 1);
-			expect(state.response).toMatchObject({ task_id: 'task_1', status: 'completed', checkpoint_revision: 2 });
-			expect(state.items.at(-1)).toMatchObject({ message_id: 'msg_2', content: 'Methods report 30 minutes.' });
+			expect(state.response).toMatchObject({
+				task_id: 'task_1',
+				status: 'completed',
+				checkpoint_revision: 2
+			});
+			expect(state.items.at(-1)).toMatchObject({
+				message_id: 'msg_2',
+				content: 'Methods report 30 minutes.'
+			});
 			expect(String(fetch.mock.calls[0][0])).toBe(
 				'/api/v1/conversations/chat_1/tasks/task_1/events?after_revision=1'
 			);
+		} finally {
+			fetch.mockRestore();
+		}
+	});
+
+	it('starts historical Transcript backfill when the SSE reader opens', async () => {
+		const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+			const path = String(input);
+			if (path.endsWith('/events?after_revision=1')) {
+				return new Response('', {
+					headers: { 'Content-Type': 'text/event-stream' }
+				});
+			}
+			if (path.endsWith('/messages')) {
+				return Response.json({
+					code: 200,
+					message: 'success',
+					data: { conversation: { current_task_id: 'task_1' }, items: [] },
+					meta: null
+				});
+			}
+			return Response.json({
+				code: 200,
+				message: 'success',
+				data: {
+					task_id: 'task_1',
+					checkpoint_revision: 2,
+					status: 'completed',
+					final_message_id: null,
+					started_at: '',
+					updated_at: '',
+					error_code: null,
+					active_operation: null
+				},
+				meta: null
+			});
+		});
+		let opened = false;
+		try {
+			await readTaskUpdates('chat_1', 'task_1', 1, undefined, undefined, () => {
+				opened = true;
+			});
+			expect(opened).toBe(true);
 		} finally {
 			fetch.mockRestore();
 		}
@@ -169,18 +278,16 @@ describe('chat progress presentation helpers', () => {
 
 describe('model connection selection', () => {
 	it('passes the selected model connection with the Conversation request', async () => {
-		const fetch = vi
-			.spyOn(globalThis, 'fetch')
-			.mockResolvedValue(
-				new Response(
-					JSON.stringify({
-						code: 200,
-						message: 'success',
-						data: { task_id: 'task_1', status: 'accepted' },
-						meta: null
-					})
-				)
-			);
+		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					code: 200,
+					message: 'success',
+					data: { task_id: 'task_1', status: 'accepted' },
+					meta: null
+				})
+			)
+		);
 		try {
 			await sendConversationMessage('chat_1', 'Compare papers', null, [], 'lab-b');
 			expect(String(fetch.mock.calls[0][0])).toBe('/api/v1/conversations/chat_1/messages');

@@ -41,6 +41,7 @@
 		decideOperation,
 		fetchTaskTranscript,
 		fetchTaskState,
+		listTaskLinks,
 		appendChatProgress,
 		resumeTask,
 		readTaskUpdates,
@@ -50,6 +51,7 @@
 		type TaskState,
 		type TaskExecutionEvent,
 		type TaskTranscriptEntry,
+		type TaskMessageLink,
 		type Operation,
 		type AgentTurn
 	} from '$lib/agent/api';
@@ -173,8 +175,10 @@
 	let progressHistory: ChatProgress[] = [];
 	let streamingText = '';
 	let liveOperations: TaskExecutionEvent[] = [];
-	let transcript: TaskTranscriptEntry[] = [];
-	let transcriptRevision = 0;
+	let taskLinks = new Map<string, TaskMessageLink>();
+	let transcriptsByTask = new Map<string, TaskTranscriptEntry[]>();
+	let transcriptRevisions = new Map<string, number>();
+	let liveTaskId: string | null = null;
 	let responseSnapshot: TaskSnapshot | null = null;
 	let modelConnections: ModelConnectionChoice[] = [];
 	let selectedModelConnectionId = '';
@@ -437,10 +441,7 @@
 					offset: items.length,
 					signal: sessionController?.signal
 				});
-				if (
-					!isCurrentSession(generation, ownerWorkspaceId) ||
-					historyRequest !== historyGeneration
-				)
+				if (!isCurrentSession(generation, ownerWorkspaceId) || historyRequest !== historyGeneration)
 					return null;
 				items.push(...response.items);
 				hasMore = response.items.length === historyPageSize;
@@ -643,11 +644,13 @@
 			if (destroyed || owner !== userId || controller.signal.aborted) return;
 			// eslint-disable-next-line svelte/infinite-reactive-loop -- The owner/request guard controls this effect; async result assignments are not its dependencies.
 			modelConnections = result.items;
-			const preferredId = window.localStorage.getItem(`lens.chatModel.${encodeURIComponent(owner)}`);
+			const preferredId = window.localStorage.getItem(
+				`lens.chatModel.${encodeURIComponent(owner)}`
+			);
 			// eslint-disable-next-line svelte/infinite-reactive-loop -- The owner/request guard controls this effect; async result assignments are not its dependencies.
 			selectedModelConnectionId = preferredId
-				? result.items.find((item) => item.connection_id === preferredId)?.connection_id ?? ''
-				: result.items[0]?.connection_id ?? '';
+				? (result.items.find((item) => item.connection_id === preferredId)?.connection_id ?? '')
+				: (result.items[0]?.connection_id ?? '');
 		} catch (err) {
 			if (!controller.signal.aborted && owner === userId && !destroyed) {
 				// eslint-disable-next-line svelte/infinite-reactive-loop -- The owner/request guard controls this effect; async result assignments are not its dependencies.
@@ -699,8 +702,10 @@
 		streamingText = '';
 
 		liveOperations = [];
-		transcript = [];
-		transcriptRevision = 0;
+		taskLinks = new Map();
+		transcriptsByTask = new Map();
+		transcriptRevisions = new Map();
+		liveTaskId = null;
 		deciding = false;
 		progressHistory = [];
 		failedSessionId = null;
@@ -755,6 +760,7 @@
 				acceptTrajectory(trajectory);
 			}
 			session = nextSession;
+			await refreshTaskLinks(nextSession.conversation_id, controller.signal);
 			if (nextSession.current_task_id) {
 				await refreshTranscript(nextSession.current_task_id, controller.signal);
 			}
@@ -817,13 +823,7 @@
 						call.tool_call_id !== retryableDecision?.tool_call_id &&
 						!completed.has(call.tool_call_id)
 				)?.tool_call_id ?? null;
-		if (
-			running &&
-			responseSnapshot &&
-			!pendingApproval &&
-			!sending &&
-			!recoveryError
-		) {
+		if (running && responseSnapshot && !pendingApproval && !sending && !recoveryError) {
 			void resumeResponse();
 			return;
 		}
@@ -850,6 +850,7 @@
 	}
 
 	function acceptTrajectory(trajectory: TaskState) {
+		if (trajectory.task) rememberTask(trajectory.task);
 		messages = trajectory.items;
 		branches = trajectory.branches ?? [];
 		branchDraft = trajectory.branch_draft ?? null;
@@ -862,6 +863,10 @@
 		turnRequestError = '';
 		retryableDecision = trajectory.retryable_decision ?? null;
 		if (!trajectory.running) liveOperations = [];
+		if (trajectory.task) {
+			if (trajectory.running) liveTaskId = trajectory.task.task_id;
+			else if (liveTaskId === trajectory.task.task_id) liveTaskId = null;
+		}
 		if (trajectory.response) {
 			acceptSnapshot(trajectory.response);
 			running = responseSnapshot?.status === 'running' || responseSnapshot?.status === 'accepted';
@@ -872,27 +877,72 @@
 		if (!running) void refreshSessionTitle();
 	}
 
-	function acceptTranscriptEntries(entries: TaskTranscriptEntry[]) {
-		const byId = new Map(transcript.map((entry) => [entry.entry_id, entry]));
-		for (const entry of entries) byId.set(entry.entry_id, entry);
-		transcript = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
-		transcriptRevision = Math.max(
-			transcriptRevision,
-			...transcript.map((entry) => entry.checkpoint_revision),
-			0
+	function rememberTask(task: TaskMessageLink) {
+		const previous = taskLinks.get(task.task_id);
+		taskLinks = new Map(taskLinks).set(task.task_id, {
+			...task,
+			final_message_id: task.final_message_id ?? previous?.final_message_id ?? null
+		});
+	}
+
+	function acceptTranscriptEntries(taskId: string, entries: TaskTranscriptEntry[]) {
+		const previous = transcriptsByTask.get(taskId) ?? [];
+		const byId = new Map(previous.map((entry) => [entry.entry_id, entry]));
+		for (const entry of entries) {
+			if (entry.task_id === taskId) byId.set(entry.entry_id, entry);
+		}
+		const ordered = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
+		transcriptsByTask = new Map(transcriptsByTask).set(taskId, ordered);
+		transcriptRevisions = new Map(transcriptRevisions).set(
+			taskId,
+			Math.max(
+				transcriptRevisions.get(taskId) ?? 0,
+				...ordered.map((entry) => entry.checkpoint_revision),
+				0
+			)
 		);
 	}
 
-	async function refreshTranscript(taskId: string, signal?: AbortSignal, afterRevision = 0) {
-		if (!session) return;
-		const response = await fetchTaskTranscript(
-			session.conversation_id,
+	async function refreshTaskLinks(conversationId: string, signal?: AbortSignal) {
+		const generation = sessionGeneration;
+		let links: TaskMessageLink[];
+		try {
+			links = await listTaskLinks(conversationId, signal);
+		} catch {
+			return;
+		}
+		if (signal?.aborted || generation !== sessionGeneration) return;
+		for (const task of links) rememberTask(task);
+	}
+
+	async function refreshTranscript(
+		taskId: string,
+		signal?: AbortSignal,
+		afterRevision = 0,
+		conversationId = session?.conversation_id
+	) {
+		if (!conversationId) return;
+		const generation = sessionGeneration;
+		const response = await fetchTaskTranscript(conversationId, taskId, afterRevision, signal);
+		if (signal?.aborted || generation !== sessionGeneration) return;
+		acceptTranscriptEntries(taskId, response.items);
+		transcriptRevisions = new Map(transcriptRevisions).set(
 			taskId,
-			afterRevision,
-			signal
+			Math.max(transcriptRevisions.get(taskId) ?? 0, response.checkpoint_revision)
 		);
-		acceptTranscriptEntries(response.items);
-		transcriptRevision = Math.max(transcriptRevision, response.checkpoint_revision);
+	}
+
+	function refreshTranscriptInBackground(
+		taskId: string,
+		signal?: AbortSignal,
+		afterRevision = transcriptRevisions.get(taskId) ?? 0,
+		conversationId = session?.conversation_id
+	) {
+		const generation = sessionGeneration;
+		void refreshTranscript(taskId, signal, afterRevision, conversationId).catch((err) => {
+			if (!signal?.aborted && !destroyed && generation === sessionGeneration)
+				recoveryError = errorMessage(err);
+		});
 	}
 
 	function taskEventListener(taskId: string, signal?: AbortSignal) {
@@ -905,11 +955,15 @@
 				if (event.sequence <= lastSequence) return;
 				lastSequence = event.sequence;
 			}
-		if (event.event === 'transcript.appended' && event.entry) {
-			acceptTranscriptEntries([event.entry as TaskTranscriptEntry]);
-			return;
-		}
-			if (event.event === 'message.completed' || (event.event === 'task.snapshot' && event.status !== 'running')) {
+			if (event.event === 'transcript.appended' && event.entry) {
+				acceptTranscriptEntries(taskId, [event.entry as TaskTranscriptEntry]);
+				return;
+			}
+			if (taskId !== liveTaskId) return;
+			if (
+				event.event === 'message.completed' ||
+				(event.event === 'task.snapshot' && event.status !== 'running')
+			) {
 				liveOperations = [];
 				return;
 			}
@@ -920,8 +974,14 @@
 			} else if (event.event === 'task.snapshot' && Array.isArray(event.operations)) {
 				liveOperations = [];
 				for (const operation of event.operations) {
-					const phase = { requested: 'requested', running: 'started', failed: 'failed', succeeded: 'completed' }[String(operation?.status)];
-					if (phase) updateLiveOperation({ ...operation, event: 'operation.' + phase, task_id: taskId });
+					const phase = {
+						requested: 'requested',
+						running: 'started',
+						failed: 'failed',
+						succeeded: 'completed'
+					}[String(operation?.status)];
+					if (phase)
+						updateLiveOperation({ ...operation, event: 'operation.' + phase, task_id: taskId });
 				}
 			} else if (event.event.startsWith('operation.')) {
 				updateLiveOperation(event);
@@ -931,9 +991,9 @@
 
 	function updateLiveOperation(event: TaskExecutionEvent) {
 		if (typeof event.operation_id !== 'string') return;
-		const previous = liveOperations.find(item => item.operation_id === event.operation_id);
+		const previous = liveOperations.find((item) => item.operation_id === event.operation_id);
 		liveOperations = [
-			...liveOperations.filter(item => item.operation_id !== event.operation_id),
+			...liveOperations.filter((item) => item.operation_id !== event.operation_id),
 			{ ...previous, ...event }
 		];
 	}
@@ -949,19 +1009,24 @@
 			updatesController === controller &&
 			!controller.signal.aborted;
 		try {
-			await refreshTranscript(
-				responseSnapshot.task_id,
-				controller.signal,
-				transcriptRevision
-			);
+			const taskId = responseSnapshot.task_id;
+			liveTaskId = taskId;
 			const trajectory = await readTaskUpdates(
-				session.conversation_id, responseSnapshot.task_id,
+				session.conversation_id,
+				taskId,
 				responseSnapshot.checkpoint_revision,
 				controller.signal,
-				taskEventListener(responseSnapshot.task_id, controller.signal)
+				taskEventListener(taskId, controller.signal),
+				() =>
+					refreshTranscriptInBackground(
+						taskId,
+						controller.signal,
+						transcriptRevisions.get(taskId) ?? 0
+					)
 			);
 			if (!current()) return;
 			acceptTrajectory(trajectory);
+			await refreshTranscript(taskId, controller.signal);
 			refreshPendingSources();
 			onSourcesChanged();
 		} catch (err) {
@@ -995,6 +1060,7 @@
 			if (trajectory.response?.task_id) {
 				await refreshTranscript(trajectory.response.task_id, sessionController?.signal);
 			}
+			await refreshTaskLinks(activeSession.conversation_id, sessionController?.signal);
 			failedSessionId = null;
 			session = {
 				...activeSession,
@@ -1103,7 +1169,8 @@
 					entry.conversation_id === sessionId ? { ...entry, is_pinned: saved.is_pinned } : entry
 				)
 			);
-			if (session?.conversation_id === sessionId) session = { ...session, is_pinned: saved.is_pinned };
+			if (session?.conversation_id === sessionId)
+				session = { ...session, is_pinned: saved.is_pinned };
 			await refreshServerHistory(generation, ownerWorkspaceId);
 		} catch (err) {
 			if (isCurrentSession(generation, ownerWorkspaceId)) error = errorMessage(err);
@@ -1231,7 +1298,9 @@
 	function returnToLatest() {
 		checkpointId = '';
 		if (session)
-			window.localStorage.removeItem(`${sessionStorageKey()}:checkpoint:${session.conversation_id}`);
+			window.localStorage.removeItem(
+				`${sessionStorageKey()}:checkpoint:${session.conversation_id}`
+			);
 	}
 
 	async function selectTreeNode(node: ConversationTreeNode) {
@@ -1242,7 +1311,8 @@
 			if (node.kind !== 'conversation') {
 				const saved = await fetchConversation(conversationId);
 				await selectConversationPath(
-					conversationId, saved.path_revision ?? 0,
+					conversationId,
+					saved.path_revision ?? 0,
 					node.task_id ? { task_id: node.task_id } : { tip_message_id: node.message.message_id }
 				);
 			}
@@ -1284,7 +1354,13 @@
 			return false;
 		const ownerWorkspaceId = workspaceId;
 		let generation = sessionGeneration;
-		const key = JSON.stringify([message.conversation_id, message.message_id, content, mode, modelConnectionId]);
+		const key = JSON.stringify([
+			message.conversation_id,
+			message.message_id,
+			content,
+			mode,
+			modelConnectionId
+		]);
 		if (revisionRequest?.key !== key) {
 			const id = crypto.randomUUID();
 			revisionRequest = { key, id };
@@ -1302,10 +1378,26 @@
 				mode
 			);
 			if (!isCurrentSession(generation, ownerWorkspaceId)) return false;
+			rememberTask({
+				task_id: accepted.task_id,
+				trigger_message_id: accepted.trigger_message_id,
+				final_message_id: null
+			});
+			liveTaskId = accepted.task_id;
 			const branch = await fetchConversation(message.conversation_id, sessionController?.signal);
 			const trajectory = await readTaskUpdates(
-				branch.conversation_id, accepted.task_id, 0, sessionController?.signal,
-				taskEventListener(accepted.task_id, sessionController?.signal)
+				branch.conversation_id,
+				accepted.task_id,
+				0,
+				sessionController?.signal,
+				taskEventListener(accepted.task_id, sessionController?.signal),
+				() =>
+					refreshTranscriptInBackground(
+						accepted.task_id,
+						sessionController?.signal,
+						0,
+						branch.conversation_id
+					)
 			);
 			if (!isCurrentSession(generation, ownerWorkspaceId)) return false;
 			clearTimeout(recoveryTimer);
@@ -1322,6 +1414,9 @@
 			streamingText = '';
 
 			liveOperations = [];
+			taskLinks = new Map();
+			transcriptsByTask = new Map();
+			transcriptRevisions = new Map();
 			acceptTrajectory(trajectory);
 			storeSessionId(branch.conversation_id);
 			upsertHistory(branch, content ?? message.content);
@@ -1359,7 +1454,10 @@
 			return;
 		const isRevision = revisionSources !== undefined;
 		const paperLinks = (isRevision ? [] : selectedPapers).map((paper) => {
-			const title = (paper.description || $t('workspace.unknownName')).replace(/[\\[\]`*_\n\r]/g, ' ');
+			const title = (paper.description || $t('workspace.unknownName')).replace(
+				/[\\[\]`*_\n\r]/g,
+				' '
+			);
 			return `- [${title}](/workspaces/${encodeURIComponent(workspaceId)}/documents/${encodeURIComponent(paper.document_id)})`;
 		});
 		let text = paperLinks.length
@@ -1377,7 +1475,10 @@
 		const activeWorkspaceId = workspaceId;
 		const generation = sessionGeneration;
 		const signal = sessionController?.signal;
-		const parentMessageId = checkpointId || messages.filter((message) => message.role !== 'tool' && message.content).at(-1)?.message_id || null;
+		const parentMessageId =
+			checkpointId ||
+			messages.filter((message) => message.role !== 'tool' && message.content).at(-1)?.message_id ||
+			null;
 		const previousMessageCount = messages.length;
 		const optimisticId = `local-${Date.now()}`;
 		const streamingId = `local-stream-${Date.now()}`;
@@ -1435,21 +1536,46 @@
 		};
 		try {
 			const accepted = await sendConversationMessage(
-				activeSession.conversation_id, text, parentMessageId, sourceContexts,
-				modelConnectionId, signal
+				activeSession.conversation_id,
+				text,
+				parentMessageId,
+				sourceContexts,
+				modelConnectionId,
+				signal
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			acknowledgeSubmission();
+			const triggerMessageId = accepted.trigger_message_id || optimisticId;
+			rememberTask({
+				task_id: accepted.task_id,
+				trigger_message_id: triggerMessageId,
+				final_message_id: null
+			});
+			if (optimisticId !== triggerMessageId) {
+				messages = messages.map((message) =>
+					message.message_id === optimisticId
+						? { ...message, message_id: triggerMessageId }
+						: message
+				);
+			}
+			liveTaskId = accepted.task_id;
 			const trajectory = await readTaskUpdates(
 				activeSession.conversation_id,
 				accepted.task_id,
 				0,
 				signal,
-				taskEventListener(accepted.task_id, signal)
+				taskEventListener(accepted.task_id, signal),
+				() =>
+					refreshTranscriptInBackground(
+						accepted.task_id,
+						signal,
+						transcriptRevisions.get(accepted.task_id) ?? 0
+					)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			returnToLatest();
 			acceptTrajectory(trajectory);
+			await refreshTranscript(accepted.task_id, signal);
 			branchDraft = null;
 			if (!isRevision && sourceContexts.length) {
 				clearPendingChatSourceContexts(userId, activeWorkspaceId);
@@ -1485,8 +1611,7 @@
 			}
 			const key = getModelServiceErrorKey(getApiErrorReason(err));
 			if (key) turnRequestError = $t(key);
-			if (!reconciled || running)
-				recoveryError = errorMessage(err);
+			if (!reconciled || running) recoveryError = errorMessage(err);
 			else if (!responseSnapshot && !pendingApproval && !key) turnRequestError = errorMessage(err);
 		} finally {
 			if (isCurrentSession(generation, activeWorkspaceId)) {
@@ -1603,11 +1728,23 @@
 		error = '';
 		notice = '';
 		try {
+			liveTaskId = call.task_id;
 			const trajectory = await decideOperation(
-				activeSession.conversation_id, call, decision, sessionController?.signal
+				activeSession.conversation_id,
+				call,
+				decision,
+				sessionController?.signal,
+				taskEventListener(call.task_id, sessionController?.signal),
+				() =>
+					refreshTranscriptInBackground(
+						call.task_id,
+						sessionController?.signal,
+						transcriptRevisions.get(call.task_id) ?? 0
+					)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			acceptTrajectory(trajectory);
+			await refreshTranscript(call.task_id, sessionController?.signal);
 			upsertHistory(activeSession);
 			if (decision === 'rejected') notice = $t(rejectionNoticeKey(call.name));
 			scheduleRecovery();
@@ -1627,11 +1764,25 @@
 		recoveryLoading = true;
 		error = '';
 		try {
+			const taskId = responseSnapshot.task_id;
+			liveTaskId = taskId;
 			const trajectory = await resumeTask(
-				session.conversation_id, responseSnapshot.task_id,
-				responseSnapshot.checkpoint_revision, sessionController?.signal
+				session.conversation_id,
+				responseSnapshot.task_id,
+				responseSnapshot.checkpoint_revision,
+				sessionController?.signal,
+				taskEventListener(taskId, sessionController?.signal),
+				() =>
+					refreshTranscriptInBackground(
+						taskId,
+						sessionController?.signal,
+						transcriptRevisions.get(taskId) ?? 0
+					)
 			);
-			if (isCurrentSession(generation, ownerWorkspace)) acceptTrajectory(trajectory);
+			if (isCurrentSession(generation, ownerWorkspace)) {
+				acceptTrajectory(trajectory);
+				await refreshTranscript(taskId, sessionController?.signal);
+			}
 		} catch (err) {
 			if (isCurrentSession(generation, ownerWorkspace)) error = errorMessage(err);
 		} finally {
@@ -1868,10 +2019,20 @@
 			{workspaceId}
 			sessionId={activeSessionId}
 			messages={visibleMessages}
-				{transcript}
+			tasks={[...taskLinks.values()]}
+			{transcriptsByTask}
+			{liveTaskId}
+			onOpenTranscript={(taskId) => {
+				refreshTranscriptInBackground(
+					taskId,
+					sessionController?.signal,
+					transcriptRevisions.get(taskId) ?? 0
+				);
+			}}
 			{branches}
 			running={!checkpointId && running}
-			revisionDisabled={revising || !selectedModelConnectionId ||
+			revisionDisabled={revising ||
+				!selectedModelConnectionId ||
 				Boolean(
 					checkpointId &&
 					(running || sending || pendingApproval || retryableDecision || recoveringCallId)
@@ -1993,8 +2154,12 @@
 					<summary title={$t('researchAgent.modelConnectionLabel')}>
 						<span class="sr-only">{$t('researchAgent.modelConnectionLabel')}: </span>
 						<span class="model-picker-name"
-							>{selectedModelConnectionName || $t(modelConnections.length
-								? 'researchAgent.chooseModel' : 'researchAgent.modelConnectionLabel')}</span
+							>{selectedModelConnectionName ||
+								$t(
+									modelConnections.length
+										? 'researchAgent.chooseModel'
+										: 'researchAgent.modelConnectionLabel'
+								)}</span
 						>
 						<ChevronDown size={14} aria-hidden="true" />
 					</summary>
@@ -2049,7 +2214,9 @@
 										title={paper.description ?? ''}>{paper.description}</a
 									>
 									<IconButton
-										label={$t('researchAgent.paperScope.remove', { title: paper.description ?? '' })}
+										label={$t('researchAgent.paperScope.remove', {
+											title: paper.description ?? ''
+										})}
 										disabled={sending || deciding}
 										onClick={() => onRemovePaper(paper.document_id)}><X size={14} /></IconButton
 									>
@@ -2250,9 +2417,7 @@
 
 	:global(.app-shell:has(.research-agent.standalone) .site-header),
 	:global(.app-shell:has(.research-agent.standalone) .site-footer),
-	:global(
-		.workspace-header:has(+ .workspace-tabs + .workspace-panel .research-agent.standalone)
-	),
+	:global(.workspace-header:has(+ .workspace-tabs + .workspace-panel .research-agent.standalone)),
 	:global(.workspace-tabs:has(+ .workspace-panel .research-agent.standalone)) {
 		display: none;
 	}

@@ -400,6 +400,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				conversation: { ...session, current_task_id: 'task_saved' },
 				items: [message('question', 'user', 'Compare the papers.')]
 			});
+			if (path.endsWith('/transcript'))
+				return jsonResponse({ task_id: 'task_saved', checkpoint_revision: 4, items: [] });
 			if (path.endsWith('/tasks/task_saved')) return jsonResponse({
 				task_id: 'task_saved', status: finished ? 'completed' : 'running', checkpoint_revision: 4
 			});
@@ -469,6 +471,27 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		let updates: ReadableStreamDefaultController<Uint8Array>;
 		let acknowledgeStop: (response: Response) => void;
 		fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+			if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'GET')
+				return Promise.resolve(
+					jsonResponse({
+						...trajectory,
+						conversation: { ...session, current_task_id: 'response-one' }
+					})
+				);
+			if (requestPath(input).endsWith('/tasks/response-one'))
+				return Promise.resolve(
+					jsonResponse({
+						task_id: 'response-one',
+						checkpoint_revision: trajectory.response?.checkpoint_revision ?? 1,
+						status: trajectory.response?.status ?? 'running',
+						trigger_message_id: 'question',
+						final_message_id: trajectory.response?.message_id ?? null,
+						started_at: createdAt,
+						updated_at: createdAt,
+						error_code: trajectory.response?.error_code ?? null,
+						active_operation: null
+					})
+				);
 			if (requestPath(input).endsWith('/events'))
 				return Promise.resolve(
 					new Response(
@@ -480,7 +503,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						{ headers: { 'Content-Type': 'text/event-stream' } }
 					)
 				);
-			if (requestPath(input).endsWith('/responses/response-one/stop'))
+			if (requestPath(input).endsWith('/tasks/response-one/stop'))
 				return new Promise<Response>((resolve) => {
 					acknowledgeStop = resolve;
 				});

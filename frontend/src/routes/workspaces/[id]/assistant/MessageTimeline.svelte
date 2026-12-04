@@ -19,7 +19,8 @@
 		AgentTurn,
 		TaskSnapshot,
 		TaskExecutionEvent,
-		TaskTranscriptEntry
+		TaskTranscriptEntry,
+		TaskMessageLink
 	} from '$lib/agent/api';
 	import type {
 		ConversationMessage,
@@ -33,19 +34,31 @@
 	import ResearchActivity from './ResearchActivity.svelte';
 	import LiveActivityRow from './LiveActivityRow.svelte';
 	import ApprovalPanel from './ApprovalPanel.svelte';
-	type TimelineItem = ReturnType<typeof buildChatPresentation>[number] | {
-		kind: 'live_activity';
-		id: string;
-		operation: TaskExecutionEvent;
-	};
+	type TimelineItem =
+		| ReturnType<typeof buildChatPresentation>[number]
+		| {
+				kind: 'live_activity';
+				id: string;
+				operation: TaskExecutionEvent;
+		  }
+		| {
+				kind: 'task_transcript';
+				id: string;
+				task: TaskMessageLink;
+		  };
 	export let messages: ConversationMessage[] = [];
-	export let transcript: TaskTranscriptEntry[] = [];
+	export let tasks: TaskMessageLink[] = [];
+	export let transcriptsByTask = new Map<string, TaskTranscriptEntry[]>();
+	export let liveTaskId: string | null = null;
+	export let onOpenTranscript: (taskId: string) => void = () => {};
 	$: readings = getCurrentReadings(messages);
 	export let branches: ChatBranchOptions[] = [];
 	export let revisionDisabled = false;
 	export let onFork: (message: ConversationMessage) => void = () => {};
-	export let onRevise: (message: ConversationMessage, content?: string) => Promise<boolean> = async () =>
-		false;
+	export let onRevise: (
+		message: ConversationMessage,
+		content?: string
+	) => Promise<boolean> = async () => false;
 	export let onSwitchVersion: (sessionId: string) => void = () => {};
 	export let running = false;
 	$: actionsDisabled =
@@ -151,7 +164,9 @@
 		recovering &&
 		!responseMessage &&
 		!messages.some((message) => message.message_id.startsWith('local-stream-')) &&
-		(!responseSnapshot || responseSnapshot.status === 'running' || responseSnapshot.status === 'accepted');
+		(!responseSnapshot ||
+			responseSnapshot.status === 'running' ||
+			responseSnapshot.status === 'accepted');
 	$: showReadingRow =
 		(sending || (running && !recovering && !pendingApproval && !loading)) &&
 		!responseMessage &&
@@ -179,32 +194,45 @@
 		responseMessage ? [...messages, responseMessage] : messages,
 		pendingApproval?.tool_call_id ?? null
 	);
-	$: transcriptActivity = transcript.length
-		? {
-				kind: 'activity' as const,
-				id: `activity-${transcript[0].task_id}`,
-				operations: operationsFromTranscript(transcript),
-				artifacts: [],
-				status: transcriptStatus(transcript)
-			}
-		: null;
 	let timelineItems: TimelineItem[] = [];
 	$: timelineItems = (() => {
-		const items = [...conversationItems];
-		if (transcriptActivity) {
-			const index = items.findLastIndex(
-				(item) => item.kind === 'message' && item.message.role === 'user'
-			);
-			if (index < 0) items.unshift(transcriptActivity);
-			else items.splice(index + 1, 0, transcriptActivity);
+		const visibleMessageIds = new Set(
+			conversationItems.flatMap((item) =>
+				item.kind === 'message' ? [item.message.message_id] : []
+			)
+		);
+		const byQuestion = new Map<string, TaskMessageLink[]>();
+		for (const task of tasks) {
+			if (!task.trigger_message_id || !visibleMessageIds.has(task.trigger_message_id)) continue;
+			if (task.final_message_id && !visibleMessageIds.has(task.final_message_id)) continue;
+			const related = byQuestion.get(task.trigger_message_id) ?? [];
+			related.push(task);
+			byQuestion.set(task.trigger_message_id, related);
+		}
+		const items: TimelineItem[] = [];
+		for (const item of conversationItems) {
+			items.push(item);
+			if (item.kind !== 'message' || item.message.role !== 'user') continue;
+			for (const task of byQuestion.get(item.message.message_id) ?? []) {
+				items.push({ kind: 'task_transcript', id: `activity-${task.task_id}`, task });
+			}
 		}
 		const operation = liveOperations.at(-1);
-		if (!operation || transcriptActivity) return items;
+		if (
+			!operation ||
+			liveTaskId !== operation.task_id ||
+			items.some(
+				(item) => item.kind === 'task_transcript' && item.task.task_id === operation.task_id
+			)
+		)
+			return items;
 		const index = conversationItems.findLastIndex(
 			(item) => item.kind === 'message' && item.message.role === 'user'
 		);
 		const live = { kind: 'live_activity' as const, id: 'live-' + operation.task_id, operation };
-		return index < 0 ? [live, ...items] : [...items.slice(0, index + 1), live, ...items.slice(index + 1)];
+		return index < 0
+			? [live, ...items]
+			: [...items.slice(0, index + 1), live, ...items.slice(index + 1)];
 	})();
 	let scrollElement: HTMLDivElement;
 	let contentElement: HTMLDivElement;
@@ -314,7 +342,11 @@
 				<div class="empty-state" role="alert">
 					<h3>{$t('researchAgent.sessionLoadFailed')}</h3>
 					<p>{loadError}</p>
-					<Button label={$t('researchAgent.retrySession')} variant="quiet" onClick={onRetrySession} />
+					<Button
+						label={$t('researchAgent.retrySession')}
+						variant="quiet"
+						onClick={onRetrySession}
+					/>
 				</div>
 			{:else if messages.length === 0 && !recovering && !responseMessage}
 				<div class="empty-state welcome-state">
@@ -367,25 +399,59 @@
 								feedbackState={feedbackByMessage[item.message.message_id]}
 								{onFeedback}
 								{streamingText}
-								progress={liveOperations.length ? null : sending
-									? progress
-									: (responseMessage && responseSnapshot?.status === 'running') ||
+								progress={liveOperations.length
+									? null
+									: sending
+										? progress
+										: (responseMessage && responseSnapshot?.status === 'running') ||
 											  (item.message.message_id.startsWith('local-stream-') && recovering)
-										? recoveredProgress
-										: null}
+											? recoveredProgress
+											: null}
 								{progressHistory}
 								{readings}
 							/>{/if}
 					{:else if item.kind === 'activity'}<div
-						class="timeline-item timeline-item--activity"
-						data-testid="timeline-activity"
-					><ResearchActivity {item} /></div
-					>
+							class="timeline-item timeline-item--activity"
+							data-testid="timeline-activity"
+						>
+							<ResearchActivity {item} />
+						</div>
+					{:else if item.kind === 'task_transcript'}
+						{@const entries = transcriptsByTask.get(item.task.task_id) ?? []}
+						<details
+							class="timeline-item timeline-item--activity task-transcript"
+							open={item.task.task_id === liveTaskId}
+							on:toggle={(event) => {
+								if (event.currentTarget.open && item.task.task_id !== liveTaskId)
+									onOpenTranscript(item.task.task_id);
+							}}
+							data-testid={`task-transcript-${item.task.task_id}`}
+						>
+							<summary>Execution activity</summary>
+							{#each entries.filter((entry) => entry.kind === 'narration') as entry (entry.entry_id)}
+								<p class="task-transcript__narration">{entry.text}</p>
+							{/each}
+							{#if entries.length}
+								<ResearchActivity
+									item={{
+										kind: 'activity',
+										id: item.id,
+										operations: operationsFromTranscript(entries),
+										artifacts: [],
+										status: transcriptStatus(entries)
+									}}
+								/>
+							{:else if item.task.task_id === liveTaskId && liveOperations.at(-1)}
+								{@const operation = liveOperations.at(-1)!}
+								<LiveActivityRow {operation} />
+							{/if}
+						</details>
 					{:else if item.kind === 'live_activity'}<div
-						class="timeline-item timeline-item--live"
-						data-testid="timeline-live-activity"
-					><LiveActivityRow operation={item.operation} /></div
-					>
+							class="timeline-item timeline-item--live"
+							data-testid="timeline-live-activity"
+						>
+							<LiveActivityRow operation={item.operation} />
+						</div>
 					{/if}{/each}
 			{/if}
 
@@ -434,8 +500,7 @@
 								label={$t('researchAgent.continueResearch')}
 								variant="quiet"
 								disabled={actionsDisabled}
-								onClick={onContinue}
-								><ArrowRight size={16} aria-hidden="true" /></Button
+								onClick={onContinue}><ArrowRight size={16} aria-hidden="true" /></Button
 							>
 						{/if}
 					{:else if recovering}
@@ -446,8 +511,7 @@
 							label={$t('researchAgent.checkResult')}
 							variant="quiet"
 							disabled={recoveryLoading}
-							onClick={onRefreshRecovery}
-							><RotateCw size={14} aria-hidden="true" /></Button
+							onClick={onRefreshRecovery}><RotateCw size={14} aria-hidden="true" /></Button
 						>
 					{:else}<p>{requestError}</p>{/if}
 				</div>
@@ -521,6 +585,24 @@
 	.earlier-messages:hover:not(:disabled) {
 		color: var(--brand-primary);
 		border-color: var(--brand-border);
+	}
+	.task-transcript {
+		margin: 0 0 18px 48px;
+		padding: 10px 14px;
+		border: 1px solid var(--border-default);
+		border-radius: 8px;
+		background: var(--surface-card);
+	}
+	.task-transcript summary {
+		cursor: pointer;
+		color: var(--text-secondary);
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.task-transcript__narration {
+		margin: 10px 0 4px;
+		color: var(--text-secondary);
+		font-size: 13px;
 	}
 	button:disabled {
 		cursor: not-allowed;

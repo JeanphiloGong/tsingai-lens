@@ -78,6 +78,7 @@ export type TaskState = {
 	branch_draft: ConversationMessage | null;
 	running: boolean;
 	response?: TaskSnapshot | null;
+	task?: TaskMessageLink | null;
 };
 
 export type TaskExecutionEvent = {
@@ -89,6 +90,12 @@ export type TaskExecutionEvent = {
 	checkpoint_revision?: number;
 	status?: string;
 	[key: string]: unknown;
+};
+
+export type TaskMessageLink = {
+	task_id: string;
+	trigger_message_id: string | null;
+	final_message_id: string | null;
 };
 
 export type TaskTranscriptKind =
@@ -129,7 +136,14 @@ export type TaskSnapshot = {
 	checkpoint_revision: number;
 	started_at: string;
 	updated_at: string;
-	status: 'accepted' | 'running' | 'completed' | 'approval_required' | 'failed' | 'interrupted' | 'cancelled';
+	status:
+		| 'accepted'
+		| 'running'
+		| 'completed'
+		| 'approval_required'
+		| 'failed'
+		| 'interrupted'
+		| 'cancelled';
 	stop_requested?: boolean;
 	message_id: string | null;
 	message_created_at: string | null;
@@ -224,9 +238,9 @@ export function appendChatProgress(history: ChatProgress[], next: ChatProgress) 
 	return [...history, next];
 }
 
-
 type TaskDetail = {
 	task_id: string;
+	trigger_message_id: string | null;
 	checkpoint_revision: number;
 	status: TaskSnapshot['status'];
 	final_message_id: string | null;
@@ -236,13 +250,21 @@ type TaskDetail = {
 	active_operation: Operation | null;
 };
 
+type TaskListResponse = {
+	items: TaskDetail[];
+	limit: number;
+	offset: number;
+};
+
 type MessagePath = {
 	conversation: Conversation;
 	items: Array<ConversationMessage & { my_feedback: ChatMessageFeedback | null }>;
 };
 
 export async function fetchTaskState(
-	conversationId: string, signal?: AbortSignal, taskId?: string
+	conversationId: string,
+	signal?: AbortSignal,
+	taskId?: string
 ): Promise<TaskState> {
 	const path = (await requestJson(`${conversationPath(conversationId)}/messages`, {
 		signal,
@@ -250,7 +272,7 @@ export async function fetchTaskState(
 	})) as MessagePath;
 	const selected = taskId ?? path.conversation?.current_task_id;
 	const detail = selected
-		? (await requestJson(taskPath(conversationId, selected), { signal })) as TaskDetail
+		? ((await requestJson(taskPath(conversationId, selected), { signal })) as TaskDetail)
 		: null;
 	return {
 		items: path.items.map(({ my_feedback, ...item }) => ({
@@ -262,25 +284,56 @@ export async function fetchTaskState(
 			source_contexts: item.source_contexts ?? []
 		})),
 		feedback: path.items.flatMap((item) =>
-			item.my_feedback ? [{ ...item.my_feedback, message_id: item.message_id, conversation_id: conversationId }] : []
+			item.my_feedback
+				? [{ ...item.my_feedback, message_id: item.message_id, conversation_id: conversationId }]
+				: []
 		),
 		pending_approval: detail?.active_operation ?? null,
 		branches: [],
 		branch_draft: null,
 		running: detail?.status === 'accepted' || detail?.status === 'running',
-		response: detail ? taskSnapshot(detail) : null
+		response: detail ? taskSnapshot(detail) : null,
+		task: detail
+			? {
+					task_id: detail.task_id,
+					trigger_message_id: detail.trigger_message_id,
+					final_message_id: detail.final_message_id
+				}
+			: null
 	};
+}
+
+export async function listTaskLinks(
+	conversationId: string,
+	signal?: AbortSignal
+): Promise<TaskMessageLink[]> {
+	const response = (await requestJson(`${conversationPath(conversationId)}/tasks?limit=100`, {
+		signal,
+		method: 'GET'
+	})) as TaskListResponse;
+	return response.items.map((task) => ({
+		task_id: task.task_id,
+		trigger_message_id: task.trigger_message_id,
+		final_message_id: task.final_message_id
+	}));
 }
 
 export async function stopTask(conversationId: string, taskId: string, signal?: AbortSignal) {
 	await requestJson(`${taskPath(conversationId, taskId)}/stop`, {
-		signal, method: 'POST', body: JSON.stringify({ request_id: crypto.randomUUID() })
+		signal,
+		method: 'POST',
+		body: JSON.stringify({ request_id: crypto.randomUUID() })
 	});
 	return (await fetchTaskState(conversationId, signal, taskId)).response!;
 }
 
 export async function resumeTask(
-	conversationId: string, taskId: string, checkpointRevision: number, signal?: AbortSignal
+	conversationId: string,
+	taskId: string,
+	checkpointRevision: number,
+	signal?: AbortSignal,
+	onEvent?: (event: TaskExecutionEvent) => void,
+	onOpen?: () => void
 ) {
 	await requestJson(`${taskPath(conversationId, taskId)}/resume`, {
 		signal,
@@ -290,7 +343,7 @@ export async function resumeTask(
 			expected_checkpoint_revision: checkpointRevision
 		})
 	});
-	return readTaskUpdates(conversationId, taskId, checkpointRevision, signal);
+	return readTaskUpdates(conversationId, taskId, checkpointRevision, signal, onEvent, onOpen);
 }
 
 export async function readTaskUpdates(
@@ -298,7 +351,8 @@ export async function readTaskUpdates(
 	taskId: string,
 	afterRevision: number,
 	signal?: AbortSignal,
-	onEvent?: (event: TaskExecutionEvent) => void
+	onEvent?: (event: TaskExecutionEvent) => void,
+	onOpen?: () => void
 ): Promise<TaskState> {
 	const response = await fetch(
 		buildApiUrl(`${taskPath(conversationId, taskId)}/events?after_revision=${afterRevision}`),
@@ -309,6 +363,7 @@ export async function readTaskUpdates(
 	}
 	const reader = response.body?.getReader();
 	if (!reader) throw new Error('Task event stream has no readable body.');
+	onOpen?.();
 	const decoder = new TextDecoder();
 	let buffer = '';
 	while (true) {
@@ -326,7 +381,10 @@ export async function readTaskUpdates(
 			if (!data) continue;
 			try {
 				const payload = JSON.parse(data) as Record<string, unknown>;
-				onEvent?.({ ...payload, event: frameEventName || String(payload.event || 'task.event') } as TaskExecutionEvent);
+				onEvent?.({
+					...payload,
+					event: frameEventName || String(payload.event || 'task.event')
+				} as TaskExecutionEvent);
 			} catch {
 				// The final Task state remains authoritative when an event frame is malformed.
 			}
@@ -349,7 +407,12 @@ export async function fetchTaskTranscript(
 }
 
 export async function decideOperation(
-	conversationId: string, operation: Operation, decision: 'approved' | 'rejected', signal?: AbortSignal
+	conversationId: string,
+	operation: Operation,
+	decision: 'approved' | 'rejected',
+	signal?: AbortSignal,
+	onEvent?: (event: TaskExecutionEvent) => void,
+	onOpen?: () => void
 ) {
 	await requestJson(
 		`${taskPath(conversationId, operation.task_id)}/operations/${encodeURIComponent(operation.operation_id)}/decision`,
@@ -363,7 +426,7 @@ export async function decideOperation(
 			})
 		}
 	);
-	return readTaskUpdates(conversationId, operation.task_id, 0, signal);
+	return readTaskUpdates(conversationId, operation.task_id, 0, signal, onEvent, onOpen);
 }
 
 function taskPath(conversationId: string, taskId: string) {

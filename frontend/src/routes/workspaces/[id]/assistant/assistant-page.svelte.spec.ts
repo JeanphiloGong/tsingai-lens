@@ -470,8 +470,65 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		const base = fetchMock.getMockImplementation()!;
 		let updates: ReadableStreamDefaultController<Uint8Array>;
 		let acknowledgeStop: (response: Response) => void;
+		let revised = false;
 		fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-			if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'GET')
+			if (
+				requestPath(input).endsWith('/messages') &&
+				requestMethod(input, init) === 'POST'
+			) {
+				revised = true;
+				return Promise.resolve(
+					jsonResponse({
+						task_id: 'revised-task',
+						trigger_message_id: 'revised-question',
+						status: 'accepted'
+					})
+				);
+			}
+			if (requestPath(input).endsWith('/tasks/revised-task/events'))
+				return Promise.resolve(
+					new Response(
+						'event: task.snapshot\ndata: {"task_id":"revised-task","status":"completed","checkpoint_revision":1}\n\n',
+						{ headers: { 'Content-Type': 'text/event-stream' } }
+					)
+				);
+			if (requestPath(input).endsWith('/tasks/revised-task/transcript'))
+				return Promise.resolve(
+					jsonResponse({ task_id: 'revised-task', checkpoint_revision: 1, items: [] })
+				);
+			if (requestPath(input).endsWith('/tasks/revised-task'))
+				return Promise.resolve(
+					jsonResponse({
+						task_id: 'revised-task',
+						checkpoint_revision: 1,
+						status: 'completed',
+						trigger_message_id: 'revised-question',
+						final_message_id: 'answer',
+						started_at: createdAt,
+						updated_at: createdAt,
+						error_code: null,
+						active_operation: null
+					})
+				);
+			if (
+				requestPath(input).endsWith('/messages') &&
+				requestMethod(input, init) === 'GET' &&
+				revised
+			)
+				return Promise.resolve(
+					jsonResponse({
+						conversation: { ...session, current_task_id: 'revised-task' },
+						items: [
+							question,
+							message('revised-question', 'user', 'Compare only the 293 K tests.'),
+							message('answer', 'assistant', 'Now comparing only the 293 K tests.')
+						]
+					})
+				);
+			if (
+				requestPath(input).endsWith('/messages') &&
+				requestMethod(input, init) === 'GET'
+			)
 				return Promise.resolve(
 					jsonResponse({
 						...trajectory,

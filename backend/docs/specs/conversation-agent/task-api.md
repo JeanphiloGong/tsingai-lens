@@ -84,12 +84,12 @@ part of this response. Reading the transcript never starts execution.
 
 ### `GET /api/v1/conversations/{conversation_id}/tasks/{task_id}/events`
 
-Return Task snapshots and incremental events as `text/event-stream`. Reconnect with
-the `after_revision` query parameter. The server first replays committed
-`transcript.appended` entries whose `checkpoint_revision` is greater than that
-value, then continues with events committed during the connection. A terminal
-Task ends after the replay. An active Task continues execution streaming after
-the replay.
+Return Task snapshots and incremental events as `text/event-stream`. The
+`after_revision` query parameter only controls whether the current Task snapshot
+is emitted. Historical Transcript entries are read through the Transcript GET
+endpoint. After the stream is opened, newly committed entries arrive as
+`transcript.appended` events. A terminal Task closes after its snapshot, while an
+active Task continues with events committed during the connection.
 
 Example events:
 
@@ -110,9 +110,11 @@ event: message.completed
 data: {"task_id":"task_07","final_message_id":"msg_10"}
 ```
 
-The client deduplicates replayed entries by `entry_id` and routes events by
-`task_id`. `sequence` orders entries inside one Task. `checkpoint_revision`
-is the reconnect cursor and is not a display field.
+The client starts a Transcript GET when the SSE reader is ready and merges its
+result with `transcript.appended` events by `entry_id`. The GET and SSE calls may
+cross in flight, so the client keeps the union and orders entries by their Task
+`sequence`. Events are routed by `task_id`. `checkpoint_revision` is the
+reconnect cursor and is not a display field.
 
 ## 3. Stop a Task
 

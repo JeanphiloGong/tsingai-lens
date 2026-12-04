@@ -195,8 +195,12 @@ async def test_task_api_approval_resume_and_sse(
         assert events.headers["content-type"].startswith("text/event-stream")
         assert "event: task.snapshot\n" in events.text
         assert '"checkpoint_revision": 1' in events.text
-        assert "event: transcript.appended\n" in events.text
-        assert '"entry_id": "agent-v4-transcript-entry"' in events.text
+        assert "event: transcript.appended\n" not in events.text
+        transcript = await client.get(f"{task_path}/transcript?after_revision=0")
+        assert transcript.status_code == 200
+        assert [item["entry_id"] for item in transcript.json()["data"]["items"]] == [
+            "agent-v4-transcript-entry"
+        ]
         assert (await client.get(f"{task_path}/events?after_revision=1")).text == ""
         hidden_events = await other.get(f"{task_path}/events?after_revision=0")
         assert hidden_events.status_code == 404
@@ -320,13 +324,17 @@ async def test_terminal_task_events_replay_transcript_after_revision(
         task_path = (
             f"{BASE}/agent-v4-terminal-conversation/tasks/agent-v4-terminal-task"
         )
-        replay = await client.get(f"{task_path}/events?after_revision=0")
-        assert replay.status_code == 200
-        assert "event: task.snapshot\n" in replay.text
-        assert '"sequence": 1' in replay.text
-        assert '"entry_id": "agent-v4-terminal-entry-1"' in replay.text
-        assert '"entry_id": "agent-v4-terminal-entry-2"' in replay.text
-        after_one = await client.get(f"{task_path}/events?after_revision=1")
-        assert '"entry_id": "agent-v4-terminal-entry-1"' not in after_one.text
-        assert '"entry_id": "agent-v4-terminal-entry-2"' in after_one.text
-        assert (await client.get(f"{task_path}/events?after_revision=2")).text == ""
+        events = await client.get(f"{task_path}/events?after_revision=0")
+        assert events.status_code == 200
+        assert "event: task.snapshot\n" in events.text
+        assert '"entry_id": "agent-v4-terminal-entry-1"' not in events.text
+        transcript = await client.get(f"{task_path}/transcript?after_revision=0")
+        assert transcript.status_code == 200
+        assert [item["entry_id"] for item in transcript.json()["data"]["items"]] == [
+            "agent-v4-terminal-entry-1",
+            "agent-v4-terminal-entry-2",
+        ]
+        after_one = await client.get(f"{task_path}/transcript?after_revision=1")
+        assert [item["entry_id"] for item in after_one.json()["data"]["items"]] == [
+            "agent-v4-terminal-entry-2"
+        ]

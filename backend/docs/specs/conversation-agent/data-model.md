@@ -234,8 +234,8 @@ requirements need every physical attempt persisted, add `chat_operation_attempts
 
 ### `agent_task_messages`
 
-`agent_task_messages` is the safe ordered projection consumed by Task Transcript API,
-SSE replay, and the assistant timeline. It stores `narration`, `tool_use`, `tool_result`,
+`agent_task_messages` is the safe ordered projection consumed by the Task Transcript API,
+live SSE events, and the assistant timeline. It stores `narration`, `tool_use`, `tool_result`,
 `error`, and `final_message_ref` entries. `(task_id, sequence)` is unique. The row does
 not contain complete Operation arguments or complete results.
 

@@ -12,7 +12,7 @@ from agent_core.skills.catalog import SkillCatalog
 from agent_core.skills.loader import SkillLoader
 from agent_core.skills.models import SkillSnapshot
 from agent_core.tools.registry import ToolExecutionContext, ToolSpec
-from domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 
 
 class LoadSkillArguments(BaseModel):

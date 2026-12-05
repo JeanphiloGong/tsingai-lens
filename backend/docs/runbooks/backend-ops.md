@@ -318,9 +318,9 @@ migration and archive procedures until their storage retirement checkpoint.
   Objective discovery or analysis while other papers remain stored, processing,
   or failed.
 - Document preparation starts as a process-local asyncio background task. The
-  request returns after scheduling, and clients poll
-  `GET /api/v1/pipeline-runs/{run_id}` for persisted progress. There is no
-  dedicated executor queue or external task broker.
+  request returns after scheduling, and clients poll the Document Preparation
+  GET endpoint for persisted progress. There is no dedicated preparation worker,
+  execution queue, or external task broker.
 - Objective analysis starts as a process-local asyncio background task. An
   application semaphore allows four analyses to execute concurrently per
   backend process. Additional in-process tasks wait on that semaphore; this is

@@ -8,7 +8,7 @@ from hashlib import sha256
 from typing import Any, Literal, Protocol
 
 from agent_core.context.builder import ChatContextBuilder
-from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from document.domain.source import SourceBlock, SourceFigure, SourceTable, build_source_document_tree, SourceDocument, render_markdown_table
 from infra.source.artifact_bundle import source_table_payload
 from pydantic import BaseModel, ConfigDict, Field, field_validator

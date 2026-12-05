@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 
 from research.domain.objective import ResearchObjective
-from domain.core.research_objective import build_research_objective_id
-from repositories.objective_repository import ObjectiveRepository
+from research.discovery.domain.objective import build_research_objective_id
+from research.repositories.objective_repository import ObjectiveRepository
 
 pytestmark = pytest.mark.anyio
 

@@ -450,7 +450,17 @@ export function taskTranscriptRows(entries: TaskTranscriptEntry[]) {
 		if (entry.tool_name) row.name = entry.tool_name;
 		if (entry.kind !== 'tool_use') row.result = entry;
 	}
-	return rows;
+	const latestToolRow = new Map<string, number>();
+	rows.forEach((row, index) => {
+		if (row.kind === 'tool' && row.name) latestToolRow.set(row.name, index);
+	});
+	return rows.filter(
+		(row, index) =>
+			row.kind !== 'tool' ||
+			row.result?.kind !== 'error' ||
+			!row.name ||
+			latestToolRow.get(row.name) === index
+	);
 }
 
 function appendActivity(

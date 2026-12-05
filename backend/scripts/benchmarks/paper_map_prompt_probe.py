@@ -27,10 +27,10 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 ensure_backend_root_on_path(_BACKEND_ROOT)
 
 _paper_understanding_workflow = importlib.import_module(
-    "application.core.objectives.discovery.paper_understanding.workflow"
+    "research.discovery.application.paper_understanding.workflow"
 )
 _paper_understanding_outputs = importlib.import_module(
-    "application.core.objectives.discovery.paper_understanding.paper_map_outputs"
+    "research.discovery.application.paper_understanding.paper_map_outputs"
 )
 ExperimentalPaperMapModelOutput = (
     _paper_understanding_outputs.ExperimentalPaperMapModelOutput

@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { t } from '../../../_shared/i18n';
 	import IconButton from '../../../_shared/IconButton.svelte';
+	import AgentAvatar from '../../../_shared/AgentAvatar.svelte';
 	import { GitBranch } from '@lucide/svelte';
 
 	export let workspaceId = '';
@@ -13,6 +14,11 @@
 
 <header class="conversation-header">
 	<div class="conversation-header-inner">
+		<div class="agent-identity" title={$t('brand.title')}>
+			<AgentAvatar size="launcher" />
+			<span>{$t('brand.title')}</span>
+		</div>
+		{#if title}<span class="identity-divider" aria-hidden="true">/</span>{/if}
 		{#if title}<h2 {title}>{title}</h2>{/if}
 		<IconButton label={$t('researchAgent.tree.title')} {disabled} onClick={onOpenTree}>
 			<GitBranch size={17} />
@@ -63,6 +69,31 @@
 		line-height: 20px;
 	}
 
+	.agent-identity {
+		display: inline-flex;
+		min-width: 0;
+		align-items: center;
+		flex: 0 0 auto;
+		gap: 8px;
+		color: var(--text-primary);
+		font-size: 13px;
+		font-weight: 650;
+		line-height: 20px;
+	}
+
+	.agent-identity span {
+		max-width: 150px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.identity-divider {
+		flex: 0 0 auto;
+		color: var(--border-strong);
+		font-size: 14px;
+	}
+
 	.objective-link {
 		margin-left: auto;
 		max-width: 100%;
@@ -82,6 +113,13 @@
 		.conversation-header {
 			padding-left: 18px;
 			padding-right: 18px;
+		}
+	}
+
+	@media (max-width: 560px) {
+		.agent-identity span,
+		.identity-divider {
+			display: none;
 		}
 	}
 </style>

@@ -22,20 +22,20 @@ from typing import Any
 
 from openai import APIConnectionError, APIStatusError
 
-from application.core.objectives import property_matching
-from application.core.objectives.discovery.paper_understanding.paper_map_results import (
+from research.analysis_selection.application import property_matching
+from research.discovery.application.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
     StructuredPaperResearchRelationship,
     StructuredPaperResearchScope,
     StructuredPaperResearchSignal,
     StructuredReviewSynthesisMap,
 )
-from application.core.objectives.discovery.paper_understanding.workflow import (
+from research.discovery.application.paper_understanding.workflow import (
     PAPER_RESEARCH_MAP_PROMPT_TOKEN_LIMIT,
     PaperResearchMapExtractor,
     _review_synthesis_only,
 )
-from application.core.objectives.llm.structured_response import (
+from research.discovery.application.structured_response import (
     StructuredOutputSaturatedError,
 )
 from research.discovery.application import paper_map_sources

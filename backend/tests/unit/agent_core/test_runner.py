@@ -5,7 +5,7 @@ from agent_core.application.runner import DurableRunner, RunnerState
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext, ToolSpec
 from agent_core.domain.models import AgentTask, Operation
 from agent_core.application.model import ModelToolCall, ModelTurn
-from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 
 
 class ExecutionInterrupted(RuntimeError):

@@ -4,6 +4,7 @@
 	import { errorMessage } from './api';
 	import { workspaces, fetchWorkspaces } from '$lib/workspace/workspaces';
 	import { t } from './i18n';
+	import AgentAvatar from './AgentAvatar.svelte';
 
 	export let workspaceId = '';
 
@@ -44,7 +45,7 @@
 {#if workspaceId}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- The route helper resolves its pathname before adding query parameters. -->
 	<a class="agent-launcher" href={currentAgentHref} aria-label={$t('researchAgent.title')}>
-		<span class="agent-launcher__mark" aria-hidden="true">AI</span>
+		<AgentAvatar size="launcher" />
 		<span class="agent-launcher__label">{$t('researchAgent.title')}</span>
 	</a>
 {:else}
@@ -54,7 +55,7 @@
 		aria-label={$t('researchAgent.title')}
 		on:click={openWorkspacePicker}
 	>
-		<span class="agent-launcher__mark" aria-hidden="true">AI</span>
+		<AgentAvatar size="launcher" />
 		<span class="agent-launcher__label">{$t('researchAgent.title')}</span>
 	</button>
 

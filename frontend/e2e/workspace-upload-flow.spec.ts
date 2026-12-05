@@ -36,60 +36,33 @@ function document(documentId: string, status: string, filename: string) {
 	};
 }
 
-function preparationRun(documentId: string, status: 'queued' | 'running' | 'failed') {
+function preparationState(documentId: string, status: 'processing' | 'failed' | 'ready') {
 	return {
-		run_id: `run_${documentId}`,
 		workspace_id: workspaceId,
-		pipeline_name: 'document_preparation',
-		scope_type: 'document',
-		scope_id: documentId,
-		mode: 'standard',
-		input_fingerprint: `input-${documentId}`,
+		document_id: documentId,
 		status,
-		current_node: status === 'failed' ? 'failed' : 'source_parsing',
-		progress_percent: status === 'running' ? 42 : 0,
-		progress_detail:
-			status === 'running' ? { phase: 'source_parsing', message: 'Parsing this paper.' } : null,
+		current_stage: status === 'processing' ? 'source_parsing' : 'ready',
+		progress_percent: status === 'processing' ? 42 : 100,
+		progress_detail: status === 'processing' ? { message: 'Parsing this paper.' } : {},
 		errors: status === 'failed' ? ['The PDF could not be parsed.'] : [],
 		warnings: [],
-		nodes: {},
-		stats: {},
-		context: {},
-		created_at: '2026-08-27T00:00:00Z',
-		updated_at: '2026-08-27T00:01:00Z',
-		started_at: status === 'running' ? '2026-08-27T00:00:01Z' : null,
+		preparation_fingerprint: status === 'processing' ? null : `fingerprint-${documentId}`,
+		input_fingerprint: `input-${documentId}`,
+		started_at: '2026-08-27T00:00:01Z',
 		finished_at: status === 'failed' ? '2026-08-27T00:01:00Z' : null
 	};
 }
 
-function discoveryRun(status: 'queued' | 'completed') {
+function discoveryScope(status = 'active') {
 	return {
-		run_id: 'run_discovery',
+		work_item_id: 'work_discovery',
 		workspace_id: workspaceId,
-		pipeline_name: 'objective_discovery',
-		scope_type: 'workspace',
-		scope_id: workspaceId,
-		mode: 'standard',
-		input_fingerprint: 'discovery-scope',
 		status,
-		current_node: status === 'completed' ? 'objectives_ready' : 'queued',
-		progress_percent: status === 'completed' ? 100 : 0,
-		progress_detail: {
-			phase: status === 'completed' ? 'objectives_ready' : 'queued',
-			message:
-				status === 'completed'
-					? 'Candidate research questions are ready for review.'
-					: 'Research question formation is queued.'
-		},
-		errors: [],
-		warnings: [],
-		nodes: {},
-		stats: {},
-		context: {},
-		created_at: '2026-08-27T00:00:00Z',
-		updated_at: '2026-08-27T00:01:00Z',
-		started_at: status === 'completed' ? '2026-08-27T00:00:01Z' : null,
-		finished_at: status === 'completed' ? '2026-08-27T00:01:00Z' : null
+		title: 'Discover research objectives',
+		kind: 'workspace_analysis',
+		current_stage: status === 'completed' ? 'objectives_created' : 'discovering_objectives',
+		document_ids: readyDocumentIds,
+		revision: 1
 	};
 }
 
@@ -147,33 +120,24 @@ async function mockCurrentDocumentApis(page: Page) {
 		if (path === `/api/v1/workspaces/${workspaceId}/documents` && method === 'GET') {
 			return route.fulfill(json({ count: documents.length, items: documents }));
 		}
-		if (path === `/api/v1/workspaces/${workspaceId}/pipeline-runs` && method === 'GET') {
-			return route.fulfill(
-				json({
-					workspace_id: workspaceId,
-					count: 2,
-					items: [
-						preparationRun('doc_processing', 'running'),
-						preparationRun('doc_failed', 'failed')
-					]
-				})
-			);
+		if (path.endsWith('/preparation') && method === 'GET') {
+			const documentId = path.split('/').at(-2)!;
+			const status = documentId === 'doc_failed'
+				? 'failed'
+				: readyDocumentIds.includes(documentId)
+					? 'ready'
+					: 'processing';
+			return route.fulfill(json(status === 'ready' ? { ...preparationState(documentId, 'processing'), status: 'ready', progress_percent: 100 } : preparationState(documentId, status)));
 		}
 		if (
 			path === `/api/v1/workspaces/${workspaceId}/documents/doc_failed/preparation` &&
 			method === 'POST'
 		) {
 			preparationRequests.push(path);
-			return route.fulfill(json(preparationRun('doc_failed', 'queued'), 202));
+			return route.fulfill(json(preparationState('doc_failed', 'processing'), 202));
 		}
-		if (path === '/api/v1/pipeline-runs/run_doc_failed' && method === 'GET') {
-			return route.fulfill(json(preparationRun('doc_failed', 'failed')));
-		}
-		if (path === '/api/v1/pipeline-runs/run_doc_processing' && method === 'GET') {
-			return route.fulfill(json(preparationRun('doc_processing', 'running')));
-		}
-		if (path === '/api/v1/pipeline-runs/run_discovery' && method === 'GET') {
-			return route.fulfill(json(discoveryRun('completed')));
+		if (path === '/api/v1/research-work-items/work_discovery' && method === 'GET') {
+			return route.fulfill(json(discoveryScope('completed')));
 		}
 		if (path === `/api/v1/workspaces/${workspaceId}/objectives` && method === 'GET') {
 			return route.fulfill(json({ workspace_id: workspaceId, objectives }));
@@ -192,7 +156,7 @@ async function mockCurrentDocumentApis(page: Page) {
 					confirmation_status: 'candidate'
 				}
 			];
-			return route.fulfill(json(discoveryRun('queued')));
+			return route.fulfill(json(discoveryScope()));
 		}
 
 		return route.fulfill(json({ detail: `unhandled test route: ${method} ${path}` }, 404));

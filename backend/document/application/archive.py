@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from infra.persistence.file import object_store as object_store_module
 
-from repositories.workspace_repository import StoredDocument
+from workspace.repositories.workspace_repository import StoredDocument
 
 import asyncio
 import json
@@ -18,7 +18,7 @@ from exceptions import (
     ResourceConflictException,
     ResourceNotFoundException,
 )
-from repositories.object_store import ObjectStore
+from infra.persistence.object_store import ObjectStore
 
 _SOURCE_ARCHIVE_MAX_MIB = 256
 _SOURCE_ARCHIVE_MAX_BYTES = _SOURCE_ARCHIVE_MAX_MIB * 1024 * 1024
@@ -70,7 +70,7 @@ class WorkspaceSourceArchiveError(ResourceConflictException):
         )
 
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 
 
 async def build_source_archive(

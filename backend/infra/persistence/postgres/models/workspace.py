@@ -109,6 +109,30 @@ class DocumentPreparationORM(Base):
         primary_key=True,
         nullable=False,
     )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="stored", server_default="stored"
+    )
+    current_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    progress_percent: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    progress_detail: Mapped[dict[str, Any]] = mapped_column(
+        _JSON_DOCUMENT, nullable=False, default=dict, server_default="{}"
+    )
+    errors: Mapped[list[str]] = mapped_column(
+        _JSON_DOCUMENT, nullable=False, default=list, server_default="[]"
+    )
+    warnings: Mapped[list[str]] = mapped_column(
+        _JSON_DOCUMENT, nullable=False, default=list, server_default="[]"
+    )
+    input_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    preparation_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     source_format: Mapped[str | None] = mapped_column(String(32), nullable=True)
     parser_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     parser_version: Mapped[str | None] = mapped_column(String(128), nullable=True)

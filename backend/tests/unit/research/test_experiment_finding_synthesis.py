@@ -7,7 +7,7 @@ from research.application.results import (
     experiment_finding_synthesis as experiment_finding_synthesis_service,
 )
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,
     ExperimentMeasurementResult,
@@ -16,7 +16,7 @@ from domain.core.paper_experiment import (
     SourceReference,
 )
 from research.domain.objective import ResearchObjective
-from domain.core.scientific_fact import (
+from research.domain.scientific_fact import (
     ScientificAttribute,
     ScientificVariable,
 )

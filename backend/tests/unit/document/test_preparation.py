@@ -5,10 +5,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from document.application.preparation import DocumentPreparation
+from document.application.preparation import DocumentPreparationService
 from document.domain import DocumentProfile
 from document.domain.source import SourceDocument
-from pipeline.definitions.document_preparation import document_preparation_nodes
 
 
 @dataclass
@@ -38,22 +37,11 @@ class FakeProfileRepository:
         self.saved = profile
 
 
-def test_document_preparation_nodes_keep_real_dependency_order():
-    service = DocumentPreparation(
-        FakeDocumentRepository(), FakeSourceRepository(), FakeProfileRepository()
-    )
-    nodes = document_preparation_nodes(service)
-    assert tuple((node.name, node.dependencies) for node in nodes) == (
-        ("source_parsing", ()),
-        ("document_profile", ("source_parsing",)),
-    )
-
-
 def test_source_success_and_profile_write_share_preparation_contract():
     async def check():
         artifacts = FakeSourceRepository()
         profiles = FakeProfileRepository()
-        service = DocumentPreparation(FakeDocumentRepository(), artifacts, profiles)
+        service = DocumentPreparationService(FakeDocumentRepository(), artifacts, profiles)
         source = SourceDocument(
             "doc-a",
             0,
@@ -91,7 +79,7 @@ def test_source_success_and_profile_write_share_preparation_contract():
 def test_profile_version_mismatch_does_not_write():
     async def check():
         profiles = FakeProfileRepository()
-        service = DocumentPreparation(FakeDocumentRepository(), FakeSourceRepository(), profiles)
+        service = DocumentPreparationService(FakeDocumentRepository(), FakeSourceRepository(), profiles)
         profile = DocumentProfile(
             "doc-a", "experimental", "Experimental study.", "source-old", "profile-1", "v2", "now"
         )

@@ -6,7 +6,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from conversation.repositories.scope import ConversationNotFound, owned_conversation
-from domain.chat.feedback import FeedbackRating, FeedbackReason
+from agent_core.domain.chat.feedback import FeedbackRating, FeedbackReason
 from infra.persistence.database import AsyncSessionLocal
 from infra.persistence.postgres.models.training_data import TrainingDataFeedbackEventORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
@@ -18,7 +18,7 @@ from infra.persistence.postgres.models.conversation import (
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from repositories.training_data_job_repository import training_data_job_repository
+from agent_training_data.repositories.training_data_job_repository import training_data_job_repository
 
 
 class FeedbackTargetInvalid(ValueError):

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from application.source import workspace_service
-from repositories.objective_repository import ObjectiveRepo
+from workspace.application import workspace_service
+from research.repositories.objective_repository import ObjectiveRepo
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
 
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 
 from hashlib import sha256
 import json
@@ -18,8 +18,8 @@ from agent_core.tools.registry import (
     ToolExecutionContext,
     ToolSpec,
 )
-from application.core.objectives import property_matching
-from domain.chat import ChatResourceRef, ChatToolResult
+from research.analysis_selection.application import property_matching
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult
 
 
 ShortText = Annotated[

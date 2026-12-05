@@ -83,8 +83,6 @@ async function installApi(page: Page, authenticated = true) {
 		if (path === `/workspaces/${workspaceId}`) return reply(workspace);
 		if (path === `/workspaces/${workspaceId}/documents`)
 			return reply({ items: [document], count: 1 });
-		if (path === `/workspaces/${workspaceId}/pipeline-runs`)
-			return reply({ workspace_id: workspaceId, items: [], count: 0 });
 		if (path === `/workspaces/${workspaceId}/objectives`)
 			return reply({ workspace_id: workspaceId, objectives: [], total: 0 });
 		if (path === `/workspaces/${workspaceId}/source-archives`) {

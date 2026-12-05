@@ -8,7 +8,7 @@ from document.repositories import (
     DocumentRepository,
     ProfileRepository,
 )
-from repositories.workspace_repository import StoredDocument, StoredWorkspace, WorkspaceRepository
+from workspace.repositories.workspace_repository import StoredDocument, StoredWorkspace, WorkspaceRepository
 from workspace.domain import Workspace
 from tests.integration.persistence.test_postgres_source_artifacts import NOW
 

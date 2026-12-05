@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { BookOpen, ChevronDown, Check, CircleAlert, LoaderCircle } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/stores';
 	import { t } from '../../../_shared/i18n';
 	import { capabilityName } from '$lib/research/capabilityPresentation';
 	import type { CurrentReading } from '$lib/research/conversationPresentation';
 	import { formatChatElapsed, getChatProgressActions, type ChatProgress } from '$lib/agent/api';
+	import { withChatReturnTo } from '$lib/document/source-context';
 	export let progress: ChatProgress;
 	export let active = true;
 	export let progressHistory: ChatProgress[] = [];
@@ -17,6 +19,9 @@
 	$: actionSummary = actionNames.join(' · ');
 	$: actionCounts = getChatProgressActions(progress);
 	$: executionPlan = progress.execution_plan;
+	$: returnTo = $page.url.pathname.endsWith('/assistant')
+		? `${$page.url.pathname}${$page.url.search}`
+		: '';
 	function progressLabel(value: ChatProgress, detailed = false) {
 		if (value.phase === 'accepted') return $t('researchAgent.progress.starting');
 		if (value.phase === 'running') return $t('researchAgent.sessionState.running');
@@ -107,7 +112,7 @@
 					</p>{/if}
 				{#if reading.href}<a
 						class="reading-link"
-						href={resolve(reading.href as `/workspaces/${string}`)}
+						href={resolve(withChatReturnTo(reading.href, returnTo) as `/workspaces/${string}`)}
 						>{$t('researchAgent.progress.openSource')}</a
 					>{/if}
 				{#if reading.excerpt}

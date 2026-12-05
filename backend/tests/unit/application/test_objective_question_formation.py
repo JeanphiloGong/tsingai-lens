@@ -18,13 +18,13 @@ from conversation.agent.tools.objective import (
 )
 from research.application.objectives import objective_authoring_service
 from research.discovery.application import candidate_formation
-from application.core.objectives.llm.structured_response import (
+from research.discovery.application.structured_response import (
     StructuredOutputSaturatedError,
     StructuredResponseClient,
 )
-from application.core.structured_extraction.json_support import StructuredOutputError
-from domain.core import PaperResearchMap
-from domain.core.research_objective import (
+from agent_core.application.structured_extraction.json_support import StructuredOutputError
+from research.discovery.domain import PaperResearchMap
+from research.discovery.domain.objective import (
     PaperResearchSourceRef,
     build_paper_research_relationship,
     build_paper_research_scope,

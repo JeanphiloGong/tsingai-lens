@@ -6,11 +6,11 @@ Active
 
 ## Context
 
-The backend contains multiple layers with explicit ownership boundaries:
+The backend contains module-owned layers with explicit ownership boundaries:
 
-- `api/` holds the new public route entrypoints
-- `application/` owns use-case orchestration for query and reporting flows
-- `controllers/` and `services/` still coexist with the newer package layout
+- module `controllers/` packages hold public route entrypoints
+- module `application/` packages own use-case orchestration
+- shared `controllers/` and `application/` packages hold cross-module services
 - `infra/source/*` now owns the active Source parser and indexing seam
 
 This has made the intended dependency direction harder to read and easier to
@@ -20,10 +20,10 @@ violate.
 
 The repository adopts the following backend ownership boundary:
 
-1. `api/` is the HTTP boundary.
+1. Each module's `controllers/` package is its HTTP boundary.
    It owns routes, request parsing, response shaping, and HTTP exception
    translation only.
-2. `application/` owns use-case orchestration.
+2. Each module's `application/` package owns use-case orchestration.
    It coordinates domain logic, repositories, and infrastructure adapters, and
    should remain the main dependency target for HTTP-facing route code.
 3. `domain/` owns domain models, invariants, and domain-level rules.

@@ -5,15 +5,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from application.source import agent_workspace_service as workspace_context
-from application.source.agent_workspace_service import (
+from workspace.application import agent_workspace_service as workspace_context
+from workspace.application.agent_workspace_service import (
     BrowseWorkspacePapersService,
     BrowseWorkspacePapersToolRequest,
 )
 from agent_core.tools.registry import ToolExecutionContext
 from agent_core.context.builder import ChatContextBuilder
 from research.agent.prompts.compaction import ResearchWorkingNotesModelOutput
-from domain.chat import ChatMessage, ChatMessageRole, ChatResourceRef, ChatToolResult
+from agent_core.domain.chat import ChatMessage, ChatMessageRole, ChatResourceRef, ChatToolResult
 
 
 @pytest.fixture

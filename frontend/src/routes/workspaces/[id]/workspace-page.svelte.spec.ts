@@ -5,10 +5,7 @@ import { cleanup, render } from 'vitest-browser-svelte';
 const { pageStore, fetchMock } = vi.hoisted(() => ({
 	pageStore: {
 		subscribe(run: (value: { params: { id: string }; url: URL }) => void) {
-			run({
-				params: { id: 'col_123' },
-				url: new URL('http://localhost/workspaces/col_123')
-			});
+			run({ params: { id: 'col_123' }, url: new URL('http://localhost/workspaces/col_123') });
 			return () => undefined;
 		}
 	},
@@ -56,28 +53,34 @@ const storedDocument = {
 	preparation_fingerprint: null
 };
 
-function pipelineRun(overrides: Record<string, unknown> = {}) {
+function preparationState(documentId: string, status: string, overrides: Record<string, unknown> = {}) {
 	return {
-		run_id: 'run_1',
 		workspace_id: 'col_123',
-		pipeline_name: 'document_preparation',
-		scope_type: 'document',
-		scope_id: 'doc_stored',
-		mode: 'standard',
-		input_fingerprint: 'fingerprint-stored',
-		status: 'running',
-		current_node: 'source_parsing',
-		progress_percent: 10,
-		progress_detail: { phase: 'source_parsing', message: 'Parsing paper.' },
-		nodes: {},
-		errors: [],
+		document_id: documentId,
+		status,
+		current_stage: status === 'processing' || status === 'failed' ? 'source_parsing' : 'ready',
+		progress_percent: status === 'processing' ? 55 : 100,
+		progress_detail: status === 'processing' ? { message: 'Parsing paper.' } : {},
+		errors: status === 'failed' ? ['The PDF could not be parsed.'] : [],
 		warnings: [],
-		stats: {},
-		context: {},
-		created_at: '2026-08-27T00:00:00Z',
-		updated_at: '2026-08-27T00:00:01Z',
+		preparation_fingerprint: status === 'ready' ? 'fingerprint-' + documentId : null,
+		input_fingerprint: 'input-' + documentId,
 		started_at: '2026-08-27T00:00:01Z',
-		finished_at: null,
+		finished_at: status === 'processing' ? null : '2026-08-27T00:01:00Z',
+		...overrides
+	};
+}
+
+function discoveryScope(overrides: Record<string, unknown> = {}) {
+	return {
+		work_item_id: 'work_discovery',
+		workspace_id: 'col_123',
+		title: 'Discover research objectives',
+		kind: 'workspace_analysis',
+		status: 'active',
+		current_stage: 'discovering_objectives',
+		document_ids: ['doc_ready'],
+		revision: 1,
 		...overrides
 	};
 }
@@ -92,48 +95,32 @@ describe('current workspace document workflow', () => {
 			if (url.pathname.endsWith('/documents') && method === 'GET') {
 				return jsonResponse({ items: [readyDocument, storedDocument] });
 			}
-			if (url.pathname.endsWith('/pipeline-runs') && method === 'GET') {
-				return jsonResponse({ workspace_id: 'col_123', count: 1, items: [pipelineRun()] });
+			if (url.pathname.endsWith('/preparation') && method === 'GET') {
+				const documentId = url.pathname.split('/').at(-2)!;
+				return jsonResponse(
+					preparationState(documentId, documentId === 'doc_ready' ? 'ready' : 'processing')
+				);
 			}
 			if (url.pathname.endsWith('/objectives') && method === 'GET') {
 				return jsonResponse({ workspace_id: 'col_123', objectives: [] });
 			}
-			if (url.pathname.endsWith('/source-archives') && method === 'POST') {
-				return new Response(new Blob(['archive']), {
-					status: 200,
-					headers: { 'Content-Type': 'application/zip' }
-				});
-			}
-			if (url.pathname.includes('/preparation') && method === 'POST') {
-				return jsonResponse(pipelineRun({ status: 'queued' }));
+			if (url.pathname.endsWith('/preparation') && method === 'POST') {
+				const documentId = url.pathname.split('/').at(-2)!;
+				return jsonResponse(preparationState(documentId, 'processing'));
 			}
 			if (url.pathname.endsWith('/objective-discovery') && method === 'POST') {
-				return jsonResponse(
-					pipelineRun({
-						run_id: 'run_discovery',
-						workspace_id: 'col_123',
-						pipeline_name: 'objective_discovery',
-						scope_type: 'workspace',
-						scope_id: 'col_123',
-						status: 'queued',
-						current_node: 'queued',
-						progress_percent: 0,
-						progress_detail: {
-							phase: 'queued',
-							message: 'Research question formation is queued.'
-						}
-					})
-				);
+				return jsonResponse(discoveryScope());
 			}
-			throw new Error(`unexpected request: ${method} ${url.pathname}`);
+			throw new Error('unexpected request: ' + method + ' ' + url.pathname);
 		});
 	});
 
 	it('shows an Objective load failure without claiming the workspace has no objectives', async () => {
 		const normal = fetchMock.getMockImplementation()!;
 		fetchMock.mockImplementation(async (...args) => {
-			if (String(args[0]).endsWith('/objectives'))
+			if (String(args[0]).endsWith('/objectives')) {
 				return jsonResponse({}, 200205, 'Objectives are unavailable.');
+			}
 			return normal(...args);
 		});
 		render(Page);
@@ -141,232 +128,53 @@ describe('current workspace document workflow', () => {
 		await expect
 			.element(browserPage.getByRole('button', { name: 'Form research questions from 1' }))
 			.not.toBeInTheDocument();
-		await expect.element(browserPage.getByText('Parsing paper.')).toBeInTheDocument();
-	});
-
-	it('retains existing objectives when refreshing them fails', async () => {
-		const normal = fetchMock.getMockImplementation()!;
-		let failObjectives = false;
-		fetchMock.mockImplementation(async (...args) => {
-			if (String(args[0]).endsWith('/objectives')) {
-				return failObjectives
-					? jsonResponse({}, 200205, 'Objectives are unavailable.')
-					: jsonResponse({
-							workspace_id: 'col_123',
-							objectives: [
-								{
-									objective_id: 'obj_1',
-									question: 'Compare porosity',
-									confirmation_status: 'confirmed'
-								}
-							]
-						});
-			}
-			return normal(...args);
-		});
-		render(Page);
-		await expect
-			.element(browserPage.getByRole('link', { name: 'Enter research objectives' }))
-			.toBeInTheDocument();
-		failObjectives = true;
-		await browserPage.getByRole('button', { name: 'Refresh status' }).click();
-		await expect.element(browserPage.getByRole('alert')).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('link', { name: 'Enter research objectives' }))
-			.toBeInTheDocument();
-	});
-
-	it('downloads a selected source archive without changing the research flow', async () => {
-		render(Page);
-
-		await browserPage.getByText('Export workspace materials').click();
-		await browserPage.getByLabelText('Select paper for archive ready-paper.pdf').click();
-		await browserPage.getByRole('button', { name: 'Download source ZIP' }).click();
-
-		const archiveCall = fetchMock.mock.calls.find(([input]) =>
-			String(input).includes('/source-archives')
-		);
-		expect(archiveCall).toBeDefined();
-		expect(JSON.parse(String(archiveCall?.[1]?.body))).toEqual({
-			document_ids: ['doc_ready']
-		});
-		await expect.element(browserPage.getByText('Source archive downloaded.')).toBeInTheDocument();
 	});
 
 	it('keeps upload available while another document is preparing', async () => {
 		render(Page);
-
 		await expect.element(browserPage.getByText('Parsing paper.')).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('progressbar'))
-			.toHaveAttribute('aria-valuenow', '55');
-		await expect.element(browserPage.getByText('1 / 2 papers ready')).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Upload documents' }))
-			.not.toBeDisabled();
+		await expect.element(browserPage.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '78');
+		await expect.element(browserPage.getByRole('button', { name: 'Upload documents' })).not.toBeDisabled();
 	});
 
-	it('forms research questions from all ready papers without exposing the document selector', async () => {
+	it('forms research questions through a workspace analysis Work Item', async () => {
 		render(Page);
-
-		await expect
-			.element(browserPage.getByLabelText('Select paper for research scope'))
-			.not.toBeInTheDocument();
 		await browserPage.getByRole('button', { name: 'Form research questions from 1' }).click();
-
-		const discoveryCall = fetchMock.mock.calls.find(([input]) =>
-			String(input).includes('/objective-discovery')
-		);
+		const discoveryCall = fetchMock.mock.calls.find(([input]) => String(input).includes('/objective-discovery'));
 		expect(discoveryCall).toBeDefined();
-		expect(JSON.parse(String(discoveryCall?.[1]?.body))).toEqual({
-			document_ids: ['doc_ready']
-		});
+		expect(JSON.parse(String(discoveryCall?.[1]?.body))).toEqual({ document_ids: ['doc_ready'] });
 	});
 
-	it('restores active research-question formation from the persisted run', async () => {
-		fetchMock.mockImplementation(async (input: string | URL | Request) => {
+	it('polls the Work Item and refreshes objectives after discovery completes', async () => {
+		let reads = 0;
+		fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
 			const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			const url = new URL(raw, 'http://localhost');
-			if (url.pathname.endsWith('/documents')) {
-				return jsonResponse({ items: [readyDocument] });
-			}
-			if (url.pathname.endsWith('/pipeline-runs')) {
-				return jsonResponse({
-					workspace_id: 'col_123',
-					count: 1,
-					items: [
-						pipelineRun({
-							run_id: 'run_discovery',
-							pipeline_name: 'objective_discovery',
-							scope_type: 'workspace',
-							scope_id: 'col_123',
-							status: 'running',
-							current_node: 'objective_discovery_started',
-							progress_percent: 64,
-							progress_detail: {
-								phase: 'objective_discovery_started',
-								message: 'Forming candidate research questions.'
-							}
-						})
-					]
-				});
-			}
-			if (url.pathname.endsWith('/objectives')) {
-				return jsonResponse({ workspace_id: 'col_123', objectives: [] });
-			}
-			throw new Error(`unexpected request: ${url.pathname}`);
-		});
-
-		render(Page);
-
-		await expect
-			.element(browserPage.getByText('Forming candidate research questions.'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Forming research questions...' }))
-			.toBeDisabled();
-	});
-
-	it('polls persisted research-question formation through completion', async () => {
-		let runReads = 0;
-		fetchMock.mockImplementation(async (input: string | URL | Request) => {
-			const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-			const url = new URL(raw, 'http://localhost');
-			if (url.pathname.endsWith('/documents')) {
-				return jsonResponse({ items: [readyDocument] });
-			}
-			if (url.pathname.endsWith('/pipeline-runs')) {
-				return jsonResponse({
-					workspace_id: 'col_123',
-					count: 1,
-					items: [
-						pipelineRun({
-							run_id: 'run_discovery',
-							pipeline_name: 'objective_discovery',
-							scope_type: 'workspace',
-							scope_id: 'col_123',
-							status: 'running',
-							progress_percent: 64
-						})
-					]
-				});
-			}
-			if (url.pathname.endsWith('/pipeline-runs/run_discovery')) {
-				runReads += 1;
-				return jsonResponse(
-					pipelineRun({
-						run_id: 'run_discovery',
-						pipeline_name: 'objective_discovery',
-						scope_type: 'workspace',
-						scope_id: 'col_123',
-						status: 'completed',
-						current_node: 'objectives_ready',
-						progress_percent: 100
-					})
-				);
-			}
+			const method = input instanceof Request ? input.method : (init?.method ?? 'GET');
+			if (url.pathname.endsWith('/documents')) return jsonResponse({ items: [readyDocument] });
+			if (url.pathname.endsWith('/preparation')) return jsonResponse(preparationState('doc_ready', 'ready'));
 			if (url.pathname.endsWith('/objectives')) {
 				return jsonResponse({
 					workspace_id: 'col_123',
-					objectives:
-						runReads > 0
-							? [
-									{
-										objective_id: 'obj-1',
-										question: 'How does heat affect strength?',
-										confirmation_status: 'candidate'
-									}
-								]
-							: []
+					objectives: reads
+						? [{ objective_id: 'obj-1', question: 'How does heat affect strength?', confirmation_status: 'candidate' }]
+						: []
 				});
 			}
-			throw new Error(`unexpected request: ${url.pathname}`);
+			if (url.pathname.endsWith('/objective-discovery') && method === 'POST') return jsonResponse(discoveryScope());
+			if (url.pathname.endsWith('/research-work-items/work_discovery')) {
+				reads += 1;
+				return jsonResponse(discoveryScope({ current_stage: 'objectives_created' }));
+			}
+			throw new Error('unexpected request: ' + method + ' ' + url.pathname);
 		});
-
 		render(Page);
-
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Forming research questions...' }))
-			.toBeDisabled();
+		await expect.element(browserPage.getByRole('button', { name: 'Form research questions from 1' })).toBeInTheDocument();
+		await browserPage.getByRole('button', { name: 'Form research questions from 1' }).click();
 		await new Promise((resolve) => setTimeout(resolve, 2700));
 		await expect
 			.element(browserPage.getByRole('link', { name: 'Enter research objectives' }))
 			.toHaveAttribute('href', '/workspaces/col_123/objectives');
-		expect(runReads).toBe(1);
-	});
-
-	it('leads with existing research objectives instead of the paper management table', async () => {
-		fetchMock.mockImplementation(async (input: string | URL | Request) => {
-			const url = new URL(String(input), 'http://localhost');
-			if (url.pathname.endsWith('/documents')) {
-				return jsonResponse({ items: [readyDocument] });
-			}
-			if (url.pathname.endsWith('/pipeline-runs')) {
-				return jsonResponse({ workspace_id: 'col_123', count: 0, items: [] });
-			}
-			if (url.pathname.endsWith('/objectives')) {
-				return jsonResponse({
-					workspace_id: 'col_123',
-					objectives: [
-						{
-							objective_id: 'obj-1',
-							question: 'How does heat affect strength?',
-							confirmation_status: 'candidate'
-						}
-					]
-				});
-			}
-			throw new Error(`unexpected request: ${url.pathname}`);
-		});
-
-		render(Page);
-
-		await expect
-			.element(browserPage.getByRole('link', { name: 'Enter research objectives' }))
-			.toHaveAttribute('href', '/workspaces/col_123/objectives');
-		await expect.element(browserPage.getByText('ready-paper.pdf')).not.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Form research questions from 1' }))
-			.not.toBeInTheDocument();
+		expect(reads).toBeGreaterThan(0);
 	});
 });

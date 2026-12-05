@@ -66,7 +66,7 @@ first admission response small without defining a second Work Item identity.
   "kind": "workspace_analysis",
   "title": "Compare laser power and porosity",
   "status": "active",
-  "current_stage": "preparing_sources",
+  "current_stage": "discovering_objectives",
   "objective_id": null,
   "parent_work_item_id": null,
   "document_ids": ["doc_a", "doc_b"],

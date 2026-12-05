@@ -15,7 +15,7 @@ from utils.logger import (
 
 
 def test_log_formatter_prioritizes_request_context_and_short_component() -> None:
-    logger = setup_logger("application.core.objectives.llm.structured_response")
+    logger = setup_logger("research.discovery.application.structured_response")
     handler = next(
         handler
         for handler in logging.getLogger().handlers
@@ -47,13 +47,13 @@ def test_log_formatter_prioritizes_request_context_and_short_component() -> None
         "structured_response",
         "user-scoped event",
     ]
-    assert "application.core.objectives.llm.structured_response" not in rendered
+    assert "research.discovery.application.structured_response" not in rendered
     assert get_user_id() is None
 
 
 def test_log_formatter_renders_china_standard_time_with_offset(monkeypatch) -> None:
     monkeypatch.setattr(logging.Formatter, "converter", time.gmtime)
-    logger = setup_logger("application.source.workspace_service")
+    logger = setup_logger("workspace.application.workspace_service")
     handler = next(
         handler
         for handler in logging.getLogger().handlers

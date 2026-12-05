@@ -12,14 +12,14 @@ from hashlib import sha256
 from typing import Any, TypedDict
 
 from research.discovery.application import paper_map_service as paper_research_map_service
-from application.core.objectives.discovery.paper_understanding.workflow import (
+from research.discovery.application.paper_understanding.workflow import (
     PAPER_RESEARCH_MAP_PROMPT_VERSION,
     PaperResearchMapExtractor,
 )
 from document.repositories.document_repository import DocumentRepo
 from document.repositories.profile_repository import ProfileRepo
 from document.repositories.source_repository import SourceRepo
-from domain.core import PaperResearchMap, PreparedDocumentInput
+from research.discovery.domain import PaperResearchMap, PreparedDocumentInput
 from document.domain.profile import DocumentProfile
 from document.domain.source import (
     SourceBlock,

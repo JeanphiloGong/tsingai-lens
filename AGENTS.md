@@ -321,6 +321,9 @@ Incorrect derivations include:
 
 - Read the owning README or formal doc before changing behavior in a surface
   you have not just touched.
+- Write all Git commit subjects and bodies in English, regardless of the
+  language used in the task discussion. Keep established project terms and
+  code identifiers unchanged when they are clearer than translated wording.
 - When touching governed docs or node-local `README.md` entry pages, run
   `python3 scripts/check_docs_governance.py`.
 - For backend or frontend code changes, follow the owning local `AGENTS.md`

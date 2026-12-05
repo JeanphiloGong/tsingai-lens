@@ -14,7 +14,8 @@ from infra.persistence.file import workspace_files, object_store
 from config import DATA_DIR
 from controllers.models import catalog_routes as model_connections
 from document.controllers import document_routes as documents
-from controllers.core import paper_experiment_routes as paper_experiments
+from document.controllers import preparation_routes as document_preparation
+from research.controllers import paper_experiment_routes as paper_experiments
 from research.controllers import objective_routes, work_item_routes
 from controllers.exception_router import (
     general_exception_handler,
@@ -22,10 +23,7 @@ from controllers.exception_router import (
     project_exception_handler,
     request_validation_handler,
 )
-from controllers.goal import experiment_plan_routes as experiment_plans
-from controllers.goal import goal_routes as goals
-from controllers.source import workspace_routes as workspaces
-from pipeline.controllers import pipeline_run_routes as pipeline_runs
+from workspace.controllers import workspace_routes as workspaces
 from document.controllers import reference_routes as references
 from conversation.controllers.routes import conversation_error_handler, conversation_router
 from conversation.controllers.errors import ConversationInputError
@@ -189,10 +187,6 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(objective_routes.research_objective_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(work_item_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(references.reference_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(goals.goal_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(
-        experiment_plans.experiment_plan_router, prefix=PUBLIC_API_V1_PREFIX
-    )
     app.include_router(conversation_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(agent_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(agent_training_data_routes.router, prefix=PUBLIC_API_V1_PREFIX)
@@ -203,7 +197,7 @@ def register_routes(app: FastAPI) -> None:
     from controllers.models.admin_connection_routes import admin_model_router
     app.include_router(admin_model_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(admin_assignment_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(pipeline_runs.pipeline_run_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(document_preparation.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(documents.document_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(
         paper_experiments.paper_experiment_router, prefix=PUBLIC_API_V1_PREFIX

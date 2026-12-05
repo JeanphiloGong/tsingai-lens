@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 from agent_core.tools.registry import ToolExecutionContext
 from document.application.source_reading import InspectDocumentSourcesToolRequest
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 from document.domain.source import SourceBlock, SourceDocument
 
 @pytest.fixture

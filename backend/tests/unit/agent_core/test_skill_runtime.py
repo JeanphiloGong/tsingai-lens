@@ -15,7 +15,7 @@ from agent_core.skills.runtime import (
     skill_catalog_text,
 )
 from agent_core.tools.registry import ToolExecutionContext
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 
 
 pytestmark = pytest.mark.anyio

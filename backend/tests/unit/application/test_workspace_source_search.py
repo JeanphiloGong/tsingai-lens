@@ -2,7 +2,7 @@ from research.agent.tools.document import InspectTableCapability
 from document.repositories.document_repository import DocumentRepo
 from unittest.mock import AsyncMock
 import pytest
-from application.source import workspace_service
+from workspace.application import workspace_service
 from research.agent.tools.document import SearchSourcesCapability, SearchSourcesInput
 from document.application.source_reading import InspectDocumentSourcesService
 from agent_core.tools.registry import ToolExecutionContext

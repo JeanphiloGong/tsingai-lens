@@ -448,8 +448,12 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			'true'
 		);
 		await row.getByText('Read Methods', { exact: true }).click();
-		await expect.element(row.getByRole('link', { name: 'Paper A · Methods' }))
-			.toHaveAttribute('href', '/workspaces/col_123/documents/doc-a?source_ref=methods');
+		await expect
+			.element(row.getByRole('link', { name: 'Paper A · Methods' }))
+			.toHaveAttribute(
+				'href',
+				'/workspaces/col_123/documents/doc-a?source_ref=methods&return_to=%2Fworkspaces%2Fcol_123%2Fassistant'
+			);
 		expect(row.element()).toBe(node);
 		expect(node.textContent).not.toContain('op_private');
 		finished = true;
@@ -1363,8 +1367,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await expect
 			.element(browserPage.getByRole('link', { name: 'Open selected objective', exact: true }))
 			.toHaveAttribute('href', '/workspaces/col_123/objectives/obj_1');
-		expect(document.querySelector('.conversation-header')?.textContent).not.toContain(
-			'Research Agent'
+		expect(document.querySelector('.conversation-header .agent-identity')?.textContent).toContain(
+			'Lens'
 		);
 	});
 

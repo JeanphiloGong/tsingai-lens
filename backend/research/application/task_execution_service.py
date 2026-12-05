@@ -23,7 +23,7 @@ from infra.persistence.postgres.models.objective import (
 )
 from infra.persistence.postgres.models.workspace import DocumentPreparationORM
 from infra.persistence.postgres.models.work_item import ResearchWorkItemRevisionORM
-from repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.objective_experiment_selection_repository import (
     load_experiment_selection,
 )
@@ -63,7 +63,11 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         document_inputs.append(
             {
                 "document_id": document_id,
-                "preparation_fingerprint": preparation.source_fingerprint,
+                "preparation_fingerprint": (
+                    preparation.preparation_fingerprint
+                    or (preparation.profile_json or {}).get("profile_fingerprint")
+                    or preparation.source_fingerprint
+                ),
             }
         )
     latest = await db.scalar(
@@ -86,7 +90,7 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             "objective_id": item.objective_id,
             "analysis_version": analysis_version,
             "document_inputs": document_inputs,
-            "pipeline_version": "research-work-item.v1",
+            "analysis_contract_version": "research-work-item.v1",
             "model_name": None,
             "prompt_versions": {},
             "stats": {},

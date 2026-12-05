@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from infra.persistence.file import object_store as store_module
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.application import import_service as source_import_service
 
 import json
@@ -13,7 +13,7 @@ import pytest
 from exceptions import ProjectException
 from infra.persistence import database
 from pypdf import PdfWriter
-from repositories.workspace_repository import StoredDocument
+from workspace.repositories.workspace_repository import StoredDocument
 from tests.support.postgres import seed_workspace
 from tests.support.source_artifacts import build_source_documents
 

@@ -1,6 +1,6 @@
 from research.agent.tools.document import InspectDocumentSourcesCapability
 from document.repositories.document_repository import DocumentRepo
-from application.source import workspace_service
+from workspace.application import workspace_service
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest

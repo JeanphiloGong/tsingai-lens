@@ -9,7 +9,7 @@ from typing import Any, Literal
 from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from application.core.structured_extraction.json_support import (
+from agent_core.application.structured_extraction.json_support import (
     coerce_message_content,
     extract_json_object,
     load_json_payload,

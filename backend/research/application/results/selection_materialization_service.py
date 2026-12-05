@@ -25,7 +25,7 @@ from research.domain.objective_experiment_selection import ObjectiveExperimentSe
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
-from repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from pydantic import ValidationError
 from sqlalchemy import select

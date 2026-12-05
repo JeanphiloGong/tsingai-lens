@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 from research.application.results import experiment_analysis_writer
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,
     ExperimentMeasurementResult,
@@ -18,12 +18,12 @@ from domain.core.paper_experiment import (
 from workspace.domain.workspace import Workspace
 from document.domain.document import Document
 from infra.persistence import database
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     WorkspaceRepository,
     StoredWorkspace,
     StoredDocument,
 )
-from repositories.paper_experiment_repository import (
+from research.repositories.paper_experiment_repository import (
     PaperExperimentRepository,
 )
 from exceptions import ResourceConflictException

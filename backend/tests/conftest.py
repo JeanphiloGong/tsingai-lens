@@ -65,7 +65,7 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
             factory,
         )
         monkeypatch.setattr(
-            "application.core.objectives.paper_experiment_authoring_service.AsyncSessionLocal",
+            "research.application.authoring.paper_experiment_authoring_service.AsyncSessionLocal",
             factory,
         )
         monkeypatch.setattr(
@@ -75,10 +75,7 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
             "agent_core.repositories.agent_task_repository.AsyncSessionLocal", factory,
         )
         monkeypatch.setattr(
-            "pipeline.application.pipeline_run_service.AsyncSessionLocal", factory
-        )
-        monkeypatch.setattr(
-            "pipeline.application.document_preparation_runner.AsyncSessionLocal", factory
+            "document.application.preparation_runner.AsyncSessionLocal", factory
         )
         monkeypatch.setattr(
             "research.discovery.application.discovery_service.AsyncSessionLocal",
@@ -87,15 +84,6 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
 
         monkeypatch.setattr(
             "repositories.model_connection_repository.AsyncSessionLocal", factory
-        )
-        monkeypatch.setattr(
-            "repositories.pipeline_run_repository.AsyncSessionLocal", factory
-        )
-        monkeypatch.setattr(
-            "repositories.evaluation_repository.AsyncSessionLocal", factory
-        )
-        monkeypatch.setattr(
-            "repositories.experiment_plan_repository.AsyncSessionLocal", factory
         )
         monkeypatch.setattr(
             "document.repositories.document_repository.AsyncSessionLocal", factory
@@ -110,7 +98,7 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
             "document.repositories.profile_repository.AsyncSessionLocal", factory
         )
         monkeypatch.setattr(
-            "repositories.workspace_repository.AsyncSessionLocal", factory
+            "workspace.repositories.workspace_repository.AsyncSessionLocal", factory
         )
         monkeypatch.setattr("conversation.feedback.repository.AsyncSessionLocal", factory)
         yield factory
@@ -158,8 +146,8 @@ def object_store(workspace_files, monkeypatch):
 
 @pytest.fixture
 def workspace_service(postgres_session_factory):
-    from application.source import workspace_service
-    from repositories.workspace_repository import WorkspaceRepository
+    from workspace.application import workspace_service
+    from workspace.repositories.workspace_repository import WorkspaceRepository
 
     workspace_service.WorkspaceRepo = WorkspaceRepository()
     return workspace_service
@@ -175,24 +163,20 @@ def _isolate_application_module_dependencies(monkeypatch):
     import research.application.objectives.objective_authoring_service as objective_authoring_service
     import research.discovery.application.candidate_formation as candidate_formation
     import research.discovery.application.discovery_service as discovery_service
-    import application.core.objectives.objective_input_service as objective_input_service
-    import application.core.objectives.paper_experiment_authoring_service as paper_experiment_authoring_service
-    import application.goal.experiment_plan_service as experiment_plan_service
-    import application.source.workspace_service as workspace_service
-    import pipeline.application.pipeline_run_service as pipeline_run_service
-    import pipeline.application.document_preparation_runner as document_preparation_service
+    import research.discovery.application.input_service as objective_input_service
+    import research.application.authoring.paper_experiment_authoring_service as paper_experiment_authoring_service
+    import workspace.application.workspace_service as workspace_service
+    import document.application.preparation_runner as document_preparation_service
     import document.application.markdown as document_markdown_service
     import document.application.references as source_reference_service
     import document.application.reference_workflow as reference_workflow_service
     import document.application.import_service as source_import_service
-    from application.source import agent_workspace_service as workspace_context
+    from workspace.application import agent_workspace_service as workspace_context
     from conversation.agent.tools import objective as objective_candidate
     from conversation.agent.capabilities import objective_proposal
     from document.controllers import document_routes, reference_routes
-    from controllers.core import paper_experiment_routes
-    from controllers.goal import experiment_plan_routes, goal_routes
-    from controllers.source import workspace_routes
-    from pipeline.controllers import pipeline_run_routes
+    from research.controllers import paper_experiment_routes
+    from workspace.controllers import workspace_routes
 
     dependencies = (
         (workspace_context, ["workspace_service", "ObjectiveRepo", "ProfileRepo", "PaperMapRepo", "SourceRepo"]),
@@ -204,23 +188,18 @@ def _isolate_application_module_dependencies(monkeypatch):
         (experiment_query_service, ["workspace_service", "ComparisonGroupRepo", "ExperimentFindingRepo", "ObjectiveExperimentSelectionRepo", "ObjectiveRepo", "PaperExperimentRepo"]),
         (objective_authoring_service, ["ObjectiveRepo", "workspace_service", "experiment_query_service"]),
         (candidate_formation, []),
-        (discovery_service, ["workspace_service", "ObjectiveRepo", "candidate_formation", "objective_input_service", "pipeline_run_service"]),
-        (objective_input_service, ["PaperMapRepo", "SourceRepo", "workspace_service", "document_profile_service", "paper_research_map_service"]),
+        (discovery_service, ["workspace_service", "ObjectiveRepo", "candidate_formation", "input_service"]),
+        (objective_input_service, ["PaperMapRepo", "DocumentRepo", "ProfileRepo", "SourceRepo", "paper_research_map_service"]),
         (paper_experiment_authoring_service, ["SourceRepo", "workspace_service", "experiment_analysis_writer"]),
-        (experiment_plan_service, ["ExperimentPlanRepo", "workspace_service"]),
-        (pipeline_run_service, ["PipelineRunRepo", "WorkspaceRepo"]),
         (workspace_service, ["WorkspaceRepo"]),
         (document_markdown_service, ["SourceRepo", "workspace_service"]),
-        (document_preparation_service, ["ProfileRepo", "SourceRepo", "workspace_service", "document_profile_service", "pipeline_run_service"]),
+        (document_preparation_service, ["ProfileRepo", "SourceRepo", "workspace_service", "document_profile_service"]),
         (source_reference_service, []),
         (reference_workflow_service, ["SourceRepo", "workspace_service"]),
         (source_import_service, ["WorkspaceRepo"]),
         (document_routes, ["document_profile_service", "markdown", "archive"]),
         (paper_experiment_routes, ["experiment_query_service"]),
-        (experiment_plan_routes, ["experiment_plan_service"]),
-        (goal_routes, ["brief_service"]),
         (workspace_routes, ["workspace_service", "source_archive_service", "source_import_service"]),
-        (pipeline_run_routes, ["workspace_service", "pipeline_run_service"]),
         (reference_routes, ["reference_workflow_service"]),
     )
     for module, names in dependencies:

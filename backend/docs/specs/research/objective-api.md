@@ -16,7 +16,8 @@ Published experiment results have a separate fixed-version endpoint.
 ## Objective creation paths
 
 - `POST /api/v1/workspaces/{workspace_id}/objective-discovery` accepts selected prepared
-  Documents and queues or reuses an Objective Discovery PipelineRun.
+Documents and starts a workspace-analysis Work Item whose Discovery Agent Task
+records progress in the Work Item timeline.
 - Agent `create_objective_candidate` persists a user-approved `chat_assisted` candidate.
 - Work Item discovery materializes Objectives and links them to their child Work Items.
 

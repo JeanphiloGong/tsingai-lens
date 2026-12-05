@@ -13,7 +13,7 @@ from exceptions import (
     ResourceConflictException,
     ResourceNotFoundException,
 )
-from domain.core import ObjectiveFactSet
+from research.discovery.domain.objective import ObjectiveFactSet
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence import database
@@ -23,7 +23,7 @@ from infra.persistence.postgres.models.work_item import (
     WorkItemORM,
 )
 from infra.persistence.postgres.models.workspace import DocumentORM, WorkspaceORM
-from repositories.objective_repository import ObjectiveRepo
+from research.repositories.objective_repository import ObjectiveRepo
 
 
 @dataclass(frozen=True)
@@ -119,6 +119,68 @@ async def _detail(db, row: WorkItemORM) -> WorkItemDetail:
 
 
 class WorkItemRepository:
+    async def mark_failed(
+        self,
+        *,
+        work_item_id: str,
+        user_id: str,
+        expected_revision: int,
+        reason: str,
+    ) -> WorkItemDetail:
+        async with database.AsyncSessionLocal() as db, db.begin():
+            row = await db.scalar(
+                select(WorkItemORM)
+                .join(WorkspaceORM)
+                .where(
+                    WorkItemORM.work_item_id == work_item_id,
+                    WorkspaceORM.owner_user_id == user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise ResourceNotFoundException(
+                    data={"code": "research_work_item_not_found"}
+                )
+            if row.revision != expected_revision:
+                raise ResourceConflictException(
+                    data={"code": "research_revision_conflict", "revision": row.revision}
+                )
+            row.status = "failed"
+            row.current_stage = "failed"
+            row.blocked_reason = reason
+            row.revision += 1
+            row.updated_at = datetime.now(UTC)
+            await db.flush()
+            return await _detail(db, row)
+
+    async def begin_discovery(
+        self, *, work_item_id: str, user_id: str
+    ) -> WorkItemDetail:
+        async with database.AsyncSessionLocal() as db, db.begin():
+            row = await db.scalar(
+                select(WorkItemORM)
+                .join(WorkspaceORM)
+                .where(
+                    WorkItemORM.work_item_id == work_item_id,
+                    WorkItemORM.kind == "workspace_analysis",
+                    WorkspaceORM.owner_user_id == user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise ResourceNotFoundException(
+                    data={"code": "research_work_item_not_found"}
+                )
+            if row.current_stage == "objectives_created":
+                return await _detail(db, row)
+            if row.current_stage != "discovering_objectives" or row.status != "active":
+                raise RequestInvalidException(data={"code": "research_stage_invalid"})
+            row.current_stage = "discovering_objectives"
+            row.revision += 1
+            row.updated_at = datetime.now(UTC)
+            await db.flush()
+            return await _detail(db, row)
+
     async def get_or_create_timeline(
         self, *, work_item_id: str, user_id: str
     ) -> WorkItemTimeline:
@@ -318,7 +380,7 @@ class WorkItemRepository:
                 title=title,
                 kind="workspace_analysis",
                 status="active",
-                current_stage="preparing_sources",
+                current_stage="discovering_objectives",
                 document_ids=selected,
             )
             db.add(row)

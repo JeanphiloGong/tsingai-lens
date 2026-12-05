@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from domain.chat import ChatMessageRole, ToolResultStatus
+from agent_core.domain.chat import ChatMessageRole, ToolResultStatus
 
 import json
 
@@ -10,7 +10,7 @@ import pytest
 
 from conversation.controllers.schemas import SourceContextRequest
 
-from domain.chat import (
+from agent_core.domain.chat import (
     ChatMessage,
     ChatResourceRef,
     ChatSourceContext,

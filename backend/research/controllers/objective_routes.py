@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated
 
-from application.source import workspace_service
-from repositories.objective_repository import ObjectiveRepo
+from workspace.application import workspace_service
+from research.repositories.objective_repository import ObjectiveRepo
 from research.analysis_selection.application import scope_service
 from research.application.objectives import objective_query_service as objective_detail_service
 from research.discovery.application.discovery_service import start_objective_discovery
@@ -14,7 +14,6 @@ from research.controllers.objective_schemas import (
     PaginatedObjectiveListResponse,
 )
 from controllers.dependencies.auth import get_current_user_id
-from controllers.schemas.source.pipeline_run import PipelineRunResponse, pipeline_run_response
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,7 +32,7 @@ research_objective_router = APIRouter(
 
 @research_objective_router.post(
     "/{workspace_id}/objective-discovery",
-    response_model=ApiResponse[PipelineRunResponse],
+    response_model=ApiResponse[dict],
     summary="Queue research question formation from selected ready documents",
 )
 async def discover_workspace_objectives(
@@ -41,10 +40,20 @@ async def discover_workspace_objectives(
     payload: DocumentSelectionRequest,
     user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> Response:
-    run = await start_objective_discovery(
+    scope = await start_objective_discovery(
         workspace_id, tuple(payload.document_ids), user_id=user_id
     )
-    return make_api_response(data=PipelineRunResponse(**pipeline_run_response(run)))
+    return make_api_response(
+        data={
+            "work_item_id": scope.work_item_id,
+            "workspace_id": scope.workspace_id,
+            "kind": scope.kind,
+            "status": scope.status,
+            "current_stage": scope.current_stage,
+            "revision": scope.revision,
+            "document_ids": list(scope.document_ids),
+        }
+    )
 
 
 @research_objective_router.get(

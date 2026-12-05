@@ -710,4 +710,20 @@ describe('Task transcript projection', () => {
 			{ id: 'second', result: { kind: 'error' } }
 		]);
 	});
+
+	it('replaces a failed tool attempt when the same tool is retried', () => {
+		const rows = taskTranscriptRows([
+			entry('tool_use', 1),
+			entry('error', 2, { summary: 'Operation failed.' }),
+			entry('tool_use', 3, { operation_id: 'operation-2', tool_call_id: 'call-2' }),
+			entry('tool_result', 4, {
+				operation_id: 'operation-2',
+				tool_call_id: 'call-2',
+				summary: 'Preview completed.'
+			})
+		]);
+		expect(rows).toMatchObject([
+			{ kind: 'tool', id: 'operation-2', result: { summary: 'Preview completed.' } }
+		]);
+	});
 });

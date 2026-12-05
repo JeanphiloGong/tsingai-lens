@@ -1,5 +1,5 @@
 from __future__ import annotations
-from application.source import workspace_service
+from workspace.application import workspace_service
 
 import json
 from types import SimpleNamespace

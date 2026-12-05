@@ -5,7 +5,7 @@ from hashlib import sha256
 import pytest
 
 from infra.persistence.file.object_store import FileObjectStore
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     StoredWorkspace,
     StoredDocument,
 )
@@ -18,7 +18,7 @@ from workspace.domain.workspace import Workspace
 from document.domain.document import Document
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from repositories.workspace_repository import WorkspaceRepository
+from workspace.repositories.workspace_repository import WorkspaceRepository
 from document.repositories.source_repository import SourceRepository
 from tests.support.postgres import seed_workspace
 

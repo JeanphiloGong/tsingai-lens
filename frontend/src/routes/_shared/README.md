@@ -9,7 +9,7 @@ This node owns browser-side helpers shared across frontend routes.
 - centralize authentication expiry and API error handling;
 - expose typed clients for Workspace, Document preparation, Source,
   Objective/Finding, and Assistant resources;
-- keep formatting, translations, and Pipeline Run state presentation out
+- keep formatting, translations, and preparation state presentation out
   of route components.
 
 ## Important Files
@@ -27,14 +27,12 @@ This node owns browser-side helpers shared across frontend routes.
   errors remain ordinary errors. `requestBlob` rejects JSON failures before
   saving, unwraps ordinary JSON exports, and preserves file bytes identified
   by Content-Disposition. `buildApiUrl` owns URLs for requests and streams.
-- `workspaceDocuments.ts`, `pipelineRuns.ts`
-  Workspace upload, current Document, independent preparation, and Pipeline
-  Run progress contracts. Workspace history uses compact run summaries; one
-  run read retains complete diagnostic state. `pipelineRuns.ts` also queues
-  workspace-level research-question formation and reads its persisted
-  `objective_discovery` Pipeline Run directly. Clients reject invalid response
-  identities and required containers at the request boundary; they do not
-  fabricate missing states or rebuild valid server responses.
+- `workspaceDocuments.ts`, `researchWorkItems.ts`
+  Workspace upload, current Document preparation state, and Research Work Item
+  request contracts. Preparation progress is read from the document-owned
+  preparation row. Objective discovery returns a Work Item scope and is polled
+  through that Work Item. Clients reject invalid response identities and
+  required containers at the request boundary.
 - `researchView.ts`
   Shared read clients for Objective summaries/details, Objective scope previews, and
   fixed-version PaperExperiment analysis projections. It does not start analysis,

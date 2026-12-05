@@ -6,15 +6,15 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from application.source import workspace_service
-from domain.core import is_question_shaped_objective
-from domain.core.research_objective import build_research_objective_id
+from workspace.application import workspace_service
+from research.discovery.domain.objective import is_question_shaped_objective
+from research.discovery.domain.objective import build_research_objective_id
 from exceptions import (
     RequestInvalidException,
     ResourceConflictException,
     ResourceNotFoundException,
 )
-from repositories.objective_repository import ObjectiveRepo
+from research.repositories.objective_repository import ObjectiveRepo
 from research.application.results import experiment_query_service
 from research.domain.objective import ResearchObjective
 

@@ -39,11 +39,15 @@ from agent_core.application.model import ModelResponseError, ModelTurn
 from agent_core.application.profile import AgentProfile, DEFAULT_AGENT_PROFILE
 from agent_core.skills.registry import skill_catalog as default_skill_catalog
 from agent_core.skills.registry import skill_loader as default_skill_loader
-from domain.chat import ChatMessage, ChatMessageRole
+from agent_core.domain.chat import ChatMessage, ChatMessageRole
 from infra.llm.chat_model import OpenAIChatModel
 from infra.llm.model_credentials import decrypt_api_key, load_master_key
 from infra.llm.usage import record_llm_prompt_version
 from repositories.model_connection_repository import ModelConnectionRepo
+
+_MODEL_RETRY_ATTEMPTS = 5
+_MODEL_RETRY_BASE_DELAY_SECONDS = 0.25
+_MODEL_RETRY_MAX_DELAY_SECONDS = 4.0
 
 
 class RepositoryModelCallObserver:
@@ -555,23 +559,40 @@ class AgentTaskExecution:
                     streamed = True
                     await publish("message.delta", message_id=turn_message_id, text=text)
 
-                if emit is None:
-                    turn, connection_id, context_state = await self.respond(
-                        context,
-                        operations,
-                        context_state=context_state,
-                        skill_texts=skill_texts,
-                    )
-                else:
-                    turn, connection_id, context_state = await self.respond(
-                        context,
-                        operations,
-                        context_state=context_state,
-                        skill_texts=skill_texts,
-                        text_delta_callback=delta,
-                    )
-                context = replace(context, model_connection_id=connection_id)
-                return turn
+                for attempt in range(_MODEL_RETRY_ATTEMPTS):
+                    try:
+                        if emit is None:
+                            turn, connection_id, context_state = await self.respond(
+                                context,
+                                operations,
+                                context_state=context_state,
+                                skill_texts=skill_texts,
+                            )
+                        else:
+                            turn, connection_id, context_state = await self.respond(
+                                context,
+                                operations,
+                                context_state=context_state,
+                                skill_texts=skill_texts,
+                                text_delta_callback=delta,
+                            )
+                        context = replace(context, model_connection_id=connection_id)
+                        return turn
+                    except ModelResponseError as exc:
+                        if (
+                            not exc.retryable
+                            or exc.partial_content
+                            or attempt == _MODEL_RETRY_ATTEMPTS - 1
+                        ):
+                            raise
+                        delay = exc.retry_after_seconds
+                        if delay is None:
+                            delay = min(
+                                _MODEL_RETRY_BASE_DELAY_SECONDS * (2**attempt),
+                                _MODEL_RETRY_MAX_DELAY_SECONDS,
+                            )
+                        await asyncio.sleep(max(0.0, delay))
+                raise RuntimeError("model retry loop completed without a response")
 
             runner = DurableRunner(registry=self.registry, checkpoint=save, respond=respond)
             try:

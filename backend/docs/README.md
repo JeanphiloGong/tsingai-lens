@@ -32,12 +32,10 @@ not in a parallel plan-doc tree.
 
 ## Code-Owned Neighbors
 
-- [`../application/source/README.md`](../application/source/README.md): current
+- [`../document/application/README.md`](../document/application/README.md): current
   Document preparation.
-- [`../application/core/README.md`](../application/core/README.md): Objective,
-  Evidence, and Finding orchestration.
-- [`../application/core/objectives/README.md`](../application/core/objectives/README.md):
-  detailed Objective analysis behavior.
+- [`specs/research/README.md`](specs/research/README.md): Objective, experiment, Selection,
+  ComparisonGroup, and Finding orchestration.
 - [Conversation and Agent](specs/conversation-agent/README.md) describes the
   message path, Task execution, and approval boundaries.
 - [`../infra/source/README.md`](../infra/source/README.md): parser boundary and

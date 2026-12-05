@@ -60,15 +60,11 @@ One row represents one versioned analysis of one Objective.
 | `workspace_id`, `objective_id`, `analysis_version` | composite key | no | Objective analysis identity |
 | `status` | varchar(16) | no | Queued, running, succeeded, abstained, or failed analysis state |
 | `payload` | JSON/JSONB | no | Fixed Document inputs, preparation fingerprints, progress, contributions, and errors |
-| `worker_id` | varchar(255) | yes | Current analysis claimant |
-| `lease_version` | integer | no | Claim concurrency version, default `0` |
-| `lease_expires_at`, `heartbeat_at` | timestamptz | yes | Recovery metadata |
 | `created_at`, `updated_at` | timestamptz | no | Version timestamps |
 
 A composite foreign key ensures that the analysis belongs to the same Workspace and Objective.
-The claim index supports selection by status, lease expiry, and creation time. PipelineRun records
-workflow execution. ObjectiveAnalysis records the scientific analysis version. They are separate
-lifecycles.
+ObjectiveAnalysis records the scientific analysis version. Agent Tasks record
+runtime execution and recovery under the owning Work Item.
 
 ## Research relationships
 

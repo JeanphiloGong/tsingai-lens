@@ -3,11 +3,15 @@
 	import { ChevronDown, ExternalLink } from '@lucide/svelte';
 	import { t } from '../../../_shared/i18n';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/stores';
 	import type { ConversationMessage } from '$lib/conversation/api';
-	import type { ChatResourceRef } from '$lib/document/source-context';
+	import { withChatReturnTo, type ChatResourceRef } from '$lib/document/source-context';
 
 	export let message: ConversationMessage;
 	$: resources = visibleResources(message);
+	$: returnTo = $page.url.pathname.endsWith('/assistant')
+		? `${$page.url.pathname}${$page.url.search}`
+		: '';
 	type SourceRecord = Record<string, unknown>;
 	type VisibleResource = ChatResourceRef & { href: `/workspaces/${string}`; label: string };
 
@@ -91,8 +95,7 @@
 		const records = sourceRecords(message);
 		const seen = new SvelteSet<string>();
 		return (message.tool_result?.resource_refs ?? []).flatMap((resource) => {
-			if (typeof resource.href !== 'string' || !resource.href.startsWith('/workspaces/'))
-				return [];
+			if (typeof resource.href !== 'string' || !resource.href.startsWith('/workspaces/')) return [];
 			if (seen.has(resource.href)) return [];
 			seen.add(resource.href);
 			return [
@@ -109,7 +112,7 @@
 {#if resources.length}
 	<nav class="resource-links" aria-label={$t('researchAgent.resources')}>
 		{#if resources.length === 1}
-			<a href={resolve(resources[0].href)}>
+			<a href={resolve(withChatReturnTo(resources[0].href, returnTo) as `/workspaces/${string}`)}>
 				<span>{resources[0].label}</span><ExternalLink size={13} aria-hidden="true" />
 			</a>
 		{:else}
@@ -127,7 +130,7 @@
 				</summary>
 				<div class="resource-list">
 					{#each resources as resource (resource.href)}
-						<a href={resolve(resource.href)}>
+						<a href={resolve(withChatReturnTo(resource.href, returnTo) as `/workspaces/${string}`)}>
 							<span>{resource.label}</span><ExternalLink size={12} aria-hidden="true" />
 						</a>
 					{/each}

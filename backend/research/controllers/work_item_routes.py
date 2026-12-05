@@ -22,9 +22,9 @@ from research.application.task_execution_service import ResearchTaskExecution
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
-from repositories.comparison_group_repository import ComparisonGroupRepository
-from repositories.experiment_finding_repository import ExperimentFindingRepository
-from repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.comparison_group_repository import ComparisonGroupRepository
+from research.repositories.experiment_finding_repository import ExperimentFindingRepository
+from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from utils.response import ApiResponse, make_api_response
 

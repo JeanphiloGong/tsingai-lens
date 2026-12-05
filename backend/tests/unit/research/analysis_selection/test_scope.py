@@ -7,8 +7,8 @@ import pytest
 from research.analysis_selection.application import scope_service as experiment_analysis_service
 from research.analysis_selection.application.scope_service import ObjectiveScopeNotReadyError
 from research.analysis_selection.domain.scope import screen_objective_scope
-from domain.core import PaperResearchMap
-from domain.core.research_objective import (
+from research.discovery.domain import PaperResearchMap
+from research.discovery.domain.objective import (
     PaperResearchRelationship,
     PaperResearchScope,
     PaperResearchSourceRef,

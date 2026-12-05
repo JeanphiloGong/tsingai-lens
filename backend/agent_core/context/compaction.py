@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from agent_core.context.builder import ChatContextBuilder
-from domain.chat import ChatMessage
+from agent_core.domain.chat import ChatMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 

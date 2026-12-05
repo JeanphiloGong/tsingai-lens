@@ -5,8 +5,8 @@ from uuid import UUID
 
 from conversation.application.source_context import InvalidSourceContext
 from conversation.controllers.errors import ConversationInputError
-from domain.chat.resource_ref import ChatResourceRef
-from domain.chat.source_context import ChatSourceContext
+from agent_core.domain.chat.resource_ref import ChatResourceRef
+from agent_core.domain.chat.source_context import ChatSourceContext
 from conversation.feedback.schemas import MessageFeedbackResponse
 from conversation.domain import AnswerCitation
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator

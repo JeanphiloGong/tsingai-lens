@@ -6,16 +6,16 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Literal
 
-from application.core.objectives.discovery.question_formation import (
+from research.discovery.application.question_formation import (
     QUESTION_FORMATION_PROMPT_VERSION,
     QUESTION_FORMATION_SYSTEM_PROMPT,
     CandidateQuestionsModelOutput,
 )
-from application.core.objectives.llm.structured_response import StructuredResponseClient
+from research.discovery.application.structured_response import StructuredResponseClient
 from research.discovery.application.paper_map_sources import _build_source_items, _select_paper_map_items
 from research.discovery.domain.paper_map import PaperResearchMap
 from research.domain.objective import ResearchObjective
-from domain.core.research_objective import (
+from research.discovery.domain.objective import (
     build_research_objective_id,
     normalize_objective_terms,
 )

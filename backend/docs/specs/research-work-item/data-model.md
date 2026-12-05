@@ -100,6 +100,6 @@ the Task, confirms every output document belongs to the Work Item's intake
 snapshot, writes the Research revision association, and advances the Work Item
 revision in one transaction.
 
-There is no new PipelineRun association table in this target model. Legacy
-PipelineRun rows are migration inputs from the previous preparation and
-discovery implementation.
+There is no execution-run association table in this target model. Document
+preparation state belongs to DocumentPreparation, and research execution state
+belongs to Agent Tasks under the Work Item.

@@ -13,7 +13,7 @@ from typing import Any
 
 import tiktoken
 
-from domain.chat import ChatMessage, ChatMessageRole, ChatToolRequest, ChatToolResult
+from agent_core.domain.chat import ChatMessage, ChatMessageRole, ChatToolRequest, ChatToolResult
 
 
 @dataclass(frozen=True)

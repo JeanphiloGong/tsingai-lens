@@ -20,19 +20,6 @@
 	background: var(--brand-soft);
 }
 
-.agent-launcher__mark {
-	display: grid;
-	width: 22px;
-	height: 22px;
-	place-items: center;
-	border-radius: 4px;
-	background: var(--brand-primary);
-	color: var(--on-brand);
-	font-size: 10px;
-	font-weight: 750;
-	letter-spacing: 0;
-}
-
 .workspace-picker {
 	width: min(560px, calc(100vw - 32px));
 	max-height: min(680px, calc(100vh - 48px));

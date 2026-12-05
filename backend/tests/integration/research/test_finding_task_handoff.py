@@ -8,10 +8,10 @@ import pytest
 from sqlalchemy import select, update
 
 from exceptions import ResourceConflictException
-from repositories.objective_repository import ObjectiveRepo
+from research.repositories.objective_repository import ObjectiveRepo
 from research.application.results.experiment_query_service import export_analysis_json
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentComparison,
     ExperimentMeasurementResult,
     ExperimentalVariant,
@@ -19,7 +19,7 @@ from domain.core.paper_experiment import (
     PaperExperimentRevision,
     SourceReference,
 )
-from domain.core.scientific_fact import ScientificVariable
+from research.domain.scientific_fact import ScientificVariable
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.objective import (
     ObjectiveAnalysisORM,
@@ -43,9 +43,9 @@ from research.repositories.objective_experiment_selection_repository import (
 )
 from research.repositories.work_item_repository import WorkItemRepository
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
-from repositories.comparison_group_repository import ComparisonGroupRepository
-from repositories.experiment_finding_repository import ExperimentFindingRepository
-from repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.comparison_group_repository import ComparisonGroupRepository
+from research.repositories.experiment_finding_repository import ExperimentFindingRepository
+from research.repositories.paper_experiment_repository import PaperExperimentRepository
 
 
 pytestmark = pytest.mark.anyio

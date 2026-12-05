@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from infra.persistence.database import AsyncSessionLocal
 from sqlalchemy.ext.asyncio import AsyncSession
 from infra.persistence.postgres.models.training_data import TrainingDataJobORM
-from repositories.training_data_job_repository import training_data_job_repository
+from agent_training_data.repositories.training_data_job_repository import training_data_job_repository
 
 logger = logging.getLogger(__name__)
 ProcessJob = Callable[[AsyncSession, TrainingDataJobORM], Awaitable[None]]

@@ -32,7 +32,7 @@ The model output is strict JSON with exactly these fields:
 }
 ```
 
-The extractor validates this contract before the preparation pipeline creates a
+The extractor validates this contract before the preparation runner creates a
 persisted `DocumentProfile`. Fingerprints, version, and generation time are
 assigned by the application after extraction and are never model output.
 

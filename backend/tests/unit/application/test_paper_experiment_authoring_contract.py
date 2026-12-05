@@ -13,7 +13,7 @@ from research.application.results.paper_experiment_contract import (
     prepare_model_output,
     reconcile_model_output,
 )
-from domain.core.research_objective import (
+from research.discovery.domain.objective import (
     normalize_objective_terms,
 )
 from research.domain.objective import ResearchObjective

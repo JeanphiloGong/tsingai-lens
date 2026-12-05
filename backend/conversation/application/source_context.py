@@ -6,10 +6,10 @@ import re
 import unicodedata
 from urllib.parse import urlencode
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.domain.source import SourceDocument
-from domain.chat.resource_ref import ChatResourceRef
-from domain.chat.source_context import ChatSourceContext
+from agent_core.domain.chat.resource_ref import ChatResourceRef
+from agent_core.domain.chat.source_context import ChatSourceContext
 from exceptions import RequestInvalidException, ResourceNotFoundException
 from infra.source.artifact_bundle import source_table_payload
 from document.repositories.source_repository import SourceRepo

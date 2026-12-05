@@ -17,7 +17,7 @@
 	} from '$lib/workspace/workspaces';
 	import { language, t } from './_shared/i18n';
 	import { permissionState } from './_shared/permissions';
-	import { prepareWorkspaceDocument } from './_shared/pipelineRuns';
+	import { prepareWorkspaceDocument } from './_shared/researchWorkItems';
 
 	const statusFilters = ['all', 'complete', 'ready', 'processing', 'attention'] as const;
 	type StatusFilter = (typeof statusFilters)[number];
@@ -340,7 +340,7 @@
 						? {
 								...item,
 								status: 'running',
-								updated_at: runs[0]?.updated_at || item.updated_at
+								updated_at: new Date().toISOString()
 							}
 						: item
 				)

@@ -25,16 +25,16 @@ A parser failure is technical failure for that Document. It does not claim that
 the paper lacks scientific evidence, and it does not block preparation or
 research over other ready Documents.
 
-`document_preparation_service.execute_document_preparation_job()` owns user-visible preparation progress through
-`PipelineRunService`. The Source parser returns the bundle directly and raises
-parsing errors to that service. It has no workflow registry, factory, or generic
-pipeline runner. Its scratch output includes the seven artifact tables and
+`document/application/preparation_runner.py:execute_document_preparation` owns
+user-visible preparation progress through the Document Preparation row. The
+Source parser returns the bundle directly and raises parsing errors to that
+runner. It has no workflow registry, factory, or generic execution runner. Its scratch output includes the seven artifact tables and
 figure bytes; `context.json` records input and document failures for the current
 parse, and `stats.json` records document count and elapsed time. These files do
 not control preparation state or retries.
 
 Preparation reuses persisted Source and Profile artifacts through their
-fingerprints in `document_preparation_service.execute_document_preparation_job()`. Parsing has no cache.
+fingerprints in the preparation runner. Parsing has no cache.
 
 ## Source Artifacts
 
@@ -72,6 +72,6 @@ loggers and does not install its own handlers or logging namespace configuration
 
 Related authorities:
 
-- [`../../application/source/README.md`](../../application/source/README.md)
+- [`../../document/application/README.md`](../../document/application/README.md)
 - [`../../document/domain/README.md`](../../document/domain/README.md)
 - [`../../docs/architecture/persistence-model.md`](../../docs/architecture/persistence-model.md)

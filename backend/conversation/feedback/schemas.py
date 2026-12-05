@@ -3,7 +3,7 @@ from typing import Self
 
 from conversation.controllers.errors import ConversationInputError
 
-from domain.chat.feedback import FeedbackRating, FeedbackReason
+from agent_core.domain.chat.feedback import FeedbackRating, FeedbackReason
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 

@@ -6,7 +6,7 @@ frontend/src/routes/_shared/api.ts。
 
 ## 当前研究入口
 
-- Workspace、Document 和准备状态由 Workspace 与 Pipeline Run API 提供。
+- Workspace、Document 和准备状态由 Workspace API 与 Document Preparation API 提供。
 - Objective Discovery 使用 POST /api/v1/workspaces/{workspace_id}/objective-discovery。
 - Objective 列表使用 GET /api/v1/workspaces/{workspace_id}/objectives。
 - Objective 详情使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}。
@@ -22,7 +22,7 @@ review 页面。
 ## 工作空间页面
 
 /workspaces/{workspace_id} 负责上传文档、显示准备进度和进入 Objective 列表。
-文档准备仍按文档维度执行，页面通过已提交的 Pipeline Run 状态恢复。
+文档准备仍按文档维度执行，页面通过 `document_preparations` 状态恢复。
 
 /workspaces/{workspace_id}/objectives 展示候选和已发布 Objective 摘要。
 /workspaces/{workspace_id}/objectives/{objective_id} 展示 Objective 详情和

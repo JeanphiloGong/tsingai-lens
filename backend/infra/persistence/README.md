@@ -40,8 +40,8 @@ foreign keys across the service databases.
 
 - `WorkspaceRepository`: `Workspace -> current Documents`, including
   file metadata and preparation state.
-- `PipelineRunRepository`: observable Workspace- or Document-scoped
-  execution and nested node telemetry in one row.
+- `DocumentPreparationORM`: current Document preparation state and generated
+  Source, Profile, and Paper Map sections in one row.
 - `SourceArtifactRepository`: the current Source aggregate for each
   Document, stored in the Source section of `document_preparations`.
 - `DocumentProfileRepository`: one current profile per Document,
@@ -54,8 +54,6 @@ foreign keys across the service databases.
   repositories; authored snapshots remain in the analysis payload.
 - `ChatRepository`: Agent sessions, messages, tool calls, embedded
   results, and approval decisions.
-- `FindingReviewRepository`, `ExperimentPlanRepository`, and
-  `EvaluationRepository`: their named downstream records.
 
 ## Objective Aggregate
 
@@ -92,8 +90,7 @@ SQLAlchemy table mappings use the `ORM` suffix (for example, `WorkspaceORM`
 and `ChatModelCallORM`). Domain values and repository results such as
 `Workspace` and `StoredWorkspace` keep their existing names.
 
-Within `postgres/models/`, `chat.py` owns model-call audit mappings,
-`analysis_job.py` owns shared worker scheduling and `experiment_plan.py` owns
-experiment plans.
-Feedback outcomes remain in `feedback.py`; evaluation lineage stays in
-`evaluation.py`. Moving a mapping does not change its SQL table.
+Within `postgres/models/`, `chat.py` owns model-call audit mappings and
+`analysis_job.py` owns shared worker scheduling. Historical plan and Evaluation
+tables remain migration-owned until their replacement designs are approved.
+Moving a mapping does not change its SQL table.

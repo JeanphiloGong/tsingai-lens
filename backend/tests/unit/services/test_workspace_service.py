@@ -9,7 +9,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.application import archive as source_archive_service
 from document.application import import_service as source_import_service
 from document.application.archive import (
@@ -25,7 +25,7 @@ from exceptions import (
 from infra.persistence.file.object_store import FileObjectStore
 from infra.persistence.file import FileWorkspace
 from pypdf import PdfWriter
-from repositories.workspace_repository import StoredDocument
+from workspace.repositories.workspace_repository import StoredDocument
 
 pytestmark = pytest.mark.anyio
 

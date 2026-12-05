@@ -16,7 +16,7 @@ The database stores metadata and object keys. File bytes remain in the object st
 | `storage_key` | `text` | Server-generated object-store key, unique |
 | `sha256` | `varchar(64)` | Digest of original bytes |
 | `media_type` | `varchar(255)` nullable | Uploaded media type |
-| `status` | `varchar(64)` | Preparation status projection |
+| `status` | `varchar(64)` | Upload status; current preparation state is read from `document_preparations` |
 | `size_bytes` | `bigint` | Original byte size |
 | `document_order` | `integer` | Workspace ordering |
 | `created_at` | `timestamptz` | Creation time |
@@ -39,12 +39,16 @@ There is one current preparation aggregate per Document.
 | `artifact_json` | Canonical Source artifact and tree |
 | `profile_json` | Current DocumentProfile |
 | `paper_map_payload` | Objective discovery input cache |
+| `status`, `current_stage`, `progress_percent` | Current preparation execution state |
+| `progress_detail`, `errors`, `warnings` | Progress and retry diagnostics |
+| `input_fingerprint`, `preparation_fingerprint` | Input and completed-result identities |
+| `started_at`, `finished_at` | Preparation attempt timestamps |
 | `created_at`, `updated_at` | Preparation record timestamps |
 
 The target `profile_json` contains `document_id`, `doc_type`, `description`,
 `source_fingerprint`, `profile_fingerprint`, `profile_version`, and `generated_at`.
 Confidence and model warnings are not part of the target Profile contract. Technical
-profile failures belong to preparation and Pipeline state.
+profile failures belong to the preparation state on this row.
 
 ## Object-store namespace
 

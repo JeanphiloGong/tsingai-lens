@@ -39,9 +39,6 @@ def _build_client(
     *,
     postgres_session_factory,
 ) -> Iterator[TestClient]:
-    from pipeline.application import pipeline_run_service
-    from repositories.pipeline_run_repository import PipelineRunRepository
-
     monkeypatch.setattr("config.DATA_DIR", tmp_path)
     monkeypatch.setattr("main.DATA_DIR", tmp_path)
     monkeypatch.setattr(
@@ -53,7 +50,6 @@ def _build_client(
     )
     from main import create_app
 
-    pipeline_run_service.PipelineRunRepo = PipelineRunRepository()
     with TestClient(create_app()) as client:
         yield client
 
@@ -124,11 +120,7 @@ def test_app_lifespan_uses_shared_module_dependencies(
     postgres_session_factory,
 ) -> None:
     from document.application import profile_service as document_profile_service
-    from application.goal import brief_service
-    from pipeline.application import pipeline_run_service
     from document.application import markdown as document_markdown_service
-    from pipeline.application import document_preparation_runner as document_preparation_service
-    from repositories.pipeline_run_repository import PipelineRunRepository
 
     monkeypatch.setattr("config.DATA_DIR", tmp_path)
     monkeypatch.setattr("main.DATA_DIR", tmp_path)
@@ -141,12 +133,10 @@ def test_app_lifespan_uses_shared_module_dependencies(
     )
     from main import create_app
 
-    pipeline_run_service.PipelineRunRepo = PipelineRunRepository()
     with TestClient(create_app()) as client:
         workspace_consumers = (
             document_markdown_service,
             document_profile_service,
-            brief_service,
         )
 
         assert all(
@@ -179,10 +169,7 @@ def test_web_lifespan_does_not_claim_or_interrupt_worker_jobs(
     *,
     postgres_session_factory,
 ) -> None:
-    from pipeline.application import pipeline_run_service
-    from pipeline.application import document_preparation_runner as document_preparation_service
     from main import create_app
-    from repositories.pipeline_run_repository import PipelineRunRepository
 
     monkeypatch.setattr("config.DATA_DIR", tmp_path)
     monkeypatch.setattr("main.DATA_DIR", tmp_path)
@@ -194,7 +181,6 @@ def test_web_lifespan_does_not_claim_or_interrupt_worker_jobs(
         lambda _settings: postgres_session_factory.kw["bind"],
     )
 
-    pipeline_run_service.PipelineRunRepo = PipelineRunRepository()
     with TestClient(create_app()):
         assert not hasattr(create_app, "_active_workers")
 

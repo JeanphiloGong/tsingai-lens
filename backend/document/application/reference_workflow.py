@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.domain.source import SourceReferenceSet
 from exceptions import ResourceConflictException
 from document.repositories.source_repository import SourceRepo

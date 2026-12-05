@@ -38,7 +38,7 @@ from infra.source.parsers.docling_pdf import (
     build_pdf_bundle,
     build_pdf_converter,
 )
-from repositories.workspace_repository import WorkspaceRepository
+from workspace.repositories.workspace_repository import WorkspaceRepository
 from document.repositories.source_repository import (
     SourceRepository,
 )

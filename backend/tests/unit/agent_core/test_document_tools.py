@@ -12,7 +12,7 @@ from research.agent.tools.document import (
 from agent_core.tools.registry import ToolExecutionContext
 from document.application.source_reading import SourceReadingError
 from document.domain import DocumentProfile
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 
 
 @pytest.fixture

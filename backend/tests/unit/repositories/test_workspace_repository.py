@@ -6,11 +6,11 @@ import pytest
 
 from workspace.domain.workspace import Workspace
 from document.domain.document import Document
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     StoredWorkspace,
     StoredDocument,
 )
-from repositories.workspace_repository import WorkspaceRepository
+from workspace.repositories.workspace_repository import WorkspaceRepository
 
 pytestmark = pytest.mark.anyio
 

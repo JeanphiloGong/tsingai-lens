@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 import json
 from typing import Any
 
-from application.core.objectives import property_matching
+from research.analysis_selection.application import property_matching
 from research.discovery.domain.paper_map import PaperResearchMap, PaperResearchSignal
 from document.domain.source import SourceDocumentTree
 

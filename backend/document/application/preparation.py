@@ -1,4 +1,4 @@
-"""Document-owned preparation steps used by Pipeline."""
+"""Document-owned preparation steps."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class PreparationResult:
     profile: DocumentProfile | None = None
 
 
-class DocumentPreparation:
+class DocumentPreparationService:
     def __init__(
         self,
         repository: DocumentRepository,

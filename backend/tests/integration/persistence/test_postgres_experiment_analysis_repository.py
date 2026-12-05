@@ -5,32 +5,32 @@ from dataclasses import replace
 from infra.persistence import database
 
 import pytest
-from domain.core import Finding
-from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
+from research.domain.finding import Finding
+from research.domain.comparison_group import ComparisonGroup, ComparisonGroupMember
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentalVariant,
     ExperimentMeasurementResult,
     ExperimentTestCondition,
     PaperExperimentRevision,
 )
-from domain.core.scientific_fact import (
+from research.domain.scientific_fact import (
     ScientificContext,
 )
-from repositories.comparison_group_repository import (
+from research.repositories.comparison_group_repository import (
     ComparisonGroupRepository,
 )
-from repositories.experiment_analysis_repository import (
+from research.repositories.experiment_analysis_repository import (
     ExperimentAnalysisRepository,
     ExperimentAnalysisWrite,
 )
-from repositories.experiment_finding_repository import (
+from research.repositories.experiment_finding_repository import (
     ExperimentFindingRepository,
 )
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
-from repositories.paper_experiment_repository import (
+from research.repositories.paper_experiment_repository import (
     PaperExperimentRepository,
 )
 from datetime import UTC, datetime
@@ -404,8 +404,8 @@ async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only
     from alembic.config import Config
     from pathlib import Path
     from hashlib import sha1
-    from domain.core.paper_experiment import SourceReference
-    from infra.persistence.postgres.models.objective import ObjectiveResearchORM, ObjectiveExperimentPlanORM
+    from research.domain.paper_experiment import SourceReference
+    from infra.persistence.postgres.models.objective import ObjectiveResearchORM
     from infra.persistence.postgres.models.work_item import WorkItemORM, ResearchWorkItemRevisionORM
     from research.application.results.experiment_query_service import export_analysis_json
     from exceptions import ResourceNotFoundException
@@ -441,12 +441,6 @@ async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only
         for kind, value in (("paper_experiment", revision_id), ("objective_evidence", "old")):
             db.add(ResearchWorkItemRevisionORM(work_item_id="has-experiment", stage="reconstructing_experiments",
                                                revision_kind=kind, revision_id=value, role="output"))
-        db.add(ObjectiveExperimentPlanORM(
-            plan_id="plan", workspace_id=COLLECTION_ID, objective_id=OBJECTIVE_ID, title="Validation", content="Repeat tensile tests.",
-            status="ready_for_review", source_links=[], metadata_json={"source": "manual"},
-            structured_plan={"variables": [{"basis": "literature_derived", "basis_evidence_ids": [k]} for k in (old_id, "excerpt-only")]},
-            created_at=row.created_at, updated_at=row.updated_at,
-        ))
     with postgres_sync_engine.begin() as connection:
         config = Config(str(Path(__file__).resolve().parents[3] / "alembic.ini"))
         config.attributes["connection"] = connection
@@ -463,12 +457,6 @@ async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only
         item = await db.get(WorkItemORM, "has-experiment")
         assert (item.current_stage, item.status, item.output_revision_ids) == ("selecting_experiments", "active", [revision_id])
         assert (await db.get(WorkItemORM, "excerpt-only")).current_stage == "reconstructing_experiments"
-        plan = await db.get(ObjectiveExperimentPlanORM, "plan")
-        assert plan.status == "draft"
-        assert plan.structured_plan["variables"] == [
-            {"basis": "literature_derived", "basis_selection_ids": ["selection-a"]},
-            {"basis": "expert_selection_required", "basis_selection_ids": []},
-        ]
     exported = await export_analysis_json(COLLECTION_ID, OBJECTIVE_ID, 1, user_id="user-1")
     assert exported["selections"][0]["experiment_version"] == 1
     assert exported["experiments"][0]["measurements"][0]["source_refs"][0]["source_ref"] == "table-2"

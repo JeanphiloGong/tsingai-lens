@@ -1,4 +1,4 @@
-from domain.chat import ChatMessage
+from agent_core.domain.chat import ChatMessage
 
 from agent_core.context.builder import ChatContextBuilder
 from research.agent.prompts.research import RESEARCH_AGENT_SYSTEM_PROMPT

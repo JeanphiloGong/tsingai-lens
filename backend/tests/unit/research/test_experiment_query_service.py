@@ -6,19 +6,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 from research.application.results import experiment_query_service
-from domain.core.finding import Finding
+from research.domain.finding import Finding
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentalVariant,
     ExperimentMeasurementResult,
     ExperimentTestCondition,
     PaperExperimentRevision,
 )
-from domain.core.scientific_fact import (
+from research.domain.scientific_fact import (
     ScientificAttribute,
 )
 from exceptions import ResourceConflictException, ResourceNotFoundException
-from repositories.paper_experiment_repository import (
+from research.repositories.paper_experiment_repository import (
     StoredPaperExperimentRevision,
 )
 

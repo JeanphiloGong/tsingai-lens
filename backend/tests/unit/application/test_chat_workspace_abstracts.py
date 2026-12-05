@@ -1,6 +1,6 @@
 from dataclasses import replace
 from research.agent.tools.document import InspectDocumentSourcesCapability
-from application.source import agent_workspace_service as workspace_context
+from workspace.application import agent_workspace_service as workspace_context
 from infra.persistence import database
 from copy import deepcopy
 from tests.support.source_artifacts import build_source_documents
@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from application.source.agent_workspace_service import (
+from workspace.application.agent_workspace_service import (
     BrowseWorkspacePapersService,
     BrowseWorkspacePapersToolRequest,
 )
@@ -29,7 +29,7 @@ from document.repositories.source_repository import SourceRepository
 
 from workspace.domain.workspace import Workspace
 from document.domain.document import Document
-from repositories.workspace_repository import StoredWorkspace, StoredDocument
+from workspace.repositories.workspace_repository import StoredWorkspace, StoredDocument
 
 
 def stored_workspace(records):

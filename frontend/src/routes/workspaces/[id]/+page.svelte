@@ -15,15 +15,17 @@
 	} from '../../_shared/researchView';
 	import {
 		formWorkspaceResearchQuestions,
-		getPipelineRun,
-		isPipelineRunActive,
-		listWorkspacePipelineRuns,
+		getDocumentPreparation,
+		getResearchWorkItem,
+		isResearchWorkItemActive,
 		prepareWorkspaceDocument,
-		type PipelineRunSummary
-	} from '../../_shared/pipelineRuns';
+		type DocumentPreparationState,
+		type ResearchWorkItemDetail
+	} from '../../_shared/researchWorkItems';
 
 	let documents: WorkspaceDocument[] = [];
-	let runs: PipelineRunSummary[] = [];
+	let preparations: DocumentPreparationState[] = [];
+	let discoveryWorkItem: ResearchWorkItemDetail | null = null;
 	let objectiveList: ObjectiveList | null = null;
 	let selectedFiles: File[] = [];
 	let loading = false;
@@ -52,19 +54,12 @@
 	};
 
 	$: readyDocuments = documents.filter((document) => document.status === 'ready');
-	$: activeRuns = runs.filter(isPipelineRunActive);
-	$: activePreparationRuns = activeRuns.filter(
-		(run) => run.pipeline_name === 'document_preparation'
-	);
-	$: activeDiscoveryRun =
-		activeRuns.find((run) => run.pipeline_name === 'objective_discovery') ?? null;
-	$: discoveryLoading = discoverySubmitting || Boolean(activeDiscoveryRun);
-	$: activeDocumentIds = new Set(
-		activePreparationRuns
-			.filter((run) => run.scope_type === 'document')
-			.map((run) => run.scope_id)
-			.filter((documentId): documentId is string => Boolean(documentId))
-	);
+	$: activePreparations = preparations.filter((state) => state.status === 'processing');
+	$: activeDiscoveryRun = discoveryWorkItem;
+	$: discoveryLoading = discoverySubmitting || isResearchWorkItemActive(discoveryWorkItem);
+	$: discoveryProgressPercent =
+		activeDiscoveryRun?.current_stage === 'objectives_created' ? 100 : 50;
+	$: activeDocumentIds = new Set(activePreparations.map((state) => state.document_id));
 	$: processingDocuments = documents.filter(
 		(document) => document.status === 'processing' || activeDocumentIds.has(document.document_id)
 	);
@@ -76,7 +71,7 @@
 	$: objectiveCount = objectiveList?.objectives.length ?? 0;
 	$: workspaceStage = objectiveCount
 		? 'objectives'
-		: activeDiscoveryRun
+		: discoveryLoading
 			? 'forming'
 			: processingDocuments.length
 				? 'processing'
@@ -85,7 +80,7 @@
 					: readyDocuments.length
 						? 'ready'
 						: 'empty';
-	$: preparationProgress = buildPreparationProgress(documents, activePreparationRuns);
+	$: preparationProgress = buildPreparationProgress(documents, preparations);
 	$: archiveSelectionCount = selectedArchiveDocumentIds.length;
 	$: archiveSelectionTooMany = archiveSelectionCount > 100;
 
@@ -96,7 +91,8 @@
 		loadedWorkspaceId = nextWorkspaceId;
 		clearPoll();
 		documents = [];
-		runs = [];
+		preparations = [];
+		discoveryWorkItem = null;
 		objectiveList = null;
 		selectedArchiveDocumentIds = [];
 		void refreshAll();
@@ -114,28 +110,23 @@
 
 	function schedulePoll() {
 		clearPoll();
-		if (!runs.some(isPipelineRunActive)) return;
-		pollTimer = setTimeout(() => void pollRuns(), 2500);
+		if (!activePreparations.length && !discoveryLoading) return;
+		pollTimer = setTimeout(() => void pollStatus(), 2500);
 	}
 
-	async function pollRuns() {
+	async function pollStatus() {
 		const requestedWorkspaceId = workspaceId;
-		const active = runs.filter(isPipelineRunActive);
-		if (!active.length) return;
 		try {
-			const refreshed = await Promise.all(active.map((run) => getPipelineRun(run.run_id)));
+			await loadDocuments();
+			await loadPreparations();
+			if (discoveryWorkItem) {
+				discoveryWorkItem = await getResearchWorkItem(discoveryWorkItem.work_item_id);
+			}
 			if (requestedWorkspaceId !== workspaceId) return;
-			const refreshedById = new Map(refreshed.map((run) => [run.run_id, run]));
-			runs = runs.map((run) => refreshedById.get(run.run_id) ?? run);
-			const finishedDiscovery = refreshed.find(
-				(run) => run.pipeline_name === 'objective_discovery' && !isPipelineRunActive(run)
-			);
-			await Promise.all([loadDocuments(), loadObjectives()]);
+			const finishedDiscovery = discoveryWorkItem;
+			await loadObjectives();
 			if (requestedWorkspaceId !== workspaceId) return;
-			if (
-				finishedDiscovery?.status === 'completed' ||
-				finishedDiscovery?.status === 'partial_success'
-			) {
+			if (finishedDiscovery?.current_stage === 'objectives_created') {
 				notice = $t('overview.currentModel.discoveryComplete', {
 					count: objectiveList?.objectives.length ?? 0
 				});
@@ -153,10 +144,10 @@
 		loading = true;
 		error = '';
 		try {
-			await Promise.all([loadDocuments(), loadRuns(), loadObjectives()]);
+			await Promise.all([loadDocuments(), loadObjectives()]);
+			await loadPreparations();
 			if (requestedWorkspaceId !== workspaceId) return;
-			const latestDiscovery = runs.find((run) => run.pipeline_name === 'objective_discovery');
-			if (latestDiscovery?.status === 'failed') {
+			if (discoveryWorkItem?.status === 'failed') {
 				error = $t('overview.currentModel.discoveryFailed');
 			}
 		} catch (err) {
@@ -180,10 +171,12 @@
 		);
 	}
 
-	async function loadRuns() {
+	async function loadPreparations() {
 		const requestedWorkspaceId = workspaceId;
-		const result = await listWorkspacePipelineRuns(requestedWorkspaceId, { limit: 100 });
-		if (requestedWorkspaceId === workspaceId) runs = result.items;
+		const states = await Promise.all(
+			documents.map((document) => getDocumentPreparation(requestedWorkspaceId, document.document_id))
+		);
+		if (requestedWorkspaceId === workspaceId) preparations = states;
 	}
 
 	async function loadObjectives() {
@@ -192,8 +185,8 @@
 		if (requestedWorkspaceId === workspaceId) objectiveList = result;
 	}
 
-	function runFor(documentId: string) {
-		return runs.find((run) => run.scope_type === 'document' && run.scope_id === documentId) ?? null;
+	function preparationFor(documentId: string) {
+		return preparations.find((state) => state.document_id === documentId) ?? null;
 	}
 
 	async function prepareDocuments(targets: WorkspaceDocument[]) {
@@ -202,7 +195,7 @@
 		error = '';
 		notice = '';
 		try {
-			const queued: PipelineRunSummary[] = [];
+				const queued: DocumentPreparationState[] = [];
 			const failures: unknown[] = [];
 			let nextTarget = 0;
 			const worker = async () => {
@@ -221,13 +214,16 @@
 				)
 			);
 			if (!queued.length && failures.length) throw failures[0];
-			const queuedIds = new Set(queued.map((run) => run.run_id));
-			runs = [...queued, ...runs.filter((run) => !queuedIds.has(run.run_id))];
+				const queuedIds = new Set(queued.map((state) => state.document_id));
+				preparations = [
+					...queued,
+					...preparations.filter((state) => !queuedIds.has(state.document_id))
+				];
 			await loadDocuments();
 			if (failures.length) {
 				error = errorMessage(failures[0]);
 			}
-			notice = $t('overview.currentModel.preparationQueued', { count: queued.length });
+				notice = $t('overview.currentModel.preparationQueued', { count: queued.length });
 			schedulePoll();
 		} catch (err) {
 			error = errorMessage(err);
@@ -244,10 +240,20 @@
 		notice = '';
 		try {
 			const documentIds = readyDocuments.map((document) => document.document_id);
-			const run = await formWorkspaceResearchQuestions(workspaceId, documentIds);
-			runs = [run, ...runs.filter((item) => item.run_id !== run.run_id)];
+			const scope = await formWorkspaceResearchQuestions(workspaceId, documentIds);
+			discoveryWorkItem = {
+				...scope,
+				timeline_id: null,
+				objective_id: null,
+				parent_work_item_id: null,
+				input_revision_ids: [],
+				output_revision_ids: [],
+				task_ids: [],
+				requires_user_confirmation: false,
+				blocked_reason: null
+			};
 			notice = $t('overview.currentModel.discoveryQueued');
-			schedulePoll();
+		schedulePoll();
 		} catch (err) {
 			error = errorMessage(err);
 		} finally {
@@ -324,21 +330,19 @@
 
 	function buildPreparationProgress(
 		items: WorkspaceDocument[],
-		active: PipelineRunSummary[]
+		active: DocumentPreparationState[]
 	): PreparationProgressSummary | null {
 		if (!active.length) return null;
 
-		const activeDocumentIds = new Set(
-			active.filter((run) => run.scope_type === 'document').map((run) => run.scope_id)
-		);
+		const activeDocumentIds = new Set(active.map((state) => state.document_id));
 		const ready = items.filter(
 			(document) => document.status === 'ready' && !activeDocumentIds.has(document.document_id)
 		).length;
 		const total = Math.max(items.length, ready + active.length);
-		const activeProgress = active.reduce((sum, run) => sum + run.progress_percent / 100, 0);
+		const activeProgress = active.reduce((sum, state) => sum + state.progress_percent / 100, 0);
 		const percent = Math.round(((ready + activeProgress) / total) * 100);
 		const message =
-			active.find((run) => run.progress_detail?.message)?.progress_detail?.message ?? '';
+			String(active.find((state) => state.progress_detail?.message)?.progress_detail?.message ?? '');
 
 		return {
 			ready,
@@ -455,7 +459,7 @@
 				>
 					<div class="active-progress__header">
 						<span>{$t('overview.currentModel.discoveryProgressTitle')}</span>
-						<strong>{activeDiscoveryRun.progress_percent}%</strong>
+						<strong>{discoveryProgressPercent}%</strong>
 					</div>
 					<div
 						class="active-progress__track"
@@ -463,14 +467,12 @@
 						aria-label={$t('overview.currentModel.discoveryProgressTitle')}
 						aria-valuemin="0"
 						aria-valuemax="100"
-						aria-valuenow={activeDiscoveryRun.progress_percent}
-						aria-valuetext={`${activeDiscoveryRun.progress_percent}%`}
+						aria-valuenow={discoveryProgressPercent}
+						aria-valuetext={`${discoveryProgressPercent}%`}
 					>
-						<span style={`width: ${activeDiscoveryRun.progress_percent}%`}></span>
+						<span style={`width: ${discoveryProgressPercent}%`}></span>
 					</div>
-					{#if activeDiscoveryRun.progress_detail?.message}
-						<small>{activeDiscoveryRun.progress_detail.message}</small>
-					{/if}
+					<small>{activeDiscoveryRun.current_stage}</small>
 				</div>
 			{/if}
 		</div>
@@ -636,7 +638,7 @@
 						<div>
 							<strong>{document.filename}</strong>
 							<span>{documentStatus(document)}</span>
-							{#if runFor(document.document_id)?.errors[0]}
+							{#if preparationFor(document.document_id)?.errors[0]}
 								<small class="failure">{$t('overview.currentModel.preparationFailed')}</small>
 							{/if}
 						</div>

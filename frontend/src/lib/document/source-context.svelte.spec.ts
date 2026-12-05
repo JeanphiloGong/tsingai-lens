@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	readPendingChatSourceContexts,
 	storePendingChatSourceContexts,
+	withChatReturnTo,
 	type ChatSourceContext
 } from '$lib/document/source-context';
 import type { ConversationMessage } from '$lib/conversation/api';
@@ -122,5 +123,18 @@ describe('pending Source recovery', () => {
 				messages: []
 			})
 		).toEqual([source]);
+	});
+});
+
+describe('reader navigation', () => {
+	it('preserves the standalone chat route for Source links', () => {
+		expect(
+			withChatReturnTo(
+				'/workspaces/col_123/documents/doc_1?source_ref=results',
+				'/workspaces/col_123/assistant'
+			)
+		).toBe(
+			'/workspaces/col_123/documents/doc_1?source_ref=results&return_to=%2Fworkspaces%2Fcol_123%2Fassistant'
+		);
 	});
 });

@@ -10,6 +10,7 @@
 	import ResearchProgress from './ResearchProgress.svelte';
 	import MessageContent from './MessageContent.svelte';
 	import { formatTime, type CurrentReading } from '$lib/research/conversationPresentation';
+	import AgentAvatar from '../../../_shared/AgentAvatar.svelte';
 	export let message: ConversationMessage;
 	export let taskId: string | undefined = undefined;
 	export let entries: TaskTranscriptEntry[] = [];
@@ -33,7 +34,7 @@
 	data-testid="assistant-message"
 	data-message-id={message.message_id}
 >
-	<div class="assistant-mark" aria-hidden="true">AI</div>
+	<AgentAvatar active={streaming || recovering} />
 	<div class="assistant-content">
 		{#if (streaming || recovering) && progress}
 			<ResearchProgress {progress} {progressHistory} {readings} />
@@ -81,15 +82,6 @@
 		margin-top: 0;
 		min-width: 0;
 	}
-	.assistant-mark {
-		display: grid;
-		place-items: center;
-		background: var(--surface-card);
-		border: 1px solid var(--brand-border);
-		color: var(--brand-primary);
-		font-weight: 800;
-	}
-
 	.assistant-content > time {
 		display: block;
 		margin-bottom: 5px;
@@ -103,19 +95,6 @@
 		gap: 12px;
 		margin-bottom: 18px;
 		animation: message-enter var(--motion-fast) var(--ease-standard) both;
-	}
-
-	.assistant-message.streaming .assistant-mark {
-		border-color: var(--brand-primary);
-		box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 12%, transparent);
-		transition: box-shadow var(--motion-fast) var(--ease-standard);
-	}
-
-	.assistant-mark {
-		width: 36px;
-		height: 36px;
-		border-radius: 50%;
-		font-size: 10px;
 	}
 
 	.assistant-content {

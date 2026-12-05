@@ -8,9 +8,9 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from agent_core.repositories.agent_task_repository import TaskExecutionContext
-from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
-from domain.core.finding import Finding
-from domain.core.scientific_fact import ScientificContext
+from research.domain.comparison_group import ComparisonGroup, ComparisonGroupMember
+from research.domain.finding import Finding
+from research.domain.scientific_fact import ScientificContext
 from exceptions import RequestInvalidException, ResourceConflictException, ResourceNotFoundException
 from infra.persistence import database
 from infra.persistence.postgres.models.objective import (
@@ -23,11 +23,11 @@ from infra.persistence.postgres.models.work_item import (
     WorkItemORM,
 )
 from infra.persistence.postgres.models.workspace import WorkspaceORM
-from repositories.objective_repository import ObjectiveRepo
+from research.repositories.objective_repository import ObjectiveRepo
 from pydantic import ValidationError
-from repositories.comparison_group_repository import ComparisonGroupRepository
-from repositories.experiment_finding_repository import ExperimentFindingRepository
-from repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.comparison_group_repository import ComparisonGroupRepository
+from research.repositories.experiment_finding_repository import ExperimentFindingRepository
+from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.application.results.finding_synthesis_proposal_contract import (
     FindingSynthesisArguments,
     latest_finding_synthesis,

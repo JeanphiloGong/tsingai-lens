@@ -3,7 +3,7 @@ from document.application.profile_extraction import (
     DOCUMENT_PROFILE_PROMPT_VERSION,
 )
 from document.application import references as source_reference_extraction_service
-from pipeline.application.document_preparation_runner import (
+from document.application.preparation_runner import (
     DOCUMENT_ANALYSIS_VERSION,
     profile_fingerprint,
     source_fingerprint,

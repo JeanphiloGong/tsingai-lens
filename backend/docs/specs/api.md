@@ -64,13 +64,12 @@ solely from HTTP 200. Stable user IDs remain in business/audit records.
 - `GET /api/v1/workspaces/{workspace_id}/documents`
 - `POST /api/v1/workspaces/{workspace_id}/documents`
 - `POST /api/v1/workspaces/{workspace_id}/documents/{document_id}/preparation`
+- `GET /api/v1/workspaces/{workspace_id}/documents/{document_id}/preparation`
 - `POST /api/v1/workspaces/{workspace_id}/source-archives`
-- `GET /api/v1/workspaces/{workspace_id}/pipeline-runs`
-- `GET /api/v1/pipeline-runs/{run_id}`
 
 A Workspace groups current Documents. Each Document independently owns its
 preparation status, current Source structure, and current DocumentProfile. The
-workspace-scoped preparation, Pipeline Run, and experiment-plan endpoints are
+document preparation endpoints are
 restricted to the authenticated Workspace owner and return `200201` for other
 users.
 Document upload accepts the optional query parameter `reuse_existing=true` for
@@ -83,16 +82,13 @@ starts preparation automatically; the caller uses the returned Document ID with
 the existing preparation command. Ownership and upload validation apply before
 recovery just as they do before an ordinary upload.
 
-The preparation command queues only the named Document; it does not prepare other
+The preparation command starts only the named Document; it does not prepare other
 Workspace members or discover Objectives. Paper Map construction is a lazy
-Objective-core operation over an explicit ready-document selection. Workspace
-Pipeline Run history returns compact rows with run identity,
-pipeline and scope, status, current node, progress, warnings, terminal errors,
-and last-update time. `GET /api/v1/pipeline-runs/{run_id}` returns the complete
-technical record, including the input fingerprint, node telemetry, statistics,
-context, timestamps, and retry lineage. Runs do not expose a filesystem output
-path; scientific artifacts are addressed by their owning Document, Objective,
-analysis, Finding, or Evidence identities.
+Objective-core operation over an explicit ready-document selection. The
+preparation response returns the current state owned by `document_preparations`,
+including stage, progress, warnings, errors, and fingerprints. It does not
+expose a run identity or filesystem path. Scientific artifacts are addressed
+by their owning Document, Objective, analysis, Finding, or Evidence identities.
 
 `GET /api/v1/workspaces` is the workspace-picker projection. Each item
 contains workspace identity, name, description, status, paper count, and
@@ -101,8 +97,8 @@ size, and timestamps). It intentionally omits storage keys, SHA-256 values,
 parser versions, and preparation fingerprints. Use the workspace detail or
 document-list endpoints when those operational fields are required.
 
-At most one `document_preparation` run may be queued or running for a Document.
-Repeated requests reuse that active run. A completed run is reusable only when
+At most one Document Preparation state may be processing for a Document.
+Repeated requests reuse that active state. A completed preparation is reusable only when
 its input fingerprint still matches the current document bytes, parser version,
 and Profile version, the Document is ready, and its Source and completed Profile
 still exist. A technically failed Profile is never a reusable completed result,
@@ -188,18 +184,9 @@ Objective analysis retain ownership of their failure states. Clients select
 IDs from `Workspace.documents` or from stage-specific failure lineage.
 
 The preparation command has no request body and runs the canonical Source and
-DocumentProfile preparation pipeline. It starts a process-local asyncio task
-and returns immediately; clients read persisted state through
-`GET /api/v1/pipeline-runs/{run_id}`. A
-process-local semaphore defaults to 10 concurrent document preparations. This
-handoff and admission limit are not an external durable queue.
-
-### Goal Intake
-
-- `POST /api/v1/goals/intake`
-
-Goal intake creates an empty workspace directly; it does not create a durable
-handoff record or a second research-result identity.
+DocumentProfile preparation sequence. It starts a process-local asyncio task
+and returns immediately. Clients read persisted state through the preparation
+GET endpoint. This handoff is not an external durable queue.
 
 ### Shared Model Connections
 
@@ -266,8 +253,8 @@ surfaces were retired with the legacy Chat storage.
 ### Research Work Items
 
 The long-lived Research Work Item and its stage handoffs are defined in the
-[Research Work Item contract](research-work-item/README.md). It is the target
-contract for direct Research Tasks and does not add a PipelineRun lifecycle.
+[Research Work Item contract](research-work-item/README.md). Direct Research
+Tasks own execution and checkpoints under that Work Item.
 
 ### Research Objectives And Experiment Results
 
@@ -372,28 +359,6 @@ formal Selection revision and advances the Work Item to
 `synthesizing_findings` in the same transaction. A successful Finding Task
 materializes ComparisonGroup and Finding records and completes the Work Item.
 Selection, comparison and Finding reads use the fixed analysis graph.
-
-### Objective Experiment Plans
-
-- `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-plans`
-- `POST /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-plans`
-- `PATCH /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-plans/{plan_id}`
-
-The HTTP POST creates a manual Objective-scoped draft. A literature-derived
-variable cites `basis_selection_ids` from that Objective. GET lists current
-leaf revisions and PATCH appends a successor. Plans preserve their written
-design and their version history.
-
-`PATCH` is a partial update: omitted fields retain their previous values and
-the request must include at least one of `title`, `content`, `status`, or
-`structured_plan`. The service creates a new immutable plan revision; it does
-not mutate the historical revision addressed by `plan_id`.
-Only one successor can be saved for a parent revision. A second update returns
-`200204` with `data.code: experiment_plan_revision_superseded` and the parent
-plan ID; it creates no revision and leaves the accepted successor intact.
-An attempted overwrite or duplicate revision identity also returns `200204`,
-with `experiment_plan_revision_immutable` or
-`experiment_plan_revision_identity_conflict` and the affected plan identity.
 
 ### Documents And Source Verification
 

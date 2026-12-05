@@ -1603,7 +1603,7 @@ test.describe('page interaction audit', () => {
 		await page.route('**/api/v1/workspaces/col_123/documents/doc_1/preparation', (route) => {
 			preparations += 1;
 			return route.fulfill(
-				json({ ...processingRun(), run_id: 'run_1', scope_id: documentId, status: 'queued' })
+					json({ ...preparationState(), document_id: documentId, status: 'processing' })
 			);
 		});
 		await page.goto('http://review.lens.test/workspaces/col_123/assistant');
@@ -3010,14 +3010,8 @@ async function mockApis(page: Page) {
 				)
 			);
 		}
-		if (path === `/api/v1/workspaces/${workspaceId}/pipeline-runs`) {
-			return route.fulfill(
-				json(
-					auditState === 'processing'
-						? { workspace_id: workspaceId, count: 1, items: [processingRun()] }
-						: { workspace_id: workspaceId, count: 0, items: [] }
-				)
-			);
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/doc_2/preparation`) {
+			return route.fulfill(json(preparationState()));
 		}
 		if (path === `/api/v1/workspaces/${workspaceId}/documents/profiles`) {
 			return route.fulfill(json(documentProfiles()));
@@ -3353,29 +3347,18 @@ function processingDocument() {
 	};
 }
 
-function processingRun() {
+function preparationState() {
 	return {
-		run_id: 'run_processing',
 		workspace_id: workspaceId,
-		pipeline_name: 'document_preparation',
-		scope_type: 'document',
-		scope_id: 'doc_2',
-		mode: 'standard',
+		document_id: 'doc_2',
 		input_fingerprint: 'fingerprint-doc-2',
-		status: 'running',
-		current_node: 'paper_map',
+		status: 'processing',
+		current_stage: 'paper_map',
 		progress_percent: 40,
-		progress_detail: {
-			phase: 'paper_map',
-			message: 'Building paper map.'
-		},
+		progress_detail: { message: 'Building paper map.' },
 		errors: [],
 		warnings: [],
-		nodes: {},
-		stats: {},
-		context: {},
-		created_at: now(),
-		updated_at: now(),
+		preparation_fingerprint: null,
 		started_at: now(),
 		finished_at: null
 	};

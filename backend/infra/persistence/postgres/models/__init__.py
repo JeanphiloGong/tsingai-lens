@@ -1,9 +1,6 @@
 """PostgreSQL ORM model registry."""
 
 from infra.persistence.postgres.models.model_connection import ModelConnectionAuditORM, ModelConnectionORM
-from infra.persistence.postgres.models.execution import (
-    PipelineRunORM,
-)
 from infra.persistence.postgres.models.chat import (
     AgentOperationORM,
     AgentTaskORM,
@@ -32,7 +29,6 @@ from infra.persistence.postgres.models.training_data import (
     TrainingDataJobORM,
     SftExportRunORM,
 )
-from infra.persistence.postgres.models.evaluation import EvaluationGoldSetORM, EvaluationPredictionSnapshotORM, EvaluationRunORM
 from infra.persistence.postgres.models.finding import (
     ExperimentFindingORM,
     FindingComparisonGroupORM,
@@ -41,7 +37,6 @@ from infra.persistence.postgres.models.finding import (
 from infra.persistence.postgres.models.objective import (
     ObjectiveAnalysisORM,
     ObjectiveResearchORM,
-    ObjectiveExperimentPlanORM,
     ObjectiveExperimentSelectionORM,
     SelectionComparisonORM,
     SelectionMeasurementORM,
@@ -83,9 +78,6 @@ __all__ = [
     "TrainingDataFeedbackEventORM",
     "TrainingDataCandidateORM",
     "SftExportRunORM",
-    "EvaluationGoldSetORM",
-    "EvaluationPredictionSnapshotORM",
-    "EvaluationRunORM",
     "ExperimentComparisonMeasurementORM",
     "ExperimentComparisonORM",
     "ExperimentMeasurementResultORM",
@@ -93,10 +85,8 @@ __all__ = [
     "ExperimentalVariantORM",
     "ObjectiveAnalysisORM",
     "ObjectiveExperimentSelectionORM",
-    "ObjectiveExperimentPlanORM",
     "ObjectiveResearchORM",
     "PaperExperimentORM",
-    "PipelineRunORM",
     "ReportedInterpretationORM",
     "SelectionComparisonORM",
     "SelectionMeasurementORM",

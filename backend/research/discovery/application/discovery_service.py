@@ -1,46 +1,42 @@
+"""Workspace Objective discovery executed through a Research Work Item Task."""
+
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from asyncio import (
-    gather,
-    get_running_loop,
-    run_coroutine_threadsafe,
-    to_thread,
-    wrap_future,
-)
 from hashlib import sha256
-from threading import Lock
-from typing import Any, Callable
+from typing import Any
 
-from domain.core import ObjectiveFactSet
-from research.discovery.application import candidate_formation, input_service
-from application.core.objectives.discovery.question_formation import QUESTION_FORMATION_PROMPT_VERSION
-from application.core.objectives.discovery.paper_understanding.workflow import (
+from agent_core.repositories.agent_task_repository import AgentTaskRepository
+from research.discovery.application.paper_understanding.workflow import (
     PaperResearchMapExtractor,
 )
-from application.core.objectives.llm.structured_response import (
-    StructuredResponseClient, build_research_response_client,
+from research.discovery.application.question_formation import (
+    QUESTION_FORMATION_PROMPT_VERSION,
 )
-from research.discovery.application.input_service import PAPER_RESEARCH_MAP_POLICY_VERSION
-from pipeline.application import pipeline_run_service
-from application.source import workspace_service
-from research.discovery.domain.paper_map import PreparedDocumentInput
+from research.discovery.application.structured_response import (
+    StructuredResponseClient,
+    build_research_response_client,
+)
+from research.discovery.domain.objective import ObjectiveFactSet
+from exceptions import ResourceConflictException
 from infra.persistence.database import AsyncSessionLocal
-from repositories.objective_repository import ObjectiveRepo
+from infra.persistence.postgres.models.chat import AgentTaskORM
+from research.discovery.application import candidate_formation, input_service
+from research.discovery.application.input_service import PAPER_RESEARCH_MAP_POLICY_VERSION
+from research.discovery.domain.paper_map import PreparedDocumentInput
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
-from repositories.pipeline_run_repository import (
-    PipelineLeaseLostError,
-    PipelineRun,
-    PipelineRunJobSnapshot,
-    PipelineRunRepo,
-)
-from sqlalchemy.ext.asyncio import AsyncSession
+from research.repositories.work_item_repository import WorkItemDetail, WorkItemRepository
+from research.repositories.objective_repository import ObjectiveRepo
+from workspace.application import workspace_service
+from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
 
-ProgressCallback = Callable[[dict[str, Any]], None]
+
+work_items = WorkItemRepository()
+agent_tasks = AgentTaskRepository()
 
 
 def form_candidates(
@@ -51,7 +47,6 @@ def form_candidates(
     source_inputs,
     response_client: StructuredResponseClient,
 ) -> tuple[ObjectiveFactSet, str | None]:
-    """Turn prepared Paper Maps into source-backed candidate Objectives."""
     excerpts = candidate_formation.candidate_excerpts(paper_maps, source_inputs)
     batch = candidate_formation.propose_candidate_questions(
         workspace_id,
@@ -76,70 +71,83 @@ async def start_objective_discovery(
     document_ids: tuple[str, ...],
     *,
     user_id: str,
-) -> PipelineRun:
-    """Queue or reuse one workspace-level Objective Discovery run."""
+) -> WorkItemDetail:
+    """Create a workspace-analysis Work Item and start its discovery Task."""
     await workspace_service.get_workspace_for_user(workspace_id, user_id)
-
     document_inputs = await input_service.resolve_prepared_document_inputs(
         workspace_id,
         document_ids,
     )
-    run, _ = await pipeline_run_service.get_or_create_workspace_run(
+    scope = await work_items.accept(
         workspace_id=workspace_id,
-        pipeline_name="objective_discovery",
-        input_fingerprint=_objective_discovery_fingerprint(document_inputs),
-        context={
-            "document_inputs": [
-                {
-                    "document_id": item.document_id,
-                    "preparation_fingerprint": item.preparation_fingerprint,
-                }
-                for item in document_inputs
-            ]
-        },
+        user_id=user_id,
+        title="Discover research objectives",
+        document_ids=[item.document_id for item in document_inputs],
     )
-    return run
-
-
-async def _check_discovery_inputs(
-    db: AsyncSession, job: PipelineRunJobSnapshot
-) -> tuple[PreparedDocumentInput, ...]:
-    await PipelineRunRepo.lock_job(db, job)
-    document_inputs = tuple(
-        PreparedDocumentInput(**item) for item in job.run.context["document_inputs"]
+    detail = await work_items.begin_discovery(
+        work_item_id=scope.work_item_id,
+        user_id=user_id,
     )
-    for item in sorted(document_inputs, key=lambda item: item.document_id):
-        record = await workspace_service.get_document(
-            job.run.workspace_id, item.document_id, db=db
+    if detail.current_stage == "objectives_created":
+        return detail
+    task_id = f"task_discovery_{scope.work_item_id}"
+    created = False
+    async with AsyncSessionLocal() as db, db.begin():
+        existing = await db.scalar(
+            select(AgentTaskORM).where(AgentTaskORM.task_id == task_id)
         )
-        if (
-            record.status != "ready"
-            or record.preparation_fingerprint != item.preparation_fingerprint
-        ):
-            raise ValueError("discovery document input changed")
-    if _objective_discovery_fingerprint(document_inputs) != job.run.input_fingerprint:
-        raise ValueError("discovery policy or input changed")
-    return document_inputs
+        if existing is None:
+            created = True
+            await agent_tasks.insert_research_task(
+                db,
+                task_id=task_id,
+                work_item_id=scope.work_item_id,
+                work_item_revision=detail.revision,
+                stage="discovering_objectives",
+                action="discover_objectives",
+                initial_checkpoint={
+                    "research_state": {
+                        "stage": "discovering_objectives",
+                        "current_step": "build_paper_maps",
+                        "document_inputs": [
+                            {
+                                "document_id": item.document_id,
+                                "preparation_fingerprint": item.preparation_fingerprint,
+                            }
+                            for item in document_inputs
+                        ],
+                    }
+                },
+            )
+    if created:
+        asyncio.create_task(
+            execute_objective_discovery(
+                task_id=task_id,
+                work_item_id=scope.work_item_id,
+                work_item_revision=detail.revision,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                document_inputs=document_inputs,
+            )
+        )
+    return detail
 
 
-async def execute_objective_discovery_job(
-    job: PipelineRunJobSnapshot, *, client: StructuredResponseClient | None = None
-) -> PipelineRun:
-    run_id = job.run.run_id
-    workspace_id = job.run.workspace_id
-    pending_progress_updates: list[Any] = []
-    progress_callback = _build_discovery_progress_callback(
-        job, pending_progress_updates
-    )
+async def execute_objective_discovery(
+    *,
+    task_id: str,
+    work_item_id: str,
+    work_item_revision: int,
+    workspace_id: str,
+    user_id: str,
+    document_inputs: tuple[PreparedDocumentInput, ...],
+    client: StructuredResponseClient | None = None,
+) -> None:
     owns_client = client is None
     try:
-        async with AsyncSessionLocal() as db, db.begin():
-            document_inputs = await _check_discovery_inputs(db, job)
-            await pipeline_run_service.update_run(
-                run_id, job=job, db=db, current_node="paper_map", progress_percent=5
-            )
         source_inputs = await input_service.load_source_inputs(
-            workspace_id, document_inputs=document_inputs
+            workspace_id,
+            document_inputs=document_inputs,
         )
         if client is None:
             client = await build_research_response_client()
@@ -148,134 +156,69 @@ async def execute_objective_discovery_job(
             document_inputs=document_inputs,
             source_inputs=source_inputs,
             paper_map_extractor=PaperResearchMapExtractor(client),
-            progress_callback=progress_callback,
         )
         async with AsyncSessionLocal() as db, db.begin():
-            await _check_discovery_inputs(db, job)
             for paper_map in paper_maps:
                 await PaperMapRepo.replace(workspace_id, paper_map, db=db)
-        candidate_task = asyncio.create_task(
-            to_thread(
-                form_candidates,
-                workspace_id,
-                document_inputs=document_inputs,
-                paper_maps=paper_maps,
-                source_inputs=source_inputs,
-                response_client=client,
-            )
+        facts, abstention_reason = await asyncio.to_thread(
+            form_candidates,
+            workspace_id,
+            document_inputs=document_inputs,
+            paper_maps=paper_maps,
+            source_inputs=source_inputs,
+            response_client=client,
+        )
+        checkpoint = {
+            "research_state": {
+                "stage": "discovering_objectives",
+                "current_step": "objectives_ready",
+                "document_inputs": [
+                    {
+                        "document_id": item.document_id,
+                        "preparation_fingerprint": item.preparation_fingerprint,
+                    }
+                    for item in document_inputs
+                ],
+                "objective_count": len(facts.research_objectives),
+                "abstention_reason": abstention_reason,
+            }
+        }
+        await agent_tasks.complete_research_task(
+            task_id=task_id,
+            checkpoint=checkpoint,
+        )
+        await work_items.materialize_discovery(
+            work_item_id=work_item_id,
+            user_id=user_id,
+            task_id=task_id,
+            expected_revision=work_item_revision,
+            facts=facts,
+        )
+    except Exception:
+        logger.exception("Objective discovery failed work_item_id=%s", work_item_id)
+        await agent_tasks.complete_research_task(
+            task_id=task_id,
+            checkpoint={
+                "research_state": {
+                    "stage": "discovering_objectives",
+                    "current_step": "failed",
+                    "error_code": "research_discovery_failed",
+                }
+            },
+            status="failed",
         )
         try:
-            facts, abstention_reason = await asyncio.shield(candidate_task)
-        except asyncio.CancelledError:
-            await asyncio.gather(candidate_task, return_exceptions=True)
-            raise
-        await _flush_progress_updates(pending_progress_updates)
-        async with AsyncSessionLocal() as db, db.begin():
-            await _check_discovery_inputs(db, job)
-            await ObjectiveRepo.replace(workspace_id, facts, db=db)
-            return await pipeline_run_service.finish_run(
-                run_id,
-                job=job,
-                db=db,
-                status="completed",
-                current_node="objectives_ready",
-                progress_percent=100,
-                progress_detail={
-                    "phase": "objectives_ready",
-                    "unit": "documents",
-                    "current": len(document_inputs),
-                    "total": len(document_inputs),
-                    "message": "Candidate research questions are ready for review.",
-                    "objective_count": len(facts.research_objectives),
-                    "abstention_reason": abstention_reason,
-                    "incomplete_coverage_document_ids": [
-                        paper_map.document_id
-                        for paper_map in paper_maps
-                        if not paper_map.coverage_complete
-                    ],
-                },
+            await work_items.mark_failed(
+                work_item_id=work_item_id,
+                user_id=user_id,
+                expected_revision=work_item_revision,
+                reason="research_discovery_failed",
             )
-    except PipelineLeaseLostError:
-        raise
-    except Exception as exc:
-        logger.exception("Objective discovery failed run_id=%s", run_id)
-        await _flush_progress_updates(pending_progress_updates)
-        async with AsyncSessionLocal() as db, db.begin():
-            return await pipeline_run_service.finish_run(
-                run_id,
-                job=job,
-                db=db,
-                status="failed",
-                current_node="failed",
-                errors=[str(exc)],
-                progress_detail={
-                    "phase": "failed",
-                    "unit": "documents",
-                    "message": "Research question formation failed. Retry it.",
-                },
-            )
+        except Exception:
+            logger.exception("Failed to mark discovery Work Item failed work_item_id=%s", work_item_id)
     finally:
-        try:
-            await _flush_progress_updates(pending_progress_updates)
-        finally:
-            if owns_client and client is not None:
-                client.client.close()
-
-
-def _build_discovery_progress_callback(
-    job: PipelineRunJobSnapshot,
-    pending_updates: list[Any],
-) -> ProgressCallback:
-    loop = get_running_loop()
-    progress_lock = Lock()
-    last_percent = 5
-
-    async def persist_progress(
-        phase: str, percent: int, detail: dict[str, Any]
-    ) -> None:
-        async with AsyncSessionLocal() as db, db.begin():
-            await pipeline_run_service.update_run(
-                job.run.run_id,
-                job=job,
-                db=db,
-                current_node=phase,
-                progress_percent=percent,
-                progress_detail=detail,
-            )
-
-    def update(progress: dict[str, Any]) -> None:
-        nonlocal last_percent
-        current = _safe_progress_int(progress.get("current"))
-        total = _safe_progress_int(progress.get("total"))
-        phase = str(progress.get("phase") or "running")
-        fraction = (
-            max(0.0, min(1.0, current / total))
-            if current is not None and total
-            else 0.0
-        )
-        if phase.startswith("paper_"):
-            percent = 5 + round(60 * fraction)
-        elif phase.startswith("objective_discovery"):
-            percent = 70 + round(25 * fraction)
-        else:
-            percent = 10 + round(85 * fraction)
-        with progress_lock:
-            last_percent = max(last_percent, min(95, percent))
-            pending_updates.append(
-                run_coroutine_threadsafe(
-                    persist_progress(phase, last_percent, dict(progress)), loop
-                )
-            )
-
-    return update
-
-
-async def _flush_progress_updates(pending_updates: list[Any]) -> None:
-    if pending_updates:
-        await gather(
-            *(wrap_future(item) for item in pending_updates),
-            return_exceptions=True,
-        )
+        if owns_client and client is not None:
+            client.client.close()
 
 
 def _objective_discovery_fingerprint(
@@ -300,8 +243,8 @@ def _objective_discovery_fingerprint(
     ).hexdigest()
 
 
-def _safe_progress_int(value: Any) -> int | None:
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
+__all__ = [
+    "execute_objective_discovery",
+    "form_candidates",
+    "start_objective_discovery",
+]

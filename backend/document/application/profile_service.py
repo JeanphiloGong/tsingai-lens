@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from repositories.workspace_repository import StoredWorkspace
+from workspace.repositories.workspace_repository import StoredWorkspace
 
 import asyncio
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from document.application.profile_extraction import DOCUMENT_PROFILE_PROMPT_VERSION, DocumentProfileModelOutput, DocumentProfileExtractor
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.domain.profile import (
     DocumentProfile,
     summarize_document_profile_workspace,

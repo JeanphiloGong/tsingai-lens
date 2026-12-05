@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from agent_core.tools.registry import ToolExecutionContext, ToolSpec
-from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from research.application.results.finding_synthesis_proposal_contract import (
     FindingSynthesisArguments,
     finding_synthesis_data,

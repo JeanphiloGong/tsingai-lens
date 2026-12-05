@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from application.core.objectives.discovery.paper_understanding.paper_map_outputs import (
+from research.discovery.application.paper_understanding.paper_map_outputs import (
     PaperMapRelationshipModelOutput,
     PaperMapStudyModelOutput,
 )

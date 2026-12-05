@@ -1,239 +1,64 @@
-# Backend Persistence Model
+# Persistence Model
 
-## Purpose
+## Current ownership
 
-This document defines the current maintained storage identities. The model is
-intentionally current-state-first: old workspace build snapshots and their data
-are not migrated, read, or retained through compatibility paths.
+The database keeps current Workspace membership, one preparation aggregate per
+Document, Work Item execution state, and immutable research revisions.
 
-## Storage Rule
+    Workspace
+      -> Document
+         -> DocumentPreparation
+            -> Source artifact
+            -> DocumentProfile
+            -> Paper Map
 
-| Data | Authority | Rule |
-| --- | --- | --- |
-| Structured product state | PostgreSQL | Read and write only through explicit repositories. |
-| Uploaded and extracted bytes | Object storage | Store immutable bytes; PostgreSQL stores identity and integrity metadata. |
-| Parser/model scratch | Local runtime paths | Disposable and never a product read authority. |
-| Schema | Alembic | Startup does not create or infer tables. |
+    WorkspaceAnalysis Work Item
+      -> Discovery Agent Task
+      -> Candidate Objective
+      -> ObjectiveResearch Work Item
+         -> Agent Tasks
+         -> PaperExperiment revisions
+         -> ObjectiveExperimentSelection
+         -> ComparisonGroup
+         -> Finding
 
-## External Identity Boundary
+The real preparation state is document_preparations. It is keyed by
+document_id and stores the current Source/Profile/Paper Map sections together
+with status, current_stage, progress, warnings, errors, input fingerprint,
+completed preparation fingerprint, and attempt timestamps. The documents table
+keeps uploaded-file identity and storage metadata. It does not own the
+preparation lifecycle.
 
-The sibling user-service owns user accounts, password hashes and sessions.
-Lens resolves the `lens_session` cookie through mTLS gRPC and uses the trusted
-`user_id` to enforce research resource ownership. Business/audit user IDs stay
-local, without foreign keys to the identity database. Migration `20261104_0099`
-removes the former local identity tables; existing data requires a verified
-account import and backup before cutover.
+## Document preparation
 
-## Domain Ownership
+POST /workspaces/{workspace_id}/documents/{document_id}/preparation verifies
+ownership, creates or reuses the row, and starts an in-process asyncio task.
+The task updates the same row as it parses Source, extracts references, builds
+the Profile, and reaches ready. A retry starts a new attempt after checking
+the current file and model fingerprints. There is no preparation run table,
+worker claim, lease, or external queue.
 
-```text
-Workspace
-  -> Documents
+Source and Profile repositories write their sections in the same
+document_preparations aggregate. A Source-only update cannot relabel a
+Profile, and a Profile update cannot relabel the Source fingerprint. Paper Map
+is a lazy Research discovery artifact that is reused only when its input
+fingerprint still matches the preparation row.
 
-Document
-  -> current DocumentPreparation (Source + Profile + optional PaperMap)
+## Research execution
 
-PipelineRun
-  -> technical execution history for a Workspace or Document scope
-  -> nested node telemetry
+A Research Work Item owns the user-visible scope and revision. Each model
+execution is an Agent Task associated with that Work Item. Task checkpoints and
+operations belong to Agent Task persistence. Research application code validates
+the completed checkpoint and atomically writes PaperExperiment, Selection,
+ComparisonGroup, and Finding revisions plus Work Item revision links.
 
-Objective discovery
-  -> current selected PreparedDocumentInputs
-  -> ResearchObjectives
+Work Item status and current stage describe research progress. Model retries,
+JSON repair, token limits, and provider failures remain Agent runtime outcomes
+and do not create scientific records.
 
-ResearchObjective
-  -> Research Work Items
-     -> Objective discovery
-     -> PaperExperiment revisions
-     -> ObjectiveExperimentSelections
-     -> optional ComparisonGroups
-     -> Findings and Research Plans
-```
+## Historical migrations
 
-### Workspace and Document
-
-`Workspace` is identified by `workspace_id` and belongs to one user. It owns
-current Document membership. A Document is identified by `document_id`; its
-filename, storage key, SHA-256, media type, status, size, and workspace order
-live on the Document record. Parser provenance and the Source fingerprint live
-in the Source section of the current `DocumentPreparation` row. Profile
-version, Source/profile fingerprints, and profile generation time live in its
-Profile section. The domain-level preparation fingerprint is derived from the
-current profile fingerprint.
-
-There is no public WorkspaceDocument membership object and no DocumentVersion
-aggregate. A Document is the current paper in the Workspace.
-
-The Workspace row also owns the current discovery selection through
-`discovery_ready`, `discovery_document_inputs`, `discovery_objective_ids`,
-`discovery_study_dispositions`, and `discovery_updated_at`. This state is
-replaced as one workspace-local result; it is not a separate discovery
-aggregate or historical snapshot.
-
-### Document preparation
-
-Source, Profile, and Paper Map sections belong to one `document_id` and
-cascade when that Document is deleted. They share one current preparation
-identity and deletion boundary.
-
-`DocumentPreparation` stores one complete format-neutral parsed artifact and
-its Profile and Paper Map results in named JSON sections. The envelope can
-represent PDF pages, DOCX sections, and XLSX sheets without adding a new
-relational table family for each format.
-
-Preparation uses a dependency chain rather than one all-or-nothing cache key:
-
-```text
-Source fingerprint
-  = SHA-256(document SHA-256 + parser version)
-
-Profile fingerprint
-  = SHA-256(Source fingerprint + Profile version)
-
-Preparation fingerprint
-  = Profile fingerprint
-```
-
-Changing Paper Map logic reuses Source and Profile because Paper Maps are built
-by Objective work. Changing Profile logic reuses Source; changing document bytes
-or parser logic invalidates all dependent preparation stages. The preparation
-fingerprint identifies the exact ready Source/Profile state used by discovery or
-analysis. The Profile section of the preparation row stores the complete Paper Map, including its
-`input_fingerprint`, `map_version`, and `generated_at`, in one navigation
-payload. The input fingerprint contains the preparation fingerprint plus the
-current Paper Map policy and prompt versions. These values are not user-visible
-versions and do not create a snapshot hierarchy.
-
-### Pipeline Run
-
-`pipeline_runs` stores observable technical execution history in one row per
-invocation. Indexed columns carry `workspace_id`, `pipeline_name`,
-`scope_type`, `scope_id`, `input_fingerprint`, mode, status, and searchable
-timestamps. `record_json` carries the complete validated run snapshot,
-including current node, progress, nested node telemetry, warnings, errors,
-statistics, timestamps, context, and retry lineage. It does not own scientific
-artifacts or filesystem output paths.
-
-A partial unique index permits at most one queued or running run for one
-`(pipeline_name, scope_type, scope_id)` tuple. A repeated Document preparation
-request receives the active run. A completed Document run can be reused only
-if its input fingerprint equals the current requested fingerprint. Objective
-discovery reuses an active Workspace run but a later completed discovery does
-not suppress a new explicit discovery request.
-
-### Objective discovery
-
-The current candidate-discovery result is stored on `workspaces` in the
-`discovery_*` fields. It includes ordered `document_inputs`, each containing:
-
-```json
-{
-  "document_id": "doc_...",
-  "preparation_fingerprint": "..."
-}
-```
-
-Discovery replacement changes the current candidates for that Workspace. It
-does not create a Workspace snapshot or duplicate preparation aggregates.
-
-### Objective analysis
-
-Objective identity is `(workspace_id, objective_id)`. Analysis identity is
-that pair plus positive `analysis_version`.
-
-Every analysis freezes its selected `document_inputs`. Before reading Source,
-the service verifies that every Document is still ready and still has the same
-fingerprint. A mismatch is stale input and blocks the run. This prevents one
-analysis from reading Source from a different preparation than it recorded.
-
-Research Work Items own the user-visible stage and Task lineage. The automatic
-path writes immutable PaperExperiment revisions and explicit
-ObjectiveExperimentSelections. A later supplement or correction creates a
-successor revision. It never mutates the revision used by an earlier Finding.
-Optional ComparisonGroups organize selections only when a cross-paper question
-requires them. Objective analysis rows remain execution metadata and revision
-pointers for the result graph.
-
-Public experiment results read fixed PaperExperiment revisions, Selections,
-ComparisonGroups, Findings, and Research Plans. Source references remain on the
-paper-local facts and comparison records that use them. A reader can project
-those references into a citation or evidence card.
-
-Migration `0117` removes excerpt-only snapshots and their review records. PaperExperiment revisions and their fixed selection links survive the migration.
-
-Retry creates another `analysis_version`. Only a complete succeeded version may
-become published. Failure leaves the prior published pointer unchanged.
-
-## Relational Backbone
-
-```mermaid
-erDiagram
-    USER ||--o{ COLLECTION : owns
-    COLLECTION ||--o{ DOCUMENT : contains
-    COLLECTION ||--o{ PIPELINE_RUN : executes
-    DOCUMENT }o..o{ PIPELINE_RUN : logical_scope
-    DOCUMENT ||--o| DOCUMENT_PREPARATION : has_current
-    DOCUMENT_PREPARATION ||--o| SOURCE_SECTION : embeds
-    DOCUMENT_PREPARATION ||--o| PROFILE_SECTION : embeds
-    DOCUMENT_PREPARATION ||--o| PAPER_MAP_CACHE : embeds
-    COLLECTION ||--o| DISCOVERY_STATE : embeds
-    COLLECTION ||--o{ RESEARCH_OBJECTIVE : frames
-    RESEARCH_OBJECTIVE ||--o{ OBJECTIVE_ANALYSIS : retries
-    OBJECTIVE_ANALYSIS ||--o{ PAPER_EXPERIMENT : produces
-    OBJECTIVE_ANALYSIS ||--o{ OBJECTIVE_EXPERIMENT_SELECTION : selects
-    PAPER_EXPERIMENT ||--o{ OBJECTIVE_EXPERIMENT_SELECTION : fixed_revision
-    OBJECTIVE_EXPERIMENT_SELECTION ||--o{ FINDING_SELECTION : supports
-    COMPARISON_GROUP ||--o{ FINDING_COMPARISON_GROUP : supports
-    OBJECTIVE_ANALYSIS ||--o{ FINDING : publishes
-```
-
-## Replacement And Deletion
-
-- Re-preparing a Document replaces the relevant Source/Profile sections of its
-  current preparation row only after the owning step succeeds; a later
-  Objective operation rebuilds the embedded Paper Map cache when its
-  fingerprint is stale. Pipeline Run history remains observable.
-- Uploading another Document adds a peer and does not touch prepared peers.
-- Deleting a Workspace cascades its Documents, prepared artifacts, Pipeline Runs,
-  Objectives, analyses, and downstream records.
-- The destructive current-model migrations drop old workspace-build,
-  active-build, artifact-version, workspace-projection, persisted paper-fact,
-  and comparison tables before creating the current model. Migration
-  `20260908_0043` backfills the consolidated Source aggregate from the retired
-  normalized Source tables before dropping them; migration `20260908_0044`
-  moves preparation provenance to artifact ownership. Migration
-  `20260908_0045` backfills the former Task history into `pipeline_runs` and
-  removes `tasks` and `task_stages`; `20260908_0047`-`0053` merge lifecycle-local
-  Paper Map, Chat result, analysis-intermediate, discovery, evaluation child,
-  and redundant Source/count storage; `0054` merges current document
-  preparation artifacts and `0055` merges public Objective result records.
-  Revisions `20260924_0066`-`20260924_0070` add the immutable experiment,
-  selection, comparison-group, and Finding graph. Revisions
-  `20260924_0071`-`20260924_0074` add the historical feedback workbench aggregates, and
-  `20260924_0075` classifies retired per-document checkpoints for manual review.
-
-## Research Execution Leases
-
-Preparation and discovery use the existing Pipeline Run; automatic analysis
-uses the existing Objective analysis version. Claimed repository snapshots pair
-these values with execution ownership. Each stage commits its results and job
-state in a short shared transaction after checking the lease and fixed inputs.
-A failed later analysis preserves the previous published result. Lease metadata
-stays outside scientific domain models and HTTP responses.
-
-Column and index definitions belong to [the database catalog](database.md#research-execution-leases).
-Process commands and shutdown behavior belong to [the worker entry points](../../scripts/README.md#research-workers).
-
-## Implementation Boundary
-
-Repositories map domain records directly to SQLAlchemy rows. Do not add a
-generic repository, build selector, compatibility facade, dual read/write,
-runtime table detection, or JSON fallback. A contract change updates the owning
-domain record, repository, application caller, API schema, and tests together.
-
-## Related Authorities
-
-- [`overview.md`](overview.md)
-- [`../specs/api.md`](../specs/api.md)
-- [`../../infra/persistence/README.md`](../../infra/persistence/README.md)
-- [`../../../docs/contracts/research-objective-workspace-contract.md`](../../../docs/contracts/research-objective-workspace-contract.md)
+Earlier Alembic revisions contain retired tables and data transformations.
+They remain in the migration chain so existing databases can upgrade safely.
+The current head drops the retired pipeline_runs table. No current ORM,
+repository, route, worker, or browser client reads that table.

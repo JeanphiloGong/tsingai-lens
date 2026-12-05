@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from document.application.profile_extraction import DocumentProfileModelOutput
-from application.core.objectives.discovery.paper_understanding.paper_map_results import (
+from research.discovery.application.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
 )
 

@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext, ToolSpec
-from domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 
 
 class ReadArguments(BaseModel):

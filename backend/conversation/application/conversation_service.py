@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from conversation.application.source_context import canonical_source_contexts
-from domain.chat.source_context import ChatSourceContext
+from agent_core.domain.chat.source_context import ChatSourceContext
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from conversation.repositories.conversation_repository import (
     ConversationRepository,

@@ -1,6 +1,15 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import ResearchProgress from './ResearchProgress.svelte';
+
+vi.mock('$app/stores', () => ({
+	page: {
+		subscribe(run: (value: { url: URL }) => void) {
+			run({ url: new URL('http://localhost/workspaces/col_123/assistant') });
+			return () => undefined;
+		}
+	}
+}));
 
 it('keeps retry counts in expanded progress while the main line stays brief', async () => {
 	const screen = render(ResearchProgress, {
@@ -66,7 +75,7 @@ it('keeps actual document and passage visible without a generated research plan'
 	expect(screen.container.querySelector('.progress-plan')).toBeNull();
 	await expect
 		.element(screen.getByRole('link', { name: /Open source location|打开原文位置/ }))
-		.toHaveAttribute('href', reading.href);
+			.toHaveAttribute('href', reading.href + '&return_to=%2Fworkspaces%2Fcol_123%2Fassistant');
 	await screen.rerender({
 		progress: {
 			phase: 'tools',

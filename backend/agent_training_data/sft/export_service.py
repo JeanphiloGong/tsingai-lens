@@ -8,8 +8,8 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from infra.persistence.file import object_store
-from repositories.sft_export_repository import sft_export_repository
-from repositories.training_data_candidate_repository import (
+from agent_training_data.repositories.sft_export_repository import sft_export_repository
+from agent_training_data.repositories.training_data_candidate_repository import (
     training_data_candidate_repository,
 )
 

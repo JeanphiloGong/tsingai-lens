@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from domain.chat import ChatMessageRole, ToolResultStatus
+from agent_core.domain.chat import ChatMessageRole, ToolResultStatus
 
 from dataclasses import asdict, replace
 import json
 import pytest
-from domain.chat import ChatToolRequest
+from agent_core.domain.chat import ChatToolRequest
 
-from domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext, ChatToolResult
+from agent_core.domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext, ChatToolResult
 
 from agent_core.context.builder import ChatContextBuilder
 from agent_core.application.model import ModelResponseError

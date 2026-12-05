@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Literal
 
-from application.core.objectives import property_matching
-from application.core.objectives.domain_knowledge.registry import MaterialMatchQuality
-from domain.core import PaperResearchMap
+from research.analysis_selection.application import property_matching
+from research.analysis_selection.domain_knowledge.registry import MaterialMatchQuality
+from research.discovery.domain import PaperResearchMap
 from research.domain.objective import ResearchObjective
 
 

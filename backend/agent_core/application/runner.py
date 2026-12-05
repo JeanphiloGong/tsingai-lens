@@ -18,7 +18,7 @@ from agent_core.domain.models import (
 )
 from agent_core.application.model import ModelTurn
 from agent_core.application.execution_events import operation_activity
-from domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 
 
 @dataclass(frozen=True)

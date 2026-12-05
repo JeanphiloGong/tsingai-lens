@@ -10,7 +10,9 @@
 		Wrench
 	} from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/stores';
 	import type { TaskTranscriptEntry } from '$lib/agent/api';
+	import { withChatReturnTo } from '$lib/document/source-context';
 	import { capabilityName } from '$lib/research/capabilityPresentation';
 	import { taskTranscriptRows } from '$lib/research/conversationPresentation';
 	import { t } from '../../../_shared/i18n';
@@ -21,6 +23,9 @@
 	export let live: boolean;
 
 	$: rows = taskTranscriptRows(entries);
+	$: returnTo = $page.url.pathname.endsWith('/assistant')
+		? `${$page.url.pathname}${$page.url.search}`
+		: '';
 	$: steps = rows.filter((row) => row.kind === 'tool').length;
 	$: failed = rows.some(
 		(row) => row.kind === 'error' || (row.kind === 'tool' && row.result?.kind === 'error')
@@ -143,8 +148,10 @@
 													/>{/if}
 												{artifact.title}
 											{/snippet}
-											{#if artifact.href}<a href={resolve(artifact.href as `/workspaces/${string}`)}
-													>{@render resource()}</a
+											{#if artifact.href}<a
+													href={resolve(
+														withChatReturnTo(artifact.href, returnTo) as `/workspaces/${string}`
+													)}>{@render resource()}</a
 												>{:else}{@render resource()}{/if}
 											{#if artifact.page != null}<small
 													>{$t('researchAgent.resource.page', {

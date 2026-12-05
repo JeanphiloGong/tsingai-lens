@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from domain.core.scientific_fact import (
+from research.domain.scientific_fact import (
     ScientificAttribute,
     ScientificVariable,
 )
@@ -19,7 +19,7 @@ from typing import (
 )
 import unicodedata
 
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     PAPER_EXPERIMENT_DESIGN_TYPES,
     MEASUREMENT_RESULT_KINDS,
     COMPARISON_BASIS,

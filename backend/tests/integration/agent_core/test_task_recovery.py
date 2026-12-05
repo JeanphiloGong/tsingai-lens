@@ -10,7 +10,7 @@ from agent_core.application.agent_task_execution import AgentTaskExecution
 from agent_core.domain.models import Operation
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from agent_core.application.model import ModelTurn
-from domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
 from infra.persistence.postgres.models.workspace import WorkspaceORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM

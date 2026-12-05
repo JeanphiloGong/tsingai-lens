@@ -6,17 +6,12 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from agent_core.tools.registry import (
-    ToolExecutionContext,
-    ToolSpec,
-)
-from application.source import workspace_service
-from repositories.workspace_repository import StoredDocument
-from pipeline.application import pipeline_run_service
-from pipeline.application.pipeline_run_service import document_preparation_error_message
-from repositories.pipeline_run_repository import PipelineRunSummary
-from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
+from agent_core.tools.registry import ToolExecutionContext, ToolSpec
+from workspace.application import workspace_service
+from document.repositories.document_repository import DocumentRepo
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from pydantic import BaseModel, ConfigDict
+from workspace.repositories.workspace_repository import StoredDocument
 
 _VISIBLE_WARNING_LIMIT = 8
 _VISIBLE_FAILURE_LIMIT = 8
@@ -50,45 +45,22 @@ class InspectResearchProcessCapability:
             context.workspace_id,
             context.user_id,
         )
-        runs = await pipeline_run_service.list_runs(
-            user_id=context.user_id,
-            workspace_id=context.workspace_id,
-            limit=200,
-            offset=0,
-        )
-        latest_by_document: dict[str, PipelineRunSummary] = {}
-        for run in runs:
-            if run.scope_type != "document":
-                continue
-            document_id = run.scope_id
-            if document_id and document_id not in latest_by_document:
-                latest_by_document[document_id] = run
-
         documents = workspace.documents
-        records = tuple(
-            self._document_record(document, latest_by_document)
+        states = {
+            str(document.document.document_id): await DocumentRepo.read_preparation(
+                context.workspace_id,
+                str(document.document.document_id),
+            )
             for document in documents
-        )
+        }
+        records = tuple(self._document_record(document, states) for document in documents)
         counts = Counter(record["status"] for record in records)
         warnings = self._bounded_texts(
-            (
-                warning
-                for run in latest_by_document.values()
-                for warning in run.warnings
-            ),
+            (warning for state in states.values() for warning in state.warnings),
             limit=_VISIBLE_WARNING_LIMIT,
         )
         failures = self._bounded_texts(
-            (
-                error
-                for run in latest_by_document.values()
-                if run.current_node != "interrupted"
-                for error in (
-                    [document_preparation_error_message(run.current_node)]
-                    if run.pipeline_name == "document_preparation" and run.errors
-                    else run.errors
-                )
-            ),
+            (error for state in states.values() for error in state.errors),
             limit=_VISIBLE_FAILURE_LIMIT,
         )
         return ChatToolResult(
@@ -101,7 +73,7 @@ class InspectResearchProcessCapability:
                     "document_count": len(records),
                     "counts": {
                         status: counts.get(status, 0)
-                        for status in ("stored", "processing", "ready", "failed")
+                        for status in ("stored", "processing", "ready", "partial_success", "failed")
                     },
                     "documents": list(records),
                     "objective_discovery_started": False,
@@ -122,36 +94,16 @@ class InspectResearchProcessCapability:
     @staticmethod
     def _document_record(
         document: StoredDocument,
-        latest_by_document: Mapping[str, PipelineRunSummary],
+        states: Mapping[str, Any],
     ) -> dict[str, Any]:
         document_id = str(document.document.document_id or "")
-        run = latest_by_document.get(document_id)
-        document_status = str(document.status or "stored")
-        run_status = run.status if run is not None else ""
-        interrupted = (
-            run_status == "failed"
-            and run.current_node == "interrupted"
-        )
-        status = (
-            document_status
-            if interrupted
-            else {
-                "queued": "processing",
-                "running": "processing",
-                "completed": "ready",
-                "partial_success": "ready",
-                "failed": "failed",
-            }.get(run_status, document_status)
-        )
+        state = states[document_id]
         return {
             "document_id": document_id,
             "filename": str(document.document.filename or "")[:300],
-            "status": status,
-            "run_id": run.run_id if run is not None else None,
-            "stage": run.current_node if run is not None else None,
-            "progress_percent": (
-                run.progress_percent if run else 0
-            ),
+            "status": state.status,
+            "stage": state.current_stage,
+            "progress_percent": state.progress_percent,
         }
 
     @staticmethod
@@ -170,9 +122,7 @@ class InspectResearchProcessCapability:
 
     @staticmethod
     def _bounded_texts(values: Any, *, limit: int) -> tuple[str, ...]:
-        return tuple(text[:500] for value in values if (text := str(value).strip()))[
-            :limit
-        ]
+        return tuple(text[:500] for value in values if (text := str(value).strip()))[:limit]
 
 
 __all__ = [

@@ -8,10 +8,10 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
-from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
-from domain.core.finding import Finding
+from research.domain.comparison_group import ComparisonGroup, ComparisonGroupMember
+from research.domain.finding import Finding
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,
     ExperimentMeasurementResult,
@@ -19,7 +19,7 @@ from domain.core.paper_experiment import (
     PaperExperimentRevision,
 )
 from research.domain.objective import ResearchObjective
-from domain.core.scientific_fact import ScientificAttribute, ScientificContext
+from research.domain.scientific_fact import ScientificAttribute, ScientificContext
 
 _ATTRIBUTION_RANK = {
     "isolated_effect": 0,

@@ -51,7 +51,7 @@ context.
 - An absent published version shows an empty result state.
 - A missing fixed analysis projection shows a retryable error.
 - Task execution progress comes from persisted Work Item events.
-- Document preparation progress comes from persisted Pipeline Run state.
+- Document preparation progress comes from persisted Document Preparation state.
 
 The browser contract remains same-origin and is implemented through the shared
 request helpers in frontend/src/routes/_shared.

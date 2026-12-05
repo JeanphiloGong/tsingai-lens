@@ -18,18 +18,18 @@ from research.agent.capabilities.paper_experiment_authoring import (
     PaperExperimentRevisionToolRequest,
     ProposePaperExperimentDraftCapability,
 )
-from application.core.objectives import paper_experiment_authoring_service
+from research.application.authoring import paper_experiment_authoring_service
 from research.application.results.paper_experiment_contract import (
     PaperExperimentDraftValidationError,
 )
-from domain.chat import (
+from agent_core.domain.chat import (
     ChatMessage,
     ChatMessageRole,
     ChatToolRequest,
     ChatToolResult,
     ToolResultStatus,
 )
-from domain.core.paper_experiment import PaperExperimentRevision
+from research.domain.paper_experiment import PaperExperimentRevision
 from pydantic import ValidationError
 
 pytestmark = pytest.mark.anyio
@@ -514,7 +514,7 @@ async def test_write_saves_paper_experiment_without_objective_analysis(
     writer = _Writer()
     transactions = _TransactionFactory()
     monkeypatch.setattr(
-        "application.core.objectives.paper_experiment_authoring_service.AsyncSessionLocal",
+        "research.application.authoring.paper_experiment_authoring_service.AsyncSessionLocal",
         transactions,
     )
     paper_experiment_authoring_service.workspace_service = _WorkspaceService()

@@ -13,7 +13,7 @@ from uuid import uuid4
 from document.domain.document import Document
 from exceptions import RequestInvalidException, ResourceConflictException
 from infra.source.ingestion.upload_validation import validate_upload
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     DocumentContentAlreadyExists,
     StoredDocument,
 )
@@ -23,8 +23,8 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-from application.source import workspace_service
-from repositories.workspace_repository import WorkspaceRepo
+from workspace.application import workspace_service
+from workspace.repositories.workspace_repository import WorkspaceRepo
 
 
 async def add_document(

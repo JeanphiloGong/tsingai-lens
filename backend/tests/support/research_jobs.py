@@ -1,9 +1,7 @@
 """Real repository claims and short transactions for scientific persistence fixtures."""
 
-from datetime import timedelta
-from infra.persistence import database
 from document.repositories.profile_repository import ProfileRepo
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.domain.profile import DocumentProfile
 
 
@@ -40,29 +38,3 @@ async def claim_analysis_fixture(
 
 def analysis_job_fixture(repository, workspace_id, objective_id, analysis_version):
     return repository._fixture_jobs[(workspace_id, objective_id, analysis_version)]
-
-
-async def update_pipeline_fixture(repository, run):
-    job = await pipeline_job_fixture(repository, run.run_id)
-    async with database.AsyncSessionLocal() as db, db.begin():
-        return await repository.update_run(run, job=job, db=db)
-
-
-async def pipeline_job_fixture(repository, run_id):
-    jobs = getattr(repository, "_fixture_pipeline_jobs", {})
-    if run_id in jobs:
-        return jobs[run_id]
-    async with database.AsyncSessionLocal() as db, db.begin():
-        run = await repository.read_run(run_id, db=db)
-    claim = (
-        repository.claim_next_document_preparation_job
-        if run.pipeline_name == "document_preparation"
-        else repository.claim_next_objective_discovery_job
-    )
-    job = await claim(
-        worker_id="pipeline-fixture", lease_duration=timedelta(seconds=300)
-    )
-    assert job.run.run_id == run_id
-    jobs[run_id] = job
-    repository._fixture_pipeline_jobs = jobs
-    return job

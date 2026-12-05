@@ -7,7 +7,7 @@ from dataclasses import replace
 from time import monotonic
 from typing import Any
 
-from application.core.objectives.discovery.paper_understanding.workflow import (
+from research.discovery.application.paper_understanding.workflow import (
     PaperResearchMapExtractor,
 )
 from research.discovery.application.paper_map_aggregation import (

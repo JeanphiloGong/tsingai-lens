@@ -7,11 +7,11 @@ from typing import Any
 from types import SimpleNamespace
 
 from document.application.profile_extraction import DocumentProfileModelOutput
-from application.core.objectives.discovery.paper_understanding.paper_map_outputs import (
+from research.discovery.application.paper_understanding.paper_map_outputs import (
     ExperimentalPaperMapModelOutput,
     ReviewPaperMapModelOutput,
 )
-from application.core.objectives.discovery.paper_understanding.paper_map_results import (
+from research.discovery.application.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
 )
 from tests.support.objective_extractor import paper_research_map_scope_outputs

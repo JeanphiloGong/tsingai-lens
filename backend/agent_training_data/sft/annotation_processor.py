@@ -5,10 +5,10 @@ from __future__ import annotations
 from agent_training_data.sft.annotation import decide
 from agent_training_data.sft.model import AnnotationCall, annotate
 from agent_training_data.sft.prompts import ANNOTATION_SYSTEM_PROMPT, build_annotation_prompt
-from repositories.training_data_annotation_repository import (
+from agent_training_data.repositories.training_data_annotation_repository import (
     training_data_annotation_repository,
 )
-from repositories.training_data_candidate_repository import training_data_candidate_repository
+from agent_training_data.repositories.training_data_candidate_repository import training_data_candidate_repository
 
 
 async def process_annotation_job(db, *, job, model_call: AnnotationCall) -> None:

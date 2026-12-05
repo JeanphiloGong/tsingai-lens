@@ -238,7 +238,14 @@
 	}
 
 	beforeNavigate(({ to, cancel }) => {
-		if (to?.url.pathname === `/workspaces/${workspaceId}/assistant` && !to.url.search) {
+		const returnTo = $page.url.searchParams.get('return_to') ?? '';
+		const returningToChat = returnTo.startsWith(`/workspaces/${workspaceId}/assistant`);
+		if (
+			to?.url.pathname === `/workspaces/${workspaceId}/assistant` &&
+			!to.url.search &&
+			documentId &&
+			!returningToChat
+		) {
 			cancel();
 			agent.update((state) => ({ ...state, open: true, sourceVersion: state.sourceVersion + 1 }));
 		} else if (to?.url.pathname.startsWith(`/workspaces/${workspaceId}/documents/`)) {

@@ -22,7 +22,7 @@ from document.domain.source import (
 )
 from workspace.domain.workspace import Workspace
 from document.domain.document import Document
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     WorkspaceRepository,
     StoredWorkspace,
     StoredDocument,

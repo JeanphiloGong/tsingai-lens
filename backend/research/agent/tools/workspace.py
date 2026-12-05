@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from agent_core.tools.registry import ToolExecutionContext, ToolSpec
-from application.source import agent_workspace_service as workspace_service
-from domain.chat import ChatToolResult
+from workspace.application import agent_workspace_service as workspace_service
+from agent_core.domain.chat import ChatToolResult
 
 
 class GetWorkspaceContextCapability:

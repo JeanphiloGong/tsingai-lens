@@ -1,5 +1,5 @@
 from __future__ import annotations
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.application import import_service as source_import_service
 
 from hashlib import sha256

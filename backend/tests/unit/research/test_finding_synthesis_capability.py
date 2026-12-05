@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from agent_core.tools.registry import ToolExecutionContext
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 from research.agent.capabilities import finding_synthesis
 from research.application.results.finding_synthesis_proposal_contract import (
     FindingSynthesisArguments,

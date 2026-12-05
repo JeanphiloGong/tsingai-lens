@@ -6,13 +6,13 @@ import pytest
 from sqlalchemy import select, update
 
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentComparison,
     ExperimentMeasurementResult,
     PaperExperimentRevision,
     SourceReference,
 )
-from domain.core.scientific_fact import ScientificVariable
+from research.domain.scientific_fact import ScientificVariable
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.objective import (
     ObjectiveAnalysisORM,
@@ -34,7 +34,7 @@ from research.application.results.selection_materialization_service import (
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
-from repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 
 

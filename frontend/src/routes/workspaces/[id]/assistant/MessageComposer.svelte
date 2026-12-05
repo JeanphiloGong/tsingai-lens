@@ -151,7 +151,7 @@
 		isDuplicateWorkspaceDocumentError,
 		uploadWorkspaceDocument
 	} from '../../../_shared/workspaceDocuments';
-	import { prepareWorkspaceDocument } from '../../../_shared/pipelineRuns';
+	import { prepareWorkspaceDocument } from '../../../_shared/researchWorkItems';
 	import { errorMessage } from '../../../_shared/api';
 	import { onDestroy } from 'svelte';
 	let uploadItems: PaperUploadItem[] = [];
@@ -672,6 +672,12 @@
 
 	textarea:focus {
 		outline: none;
+		box-shadow: none;
+	}
+
+	textarea:focus-visible {
+		outline: none;
+		box-shadow: none;
 	}
 
 	button:disabled {

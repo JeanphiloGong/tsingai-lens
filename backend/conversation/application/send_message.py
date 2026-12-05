@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from domain.chat.source_context import ChatSourceContext
+from agent_core.domain.chat.source_context import ChatSourceContext
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from conversation.application.conversation_service import AcceptedTask, ConversationService
 from conversation.repositories.conversation_repository import ConversationRepository

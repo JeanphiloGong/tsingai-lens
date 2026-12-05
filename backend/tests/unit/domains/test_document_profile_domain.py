@@ -13,7 +13,7 @@ from document.domain.profile import (
     DocumentProfile,
     summarize_document_profile_workspace,
 )
-from domain.shared.enums import (
+from document.domain.enums import (
     DOC_TYPE_EXPERIMENTAL,
     DOC_TYPE_REVIEW,
     DOC_TYPE_UNCERTAIN,

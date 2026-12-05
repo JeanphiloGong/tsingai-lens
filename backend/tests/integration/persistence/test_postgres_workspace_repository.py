@@ -13,7 +13,7 @@ from infra.persistence.postgres.models.workspace import (
     DocumentORM,
     DocumentPreparationORM,
 )
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     WorkspaceRepository,
     StoredWorkspace,
     StoredDocument,

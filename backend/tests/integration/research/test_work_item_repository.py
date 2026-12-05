@@ -174,7 +174,7 @@ def test_http_accept_and_reopen(workspaces):
         assert scope == {
             "work_item_id": scope["work_item_id"], "workspace_id": "ws",
             "title": "Compare", "kind": "workspace_analysis",
-            "current_stage": "preparing_sources", "document_ids": ["A", "B"],
+            "current_stage": "discovering_objectives", "document_ids": ["A", "B"],
         }
         assert client.post(url, json={"title": "Retry", "document_ids": ["B", "A"]}).json()["data"] == scope
 
@@ -222,7 +222,7 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
                 task_id="task_research_1",
                 work_item_id=item.work_item_id,
                 work_item_revision=0,
-                stage="preparing_sources",
+                stage="discovering_objectives",
                 action="discover_candidates",
             )
 
@@ -232,7 +232,7 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
         assert record.work_item_id == item.work_item_id
         assert record.work_item_revision == 0
         assert record.workspace_id == "ws"
-        assert record.stage == "preparing_sources"
+        assert record.stage == "discovering_objectives"
         assert record.action == "discover_candidates"
         assert record.checkpoint == {}
 
@@ -263,7 +263,7 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
                     task_id="task_research_2",
                     work_item_id=item.work_item_id,
                     work_item_revision=0,
-                    stage="preparing_sources",
+                    stage="discovering_objectives",
                     action="retry_discovery",
                 )
 
@@ -287,7 +287,7 @@ def test_stage_commit_records_revision_lineage(workspaces) -> None:
                 task_id="task_stage_1",
                 work_item_id=item.work_item_id,
                 work_item_revision=0,
-                stage="preparing_sources",
+                    stage="discovering_objectives",
                 action="discover_candidates",
             )
             await db.execute(

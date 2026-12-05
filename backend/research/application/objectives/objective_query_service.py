@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from application.source import workspace_service
-from repositories.objective_repository import ObjectiveRepo
+from workspace.application import workspace_service
+from research.repositories.objective_repository import ObjectiveRepo
 from exceptions import ResourceNotFoundException
 
 

@@ -6,13 +6,13 @@ from hashlib import sha256
 
 from workspace.domain.workspace import Workspace
 from document.domain.document import Document
-from repositories.workspace_repository import (
+from workspace.repositories.workspace_repository import (
     WorkspaceRepository,
     StoredWorkspace,
     StoredDocument,
 )
 from research.domain.objective import ResearchObjective
-from repositories.objective_repository import ObjectiveRepository
+from research.repositories.objective_repository import ObjectiveRepository
 
 
 async def read_tool_calls(repository, session_id: str):

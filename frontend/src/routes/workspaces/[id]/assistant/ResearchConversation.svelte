@@ -68,6 +68,7 @@
 		type ChatSessionActivity
 	} from '$lib/research/conversationPresentation';
 	import IconButton from '../../../_shared/IconButton.svelte';
+	import AgentAvatar from '../../../_shared/AgentAvatar.svelte';
 	import type { DocumentProfile } from '../../../_shared/documents';
 	import type { ResearchAgentSlashCommandName } from '../../../_shared/researchAgentSlashCommands';
 	import {
@@ -1649,6 +1650,7 @@
 
 	function handleComposerInput(value: string) {
 		input = value;
+		error = '';
 	}
 
 	function handleSlashCommand(command: ResearchAgentSlashCommandName) {
@@ -1860,6 +1862,10 @@
 						if (showHistory) void refreshHistoryActivities();
 					}}><History size={16} /></IconButton
 				>
+				<div class="embedded-agent-identity" title={$t('brand.title')}>
+					<AgentAvatar size="launcher" />
+					<span>{$t('brand.title')}</span>
+				</div>
 				<span title={conversationTitle}
 					>{conversationTitle || $t('researchAgent.untitledSession')}</span
 				>
@@ -2649,6 +2655,23 @@
 		font-size: 12px;
 		color: var(--text-secondary);
 	}
+	.embedded-agent-identity {
+		display: inline-flex;
+		min-width: 0;
+		align-items: center;
+		flex: 0 0 auto;
+		gap: 7px;
+		margin-left: 4px;
+		color: var(--text-primary);
+		font-size: 12px;
+		font-weight: 650;
+	}
+	.embedded-agent-identity span {
+		max-width: 120px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.embedded-history {
 		position: absolute;
 		top: 44px;
@@ -2776,6 +2799,10 @@
 
 		.embedded-toolbar {
 			padding-inline: 8px;
+		}
+
+		.embedded-agent-identity span {
+			display: none;
 		}
 
 		.model-picker-name {

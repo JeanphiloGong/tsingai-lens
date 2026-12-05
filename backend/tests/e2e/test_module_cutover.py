@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from conversation.agent.runtime import conversation_task_execution as task_execution
 from agent_core.tools.registry import CapabilityRegistry, ToolSpec
-from domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 from infra.identity.client import SESSION_COOKIE_NAME
 from infra.persistence.postgres.models.chat import (
     AgentOperationORM,

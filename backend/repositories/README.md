@@ -1,8 +1,9 @@
-# PostgreSQL Repositories
+# Shared PostgreSQL Repository Boundary
 
-This node owns concrete PostgreSQL queries, writes, storage mappings, and the
-query results their callers need. It is a sibling of `application/`, not a set
-of application ports mirrored by another repository directory.
+This directory contains the remaining shared PostgreSQL repository, including
+model-connection administration. Module-owned repositories live beside their
+owning module under `research/repositories/`, `workspace/repositories/`,
+`document/repositories/`, and `agent_training_data/repositories/`.
 
 ## Follow One Saved Research Question
 
@@ -30,10 +31,10 @@ call `Finding.validate_experiment_support()` or
 owns independent-experiment rules; repositories retain reference, scope, version
 and concurrency checks. Rejection rolls back the whole publication.
 
-Plan and PaperExperiment revision conflicts use the shared
-`ResourceConflictException` at the existing locked check or known unique
-constraint. The exception carries the revision identity and reason; the HTTP
-and Agent boundaries serialize it. Other database failures propagate unchanged.
+PaperExperiment revision conflicts use the shared `ResourceConflictException`
+at the existing locked check or known unique constraint. The exception carries
+the revision identity and reason; the HTTP and Agent boundaries serialize it.
+Other database failures propagate unchanged.
 
 Feedback review locks, annotation digests, request identities and sequence numbers
 remain transactional checks. Annotation content rules belong to the existing
@@ -45,20 +46,17 @@ the persistence path.
 
 | File | Data and operations |
 | --- | --- |
-| [workspace_repository.py](workspace_repository.py) | Workspaces, Documents, storage metadata, membership and list projections |
+| [workspace_repository.py](../workspace/repositories/workspace_repository.py) | Workspaces, Documents, storage metadata, membership and list projections |
 | [source_repository.py](../document/repositories/source_repository.py) | Source documents, trees, tables, figures and references |
 | [profile_repository.py](../document/repositories/profile_repository.py) | Current `DocumentProfile` values |
 | [paper_map_repository.py](../research/discovery/repositories/paper_map_repository.py) | Current `PaperResearchMap` values |
-| [objective_repository.py](objective_repository.py) | Objectives, discovery, analysis lifecycle and authored snapshots |
-| [paper_experiment_repository.py](paper_experiment_repository.py) | Immutable paper experiment revisions |
+| [objective_repository.py](../research/repositories/objective_repository.py) | Objectives, discovery, analysis lifecycle and authored snapshots |
+| [paper_experiment_repository.py](../research/repositories/paper_experiment_repository.py) | Immutable paper experiment revisions |
 | [objective_experiment_selection_repository.py](../research/repositories/objective_experiment_selection_repository.py) | Objective-scoped experiment selections |
-| [comparison_group_repository.py](comparison_group_repository.py) | Cross-paper comparison groups |
-| [experiment_finding_repository.py](experiment_finding_repository.py) | Findings referencing fixed experiment selections |
-| [experiment_analysis_repository.py](experiment_analysis_repository.py) | Atomic experiment graph publication |
+| [comparison_group_repository.py](../research/repositories/comparison_group_repository.py) | Cross-paper comparison groups |
+| [experiment_finding_repository.py](../research/repositories/experiment_finding_repository.py) | Findings referencing fixed experiment selections |
+| [experiment_analysis_repository.py](../research/repositories/experiment_analysis_repository.py) | Atomic experiment graph publication |
 | [model_connection_repository.py](model_connection_repository.py) | Read-only operator-managed model connections |
-| [pipeline_run_repository.py](pipeline_run_repository.py) | Pipeline execution records, nodes, telemetry and history projections |
-| [experiment_plan_repository.py](experiment_plan_repository.py) | Experiment plan revisions and their record mappings |
-| [evaluation_repository.py](evaluation_repository.py) | Gold sets, prediction snapshots, scores and evaluation record mappings |
 
 Identity users and sessions belong to the sibling user-service; Lens persists
 stable actor IDs and uses the external identity transport.
@@ -89,7 +87,7 @@ test database. There is no maintained in-memory repository implementation.
 Fixtures create the required users, workspaces and documents before exercising
 service behavior, persistence, locking, constraints and rollback.
 
-The [ObjectStore contract](object_store.py) describes uploaded/extracted bytes,
+The [ObjectStore contract](../infra/persistence/object_store.py) describes uploaded/extracted bytes,
 not database rows; its existing file implementation remains infrastructure.
 [ConversationRepository](../conversation/repositories/conversation_repository.py)
 owns message paths. [AgentTaskRepository](../agent_core/repositories/agent_task_repository.py)

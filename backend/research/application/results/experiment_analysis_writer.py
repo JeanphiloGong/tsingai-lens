@@ -23,14 +23,14 @@ from research.application.results.paper_experiment_contract import (
     ReconciledPaperExperimentOutput,
     bind_model_output,
 )
-from domain.core.comparison_group import ComparisonGroup
-from domain.core.finding import Finding
+from research.domain.comparison_group import ComparisonGroup
+from research.domain.finding import Finding
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
-from domain.core.paper_experiment import ExperimentComparison, PaperExperimentRevision
+from research.domain.paper_experiment import ExperimentComparison, PaperExperimentRevision
 from research.domain.objective import ResearchObjective
-from repositories.experiment_analysis_repository import ExperimentAnalysisWrite
-from repositories.objective_repository import ObjectiveAnalysis
-from repositories.paper_experiment_repository import (
+from research.repositories.experiment_analysis_repository import ExperimentAnalysisWrite
+from research.repositories.objective_repository import ObjectiveAnalysis
+from research.repositories.paper_experiment_repository import (
     PaperExperimentRepository,
     StoredPaperExperimentRevision,
 )
@@ -704,8 +704,8 @@ def _build_selection(
     )
 
 
-from repositories.experiment_analysis_repository import ExperimentAnalysisRepo
-from repositories.paper_experiment_repository import PaperExperimentRepo
+from research.repositories.experiment_analysis_repository import ExperimentAnalysisRepo
+from research.repositories.paper_experiment_repository import PaperExperimentRepo
 
 
 async def write_experiment_analysis(

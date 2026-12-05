@@ -21,7 +21,7 @@ from infra.persistence.postgres.models.work_item import (
 )
 from infra.persistence.postgres.models.workspace import WorkspaceORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
-from repositories.training_data_job_repository import training_data_job_repository
+from agent_training_data.repositories.training_data_job_repository import training_data_job_repository
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -327,6 +327,30 @@ class AgentTaskRepository:
                 action=action,
             )
         )
+
+    async def complete_research_task(
+        self,
+        *,
+        task_id: str,
+        checkpoint: dict[str, Any],
+        status: str = "completed",
+    ) -> None:
+        if status not in {"completed", "failed", "cancelled"}:
+            raise ValueError("invalid research task terminal status")
+        async with AsyncSessionLocal() as db, db.begin():
+            task = await db.scalar(
+                select(AgentTaskORM).where(
+                    AgentTaskORM.task_id == task_id,
+                    AgentTaskORM.session_id.is_(None),
+                ).with_for_update()
+            )
+            if task is None:
+                raise TaskNotFound("task not found")
+            task.checkpoint_revision += 1
+            task.checkpoint = checkpoint
+            task.status = status
+            task.updated_at = _now()
+            task.finished_at = task.finished_at or task.updated_at
 
     async def load_research_for_execution(
         self, *, task_id: str, user_id: str

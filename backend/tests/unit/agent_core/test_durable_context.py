@@ -7,7 +7,7 @@ from agent_core.context.builder import ChatModelContext
 from agent_core.context.derived import derive_execution_plan, derive_prior_reading_summary
 from agent_core.context.state import ContextState
 from agent_core.domain.models import Operation
-from domain.chat import ChatMessage
+from agent_core.domain.chat import ChatMessage
 
 
 pytestmark = pytest.mark.anyio

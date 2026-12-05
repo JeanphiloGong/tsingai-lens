@@ -1,5 +1,5 @@
 import pytest
-from controllers.source.workspace_routes import WorkspaceCreateRequest
+from workspace.controllers.workspace_routes import WorkspaceCreateRequest
 from pydantic import ValidationError
 
 

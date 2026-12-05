@@ -1,13 +1,12 @@
-# Backend Application Layer
+# Shared Backend Application Services
 
-This node owns backend use-case orchestration between HTTP controllers and
-lower-level runtime or persistence implementations.
+This package contains application services that remain shared across the
+module-owned Document, Workspace, Conversation, Research, and Agent packages.
 
 ## Scope
 
-- application-level orchestration for Goal, Source, Core, Chat, and Research flows
-- wiring between controllers and domain or infra concerns
-- workspace-facing workflows that should stay testable above engine level
+- shared model-connection administration
+- cross-module wiring that has no single business-module owner
 
 ## Responsibilities
 
@@ -17,30 +16,16 @@ lower-level runtime or persistence implementations.
 
 ## Internal Structure
 
-`application/` keeps the outer technical layer.
-Inside it, business responsibilities are now grouped as:
-
-- [`goal/README.md`](goal/README.md)
-  Goal Brief intake and research-intent shaping
-- [`source/README.md`](source/README.md)
-  Workspace lifecycle, current Document membership, per-document preparation,
-  and Source loading
-- [`../pipeline/README.md`](../pipeline/README.md)
-  Pipeline Run admission, telemetry, persistence, and recovery; scientific
-  workflow ordering stays in owning services
-- [`core/README.md`](core/README.md)
-  Document profiles, Paper Maps, Objective discovery, and paper facts
-- [Research Work Item contracts](../docs/specs/research-work-item/README.md)
-  Research Work Items, Agent Tasks, experiment revisions, selections, groups,
-  Findings, and Plans
+Business modules own their application code directly. Document and Workspace
+code lives under `document/application/` and `workspace/application/`. Research
+code lives under `research/application/` and `research/discovery/application/`.
+Agent Runtime code lives under `agent_core/application/`.
 
 ## Related Docs
 
 - [`../repositories/README.md`](../repositories/README.md)
   Concrete PostgreSQL repositories used by application services
 
-- [`../docs/architecture/goal-core-source-layering.md`](../docs/architecture/goal-core-source-layering.md)
-  Goal, Source, Core, consumer, and Derived responsibility boundaries
 
 ## Non-Goals
 

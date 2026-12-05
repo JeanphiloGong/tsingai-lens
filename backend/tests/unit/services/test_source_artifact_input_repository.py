@@ -9,7 +9,7 @@ from document.domain.source import (
     SourceTextUnit,
     assemble_source_documents,
 )
-from application.source import artifact_input_service
+from document.application import artifact_input_service
 import pytest
 
 pytestmark = pytest.mark.anyio

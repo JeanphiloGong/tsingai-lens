@@ -47,18 +47,17 @@ reuse revisions from one or more papers.
 
 ## Ownership Map
 
-- `controllers/`: HTTP routes and response schemas.
-- `application/source/`: Workspace lifecycle, upload, per-document preparation,
-  run state, and Source reads.
-- `application/core/`: Document profiling, Paper Map creation, Objective
-  discovery, PaperExperiment extraction, selection, and Finding synthesis.
+- `controllers/`: Shared HTTP dependencies, model administration, and training-data routes.
+- `document/`: Document lifecycle, upload, preparation, profiles, Source reads, and document routes.
+- `workspace/`: Workspace application services, routes, domain objects, and persistence.
+- `research/`: Objective discovery, PaperExperiment extraction, selection, and Finding synthesis.
 - `conversation/`: Workspace-owned conversation paths, forks, answer ratings, and
   the user-facing Conversation Agent composition.
 - `agent_core/`: Generic Task execution, checkpoints, tools protocol, approvals,
   and ModelCall audit.
 - `conversation/agent/`: Conversation Agent Registry, prompt profile, and task API.
 - `research/agent/`: Research Agent Registry, prompt profile, and research capabilities.
-- `pipeline/application/`: Technical execution creation and node transitions.
+- `document/application/preparation_runner.py`: Direct document preparation execution and state transitions.
 - `domain/`: Business objects, invariants, and state transitions.
 - [`repositories/`](repositories/README.md): Concrete PostgreSQL
   queries, writes, mappings, and their dedicated query results.

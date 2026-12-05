@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from infra.persistence.file import object_store as object_store_module
 
-from repositories.workspace_repository import StoredWorkspace
+from workspace.repositories.workspace_repository import StoredWorkspace
 
 import re
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import quote
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 from document.domain.source import (
     SourceDocument,
     SourceDocumentNode,
@@ -23,7 +23,7 @@ from infra.source.mapping.text_quality import (
     is_garbled_pdf_text,
     normalize_display_text,
 )
-from repositories.object_store import ObjectStore
+from infra.persistence.object_store import ObjectStore
 
 
 class DocumentMarkdownNotReadyError(ResourceConflictException):

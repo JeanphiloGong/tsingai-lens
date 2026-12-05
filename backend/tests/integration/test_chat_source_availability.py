@@ -13,7 +13,7 @@ from document.application.source_reading import (
     InspectTableToolRequest,
 )
 from document.domain.document import Document
-from repositories.workspace_repository import StoredDocument
+from workspace.repositories.workspace_repository import StoredDocument
 from research.agent.tools.document import ReadSourceCapability, ReadSourceInput, SearchSourcesCapability, SearchSourcesInput
 
 

@@ -6,6 +6,13 @@ export type ChatResourceRef = {
 	href: string | null;
 };
 
+export function withChatReturnTo(href: string, returnTo: string) {
+	if (!href.startsWith('/workspaces/') || !returnTo.startsWith('/workspaces/')) return href;
+	const url = new URL(href, 'http://lens.local');
+	url.searchParams.set('return_to', returnTo);
+	return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export type ChatSourceContext = {
 	resource_ref: ChatResourceRef;
 	workspace_id: string;

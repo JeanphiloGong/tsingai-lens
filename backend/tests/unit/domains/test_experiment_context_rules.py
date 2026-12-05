@@ -2,9 +2,9 @@ from dataclasses import replace
 
 import pytest
 
-from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
-from domain.core.finding import Finding
-from domain.core.scientific_fact import ScientificContext
+from research.domain.comparison_group import ComparisonGroup, ComparisonGroupMember
+from research.domain.finding import Finding
+from research.domain.scientific_fact import ScientificContext
 
 
 def _finding(status="single_study", groups=()):

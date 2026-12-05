@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from research.application.objectives import objective_authoring_service
 
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 from exceptions import RequestInvalidException, ResourceConflictException, ResourceNotFoundException
 
 from pydantic import ConfigDict, Field, field_validator
@@ -17,7 +17,7 @@ from conversation.agent.capabilities.objective_proposal import (
     ObjectiveDraftInput,
     ShortText,
 )
-from domain.chat import ChatResourceRef, ChatToolResult
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult
 
 
 class CreateObjectiveCandidateToolRequest(ObjectiveDraftInput):

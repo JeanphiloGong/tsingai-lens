@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 from exceptions import ResourceConflictException, ResourceNotFoundException
-from repositories.objective_repository import ObjectiveRepo
+from research.repositories.objective_repository import ObjectiveRepo
 from research.analysis_selection.domain.scope import ScopePreview, screen_objective_scope
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
 

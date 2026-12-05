@@ -30,7 +30,7 @@ from the owned text units rather than stored as a second source of truth.
 `Document` describes imported paper identity, content and preparation provenance.
 Storage filenames, object keys and record timestamps belong to `StoredWorkspace`
 and `StoredDocument` beside the
-[Workspace repository](../../repositories/workspace_repository.py).
+[Workspace repository](../../workspace/repositories/workspace_repository.py).
 These records carry existing domain objects directly, without duplicating their
 fields or adding forwarding properties. The repository reads current membership.
 Neither domain model serializes database or HTTP records.

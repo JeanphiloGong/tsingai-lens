@@ -19,23 +19,23 @@ from research.application.results.paper_experiment_contract import (
     ReconciledPaperExperimentOutput,
     reconcile_model_output,
 )
-from domain.core.research_objective import (
+from research.discovery.domain.objective import (
     ObjectiveFactSet,
     PreparedDocumentInput,
     normalize_objective_terms,
 )
 from research.domain.objective import ResearchObjective
 from infra.persistence import database
-from repositories.experiment_analysis_repository import (
+from research.repositories.experiment_analysis_repository import (
     ExperimentAnalysisWrite,
     StoredExperimentAnalysis,
 )
-from repositories.objective_repository import (
+from research.repositories.objective_repository import (
     ExecutionStats,
     ObjectiveAnalysis,
     ObjectiveRepository,
 )
-from repositories.paper_experiment_repository import (
+from research.repositories.paper_experiment_repository import (
     StoredPaperExperimentRevision,
 )
 
@@ -79,7 +79,7 @@ def _analysis(version: int = 1) -> ObjectiveAnalysis:
                 document_id="paper-b", preparation_fingerprint="prepared-b"
             ),
         ),
-        pipeline_version="test",
+        analysis_contract_version="test",
         model_name=None,
         prompt_versions={str(key): str(value) for key, value in dict({}).items()},
         stats=ExecutionStats(duration_ms=None, model_usage=(), prompt_versions={}),

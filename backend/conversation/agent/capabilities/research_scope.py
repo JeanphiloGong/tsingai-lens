@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from application.source import workspace_service
+from workspace.application import workspace_service
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
 
-from domain.chat import ToolResultStatus
+from agent_core.domain.chat import ToolResultStatus
 
 from agent_core.tools.registry import (
     ToolExecutionContext,
@@ -13,7 +13,7 @@ from agent_core.tools.registry import (
 )
 from conversation.agent.capabilities.objective_proposal import ObjectiveDraftInput
 from research.analysis_selection.domain.scope import screen_objective_scope
-from domain.chat import ChatResourceRef, ChatToolResult
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult
 
 
 _PREVIEW_CATEGORY_LIMIT = 24

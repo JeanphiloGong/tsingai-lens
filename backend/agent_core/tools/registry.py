@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from domain.chat import ChatToolResult
+from agent_core.domain.chat import ChatToolResult
 from pydantic import BaseModel
 
 

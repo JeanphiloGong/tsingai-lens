@@ -2,7 +2,7 @@
 
 from .document_repository import (
     DocumentNotFound,
-    DocumentPreparation,
+    DocumentPreparationState,
     DocumentRepo,
     DocumentRepository,
 )
@@ -11,7 +11,7 @@ from .source_repository import SourceRepo, SourceRepository
 
 __all__ = [
     "DocumentNotFound",
-    "DocumentPreparation",
+    "DocumentPreparationState",
     "DocumentRepo",
     "DocumentRepository",
     "ProfileRepo",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from application.core.objectives import paper_experiment_authoring_service
+from research.application.authoring import paper_experiment_authoring_service
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 
 from datetime import datetime, timedelta, timezone
@@ -11,10 +11,10 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent_core.tools.registry import ToolExecutionContext, ToolSpec
-from application.core.objectives.paper_experiment_authoring_service import (
+from research.application.authoring.paper_experiment_authoring_service import (
     PaperExperimentAuthoringError,
 )
-from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from pydantic import BaseModel, ConfigDict, Field
 
 

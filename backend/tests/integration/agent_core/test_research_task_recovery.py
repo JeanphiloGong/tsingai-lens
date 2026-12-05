@@ -12,7 +12,7 @@ from agent_core.application.agent_task_execution import AgentTaskExecution
 from agent_core.domain.models import Operation
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext, ToolSpec
-from domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
 from infra.persistence.postgres.models.conversation import MessageORM
 from infra.persistence.postgres.models.workspace import WorkspaceORM
@@ -66,7 +66,7 @@ async def test_research_task_recovery_reuses_operation(
                 title="Recover a research task",
                 kind="workspace_analysis",
                 status="active",
-                current_stage="preparing_sources",
+                current_stage="discovering_objectives",
                 document_ids=["paper-a"],
             )
         )
@@ -78,7 +78,7 @@ async def test_research_task_recovery_reuses_operation(
             task_id="research-recovery-task",
             work_item_id="research-recovery-item",
             work_item_revision=0,
-            stage="preparing_sources",
+            stage="discovering_objectives",
             action="discover_candidates",
         )
 

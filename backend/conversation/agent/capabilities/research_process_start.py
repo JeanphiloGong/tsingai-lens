@@ -8,10 +8,9 @@ from agent_core.tools.registry import (
     ToolExecutionContext,
     ToolSpec,
 )
-from application.source import workspace_service
-from pipeline.application.document_preparation_runner import accept_document_preparation
-from pipeline.application.pipeline_run_service import document_preparation_error_message
-from domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
+from workspace.application import workspace_service
+from document.application.preparation_runner import accept_document_preparation
+from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -85,58 +84,21 @@ class StartResearchProcessCapability:
                     + ", ".join(missing_ids)
                 ),
             )
-        queued_runs = []
+        preparations = []
         for document_id in selected_ids:
-            queued_runs.append(
+            preparations.append(
                 await accept_document_preparation(
                     context.workspace_id,
                     document_id,
                     user_id=context.user_id,
                 )
             )
-        runs = tuple(queued_runs)
         observations = []
-        for run in runs:
-            observation = asdict(run)
-            observation.update(observation.pop("timestamps"))
-            observation["status"] = run.status.value
-            observation["errors"] = (
-                [document_preparation_error_message(run.current_node)]
-                if run.pipeline_name == "document_preparation" and run.errors
-                else list(run.errors)
-            )
-            observation["warnings"] = list(run.warnings)
-            observation["stats"].update(
-                token_usage=(
-                    asdict(run.stats.token_usage) if run.stats.token_usage else None
-                ),
-                model_usage=[asdict(item) for item in run.stats.model_usage],
-                unreported_request_count=run.stats.unreported_request_count,
-            )
-            nodes = {}
-            for node, record in zip(run.nodes, observation["nodes"]):
-                record["dependencies"] = list(node.dependencies)
-                record["status"] = node.status.value
-                record["errors"] = (
-                    [document_preparation_error_message(node.name)]
-                    if run.pipeline_name == "document_preparation" and node.errors
-                    else list(node.errors)
-                )
-                record["warnings"] = list(node.warnings)
-                record["stats"].update(
-                    token_usage=(
-                        asdict(node.stats.token_usage) if node.stats.token_usage else None
-                    ),
-                    model_usage=[asdict(item) for item in node.stats.model_usage],
-                    unreported_request_count=node.stats.unreported_request_count,
-                )
-                record["timestamps"] = {
-                    key: value
-                    for key, value in record["timestamps"].items()
-                    if value is not None or key in ("started_at", "finished_at")
-                }
-                nodes[node.name] = record
-            observation["nodes"] = nodes
+        for preparation in preparations:
+            observation = asdict(preparation)
+            for key in ("started_at", "finished_at"):
+                value = observation[key]
+                observation[key] = value.isoformat() if value is not None else None
             observations.append(observation)
         scope_is_workspace = not requested_ids
         return ChatToolResult(
@@ -145,18 +107,18 @@ class StartResearchProcessCapability:
             data={
                 "workspace_id": context.workspace_id,
                 "document_ids": list(selected_ids),
-                "runs": tuple(observations),
+                "preparations": tuple(observations),
                 "research_scope": "document_preparation",
                 "objective_discovery_started": False,
                 "objective_analysis_started": False,
             },
             resource_refs=tuple(
                 ChatResourceRef(
-                    resource_type="pipeline_run",
-                    resource_id=run.run_id,
+                    resource_type="document_preparation",
+                    resource_id=document_id,
                     href=f"/workspaces/{context.workspace_id}",
                 )
-                for run in runs
+                for document_id in selected_ids
             ),
             warnings=(
                 (

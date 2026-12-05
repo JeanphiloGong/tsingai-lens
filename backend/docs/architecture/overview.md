@@ -11,11 +11,11 @@ Read this page first, then follow the first entry point that matches the task:
 
 | Research step | First code entry point | Reads | Calls the LLM | Persists |
 |---|---|---|---|---|
-| Upload a paper | `controllers/source/workspace_routes.py:upload_workspace_document` | upload bytes | No | Document and original bytes |
-| Prepare one paper | `pipeline/application/document_preparation_runner.py:accept_document_preparation` | current Document and source file | Profile stage only; Docling parses the PDF | Source, Profile, Pipeline Run |
+| Upload a paper | `workspace/controllers/workspace_routes.py:upload_workspace_document` | upload bytes | No | Document and original bytes |
+| Prepare one paper | `document/application/preparation_runner.py:accept_document_preparation` | current Document and source file | Profile stage only; Docling parses the PDF | Source, Profile, DocumentPreparation state |
 | Map selected papers | `research/discovery/application/paper_map_service.py:build_document_paper_map` | prepared Source, Profile, tree | Extraction and signal reconciliation | None directly; input service stores map |
 | Form candidate questions | `research/controllers/objective_routes.py:discover_workspace_objectives` | selected ready Documents and Paper Maps | Yes | candidate Objectives |
-| Create or confirm a question | `application/core/objectives/objective_authoring_service.py:create_chat_assisted_candidate` or `confirm_objective` | exact candidate or approved arguments | No | Objective |
+| Create or confirm a question | `research/application/objectives/objective_authoring_service.py:create_chat_assisted_candidate` or `confirm_objective` | exact candidate or approved arguments | No | Objective |
 | Run a Research Work Item | `research/controllers/work_item_routes.py:create_research_task` | Work Item scope and current revision | Yes | Agent Task events and PaperExperiment revisions |
 | Conversation send | `conversation/application/send_message.py` | Message path and canonical Sources | Yes, through Agent Task execution | messages, Operations, approvals |
 
@@ -49,10 +49,10 @@ creating clients or directories during import. Chat controllers call
 the owning file module's instance internally; controllers pass research input
 and the authenticated actor, not storage dependencies.
 Repositories expose concrete singletons beside their implementations.
-Preparation, discovery and analysis are queued in PostgreSQL and executed by
-concrete scripts. Feedback and dataset sample entry points similarly create
-only their own database and model resources. Each independent worker owns its
-operation, file resources and heartbeat and closes its resources on exit.
+Document preparation, discovery, and Research Work Item execution start
+in-process asyncio tasks. Their current state is persisted in the owning
+Document Preparation or Agent Task records. Training-data jobs have their own
+worker module and are unrelated to research execution.
 The optional synchronous Finding summary owns a separate request client with
 its existing budget. On shutdown the Web lifespan cancels and awaits active
 Chat tasks, closes the identity client, then disposes the database engine. The same
@@ -89,8 +89,8 @@ approval and revision rules remain with the operations that own them.
 
 | Your question | Read next |
 |---|---|
-| How does a file become a ready paper? | [Source](../../application/source/README.md) |
-| How are questions discovered, created, and confirmed? | [Objectives](../../application/core/objectives/README.md) |
+| How does a file become a ready paper? | [Document](../../document/application/README.md) |
+| How are questions discovered, created, and confirmed? | [Research](../specs/research/README.md) |
 | Why did a Source fail to support a PaperExperiment or Finding? | [Research Work Item](../specs/research-work-item/README.md) |
 | Why did the Agent read a tool, ask permission, or stop? | [Conversation and Agent](../specs/conversation-agent/README.md) |
 | Where are records stored and reloaded? | [Persistence model](persistence-model.md) |
@@ -150,7 +150,7 @@ Workspace
   -> current Documents
 
 Document
-  -> one active preparation Pipeline Run at most
+  -> one active DocumentPreparation state at most
   -> current SourceDocument
   -> current DocumentProfile
   -> optional current PaperMap (lazy, selected by Objective work)
@@ -178,14 +178,15 @@ analysis of an explicitly selected ready subset.
 ## Runtime Boundaries
 
 - `controllers/` parses HTTP and shapes responses.
-- `application/source/` owns Workspace and Document preparation use cases.
-- `application/core/` owns scientific preparation, Objective discovery, and
-  Objective analysis.
+- `document/` owns Document preparation, profiles, Sources, and document routes.
+- `workspace/` owns Workspace lifecycle and Workspace persistence.
+- `research/` owns scientific preparation, Objective discovery, and Objective
+  analysis.
 - `conversation/` owns message paths, answer ratings, and Conversation Agent composition.
 - `agent_core/` owns generic Task execution, checkpoints, tools protocol, and
   approvals. `conversation/agent/` and `research/agent/` own their separate
   Registries and prompt profiles. Conversation and Research records reference
-  the scientific domain objects owned by `application/core/`.
+- the scientific domain objects owned by `research/`.
 - ``domain/` owns business objects, Source references, invariants, and business transitions.
 - [`repositories/`](../../repositories/README.md) owns concrete PostgreSQL
   repositories, their query results, and storage mappings. Application operations
@@ -209,18 +210,15 @@ but have separate owners.
 | Model family | Domain responsibility | Execution, storage, or HTTP owner |
 | --- | --- | --- |
 | Source and Workspace | Current paper membership, readable document structure, complete tables, source identities and preparation provenance | Repositories map ORM rows and artifact payloads; controllers own HTTP fields |
-| Core | Research questions, paper experiments, selections, comparison groups and Findings with their scientific rules | `ObjectiveAnalysis` and its execution status live in `repositories/objective_repository.py` |
+| Research | Research questions, paper experiments, selections, comparison groups and Findings with their scientific rules | `ObjectiveAnalysis` and its execution status live in `research/repositories/objective_repository.py` |
 | Conversation and Agent | Owned message paths, Workspace scope, selected Sources, execution state and Operation decisions | ConversationRepository owns paths. AgentTaskRepository owns checkpoints, Operations and ModelCall audit. |
 | Feedback | User ratings on saved Conversation answers, keyed by user and message with a response digest | Conversation Feedback owns synchronous rating writes and reads |
-| Goal | Authored experiment-plan content, immutable revision identity and revision-conflict rules | Repositories own record persistence; controllers validate requests and format responses |
-| Evaluation | Reference items, prediction snapshots, scores and failure judgments | `evaluation_repository.py` owns persistence |
-| Pipeline | No scientific objects; a successful technical run is not scientific proof | `repositories/pipeline_run_repository.py` owns execution records, nodes, timestamps and token usage |
+| Document preparation | Current Source/Profile artifacts and retryable preparation state | `document_preparations` and its repositories |
 
 Repository-specific result types stay beside the concrete repository that returns them.
-`pipeline_run_service` creates execution records from fixed node definitions and
-advances them; the repository stores and reads those records. Statistics remain direct
-operations on the execution values. `ObjectiveRepository` retains locked analysis
-claims and publication transitions; the application selects the scientific
+The preparation runner updates one document-owned state row. Research Agent Task
+checkpoints and operations remain in Agent Task persistence. ObjectiveRepository
+retains analysis publication transitions; the application selects the scientific
 record read path from the returned analysis fields.
 
 Experiment repositories obtain current reference and ownership facts inside the
@@ -248,7 +246,7 @@ route-local families stay in the owning module (`controllers/chat/schemas.py`
 and the `task_dataset_schemas.py` / `research_objective_schemas.py` files beside
 their feedback and research-objective routes). Only models consumed by
 multiple route files belong in `controllers/schemas/`, including the shared
-Objective/Finding responses and Pipeline Run responses. Service-local results
+Objective/Finding responses. Service-local results
 stay beside their service, and repository projections beside their concrete
 repository.
 `ResearchObjective` owns scientific normalization and transitions; PostgreSQL
@@ -275,11 +273,11 @@ application boundaries without a
 dictionary round trip. The application-owned
 `chat/tool_result_projection.py` preserves the stable tool-result record used
 by model messages and failure digests; Chat domain objects no longer own that
-serialization. Evaluation record mappings and experiment-plan mappings likewise
-live beside their concrete repositories in `repositories/evaluation_repository.py`,
-`repositories/experiment_plan_repository.py`. These moves preserve existing
-wire fields, persisted records and digest inputs; replacing the explicit
-projections with unqualified `asdict()` can change omitted fields or defaults.
+serialization. Historical Evaluation and experiment-plan mappings remain in the
+migration history while their runtime modules are retired for redesign. These
+moves preserve existing wire fields, persisted records and digest inputs;
+replacing the explicit projections with unqualified `asdict()` can change
+omitted fields or defaults.
 These values keep their business rules while the owning input, query and
 repository methods interpret concrete formats. Do not add generic mapping
 factories or storage/response encoders to new domain objects. Frozen dataclasses
@@ -294,12 +292,11 @@ import locations.
 
 ## Concurrency And Reuse
 
-- One queued or running `document_preparation` Pipeline Run may exist per
-  Document scope.
+- One processing DocumentPreparation state may exist per Document.
 - Different Documents may prepare concurrently; the default process-local limit
   is `10`.
-- A queued or running run is reused even if a caller asks again.
-- A completed preparation run is reused only when its input fingerprint still matches the
+- An active preparation state is reused even if a caller asks again.
+- A completed preparation is reused only when its input fingerprint still matches the
   Document bytes and all preparation-stage versions.
 - Source and Profile fingerprints allow a retry or downstream version change to
   resume from the latest valid stage instead of rerunning Docling.
@@ -316,13 +313,10 @@ import locations.
 
 ## Restart Recovery And Scientific Versioning
 
-Research jobs are durable execution records. Independent workers claim queued
-jobs or take over expired running leases. `worker_id`, `lease_version`,
-`lease_expires_at` and `heartbeat_at` belong to `pipeline_runs` and
-`objective_analyses`; they are not scientific domain states. Every stage or result
-write checks ownership and fixed inputs in the same transaction as publication.
-A Web restart never interrupts another process's work. Lost leases cancel the
-local operation and heartbeat, and late workers cannot publish.
+Research execution uses durable Agent Task checkpoints and Work Item revisions.
+Every stage or result write checks ownership and fixed inputs in the same
+transaction as publication. Document preparation state is persisted on the
+Document Preparation row and has no worker lease.
 
 A Profile failure preserves completed Source and remains retryable. Failed or
 interrupted new analysis work never clears the previous published version.
@@ -342,5 +336,5 @@ is classified by migration `20260924_0075` and is not read by runtime code.
 
 - [`persistence-model.md`](persistence-model.md)
 - [`../specs/api.md`](../specs/api.md)
-- [`../../application/source/README.md`](../../application/source/README.md)
-- [`../../application/core/objectives/README.md`](../../application/core/objectives/README.md)
+- [`../../document/application/README.md`](../../document/application/README.md)
+- [`../specs/research/README.md`](../specs/research/README.md)

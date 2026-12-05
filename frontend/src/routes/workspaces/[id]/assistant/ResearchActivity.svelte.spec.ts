@@ -1,10 +1,19 @@
 import { page } from 'vitest/browser';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { language } from '../../../_shared/i18n';
 import type { ConversationMessage } from '$lib/conversation/api';
 import type { ChatPresentationItem, ToolArtifact } from '$lib/research/conversationPresentation';
 import ResearchActivity from './ResearchActivity.svelte';
+
+vi.mock('$app/stores', () => ({
+	page: {
+		subscribe(run: (value: { url: URL }) => void) {
+			run({ url: new URL('http://localhost/workspaces/col_123/assistant') });
+			return () => undefined;
+		}
+	}
+}));
 
 function activity(papers: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
 	const resultMessage: ConversationMessage = {

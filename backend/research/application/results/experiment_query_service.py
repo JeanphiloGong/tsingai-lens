@@ -8,13 +8,13 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from application.source import workspace_service
-from domain.core.comparison_group import ComparisonGroup
-from domain.core.finding import Finding
+from workspace.application import workspace_service
+from research.domain.comparison_group import ComparisonGroup
+from research.domain.finding import Finding
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from exceptions import ResourceConflictException, ResourceNotFoundException
 from infra.persistence.database import AsyncSessionLocal
-from repositories.paper_experiment_repository import StoredPaperExperimentRevision
+from research.repositories.paper_experiment_repository import StoredPaperExperimentRevision
 
 
 @dataclass(frozen=True)
@@ -27,13 +27,13 @@ class ExperimentAnalysisBundle:
     revisions: tuple[StoredPaperExperimentRevision, ...]
 
 
-from repositories.comparison_group_repository import ComparisonGroupRepo
-from repositories.experiment_finding_repository import ExperimentFindingRepo
+from research.repositories.comparison_group_repository import ComparisonGroupRepo
+from research.repositories.experiment_finding_repository import ExperimentFindingRepo
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepo,
 )
-from repositories.objective_repository import ObjectiveRepo
-from repositories.paper_experiment_repository import PaperExperimentRepo
+from research.repositories.objective_repository import ObjectiveRepo
+from research.repositories.paper_experiment_repository import PaperExperimentRepo
 
 
 async def read_analysis_bundle(

@@ -8,16 +8,16 @@ from typing import Any
 
 import pytest
 from research.discovery.application import paper_map_service as paper_research_map_service
-from application.core.objectives.discovery.paper_understanding.paper_map_outputs import (
+from research.discovery.application.paper_understanding.paper_map_outputs import (
     ExperimentalPaperMapModelOutput,
 )
-from application.core.objectives.discovery.paper_understanding.paper_map_results import (
+from research.discovery.application.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
 )
 from research.discovery.application import paper_map_aggregation
 from research.discovery.application import paper_map_extraction
-from domain.core import PaperResearchMap, PaperResearchScope
-from domain.core.research_objective import (
+from research.discovery.domain import PaperResearchMap, PaperResearchScope
+from research.discovery.domain.objective import (
     PaperResearchRelationship,
     PaperResearchSourceRef,
     build_paper_research_relationship,
@@ -1371,10 +1371,10 @@ def test_broad_microstructure_theme_is_not_retained_as_a_relationship():
             }
         ],
     }
-    from application.core.objectives.discovery.paper_understanding.workflow import (
+    from research.discovery.application.paper_understanding.workflow import (
         PaperResearchMapExtractor,
     )
-    from application.core.objectives.llm.structured_response import (
+    from research.discovery.application.structured_response import (
         StructuredResponseClient,
     )
     from tests.support.fake_openai import _FakeOpenAIClient

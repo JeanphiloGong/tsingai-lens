@@ -53,12 +53,13 @@ This table records stage lineage without copying Research objects.
 | --- | --- | --- |
 | `work_item_id` | varchar(64) | Work Item identity |
 | `stage` | varchar(64) | Stage that consumed or produced the revision |
-| `revision_kind` | varchar(64) | `objective`, `paper_experiment`, `finding`, or `research_plan` |
+| `revision_kind` | varchar(64) | `objective`, `paper_experiment`, `objective_experiment_selection`, `comparison_group`, or `finding` |
 | `revision_id` | varchar(128) | Identity owned by a Research repository |
 | `role` | varchar(16) | `input` or `output` |
 
-PaperExperiment, Finding, and Research Plan remain in their owning
-Research tables. The association table stores only identity, stage, and role.
+PaperExperiment, Selection, ComparisonGroup, and Finding remain in their owning
+Research tables. Follow-up Plan is deferred and has no current Work Item
+revision kind. The association table stores only identity, stage, and role.
 
 ## Agent Task ownership
 

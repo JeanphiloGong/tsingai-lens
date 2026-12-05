@@ -26,7 +26,8 @@ Owns Work Items and scientific records:
 - reconstruct source-grounded PaperExperiment revisions;
 - select experiment outcomes and form ComparisonGroups;
 - synthesize Findings or explicit scientific abstentions;
-- persist downstream Research Plan revisions.
+- expose the published Finding graph. Follow-up Plan revisions are a deferred
+  optional branch and are not part of the current runtime.
 
 SourceReference is provenance attached to the scientific record that uses it.
 It is not an independent Objective-stage record.
@@ -44,29 +45,33 @@ Owns user-visible message paths and the Conversation Agent composition. A Work
 Item timeline may use a Conversation for user messages, while Research Task
 assistant output remains tied to its Task and Work Item identity.
 
-### Goal
-
-Owns initial research brief intake and downstream Research Plan commands. Intake
-may create an empty Workspace, but it does not manufacture a scientific result.
-
 ## Package shape
 
 ```text
-controllers/
-  source/       Workspace, Document, preparation, Source reference
-  core/         paper-experiment read projection
-  goal/         intake and Research Plan
+http_api/       shared HTTP authentication, responses, and exception handling
+document/
+  controllers/  Document, preparation, and Source reference routes
+  application/  preparation and Source orchestration
+workspace/
+  controllers/  Workspace routes
+  application/  Workspace lifecycle
 research/
-  controllers/  Work Item HTTP boundary
+  controllers/  Objective, Work Item, and PaperExperiment HTTP boundaries
   application/  Discovery, task handoff, result validation
+  discovery/    Paper Maps and candidate formation
   agent/        Research Agent registry and capabilities
   repositories/ Work Item and research associations
 conversation/
+  controllers/  Conversation and feedback routes
   agent/        Conversation Agent registry and capabilities
-agent_core/     shared Agent Runtime, Task, Operation, checkpoint, events
-domain/
-  core/         PaperExperiment, ComparisonGroup, Finding
-  research/     Objective, Selection, Work Item state and stage transitions
+model_connections/
+  controllers/  Provider connection and assignment routes
+  application/  Configuration and connectivity operations
+  repositories/ Provider configuration persistence
+agent_training_data/
+  controllers/  SFT candidate and export routes
+  repositories/ Training-data persistence
+agent_core/     shared Agent Runtime, Task, Operation, checkpoint, and events
 infra/
   persistence/  PostgreSQL connections, ORM tables, transactions, file storage
 ```

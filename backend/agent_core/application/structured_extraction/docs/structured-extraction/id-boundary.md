@@ -71,10 +71,10 @@ whole paper for a similar quote.
 
 ## Structured Extraction Package Boundary
 
-`application/core/structured_extraction/` owns only shared JSON normalization
+`agent_core/application/structured_extraction/` owns only shared JSON normalization
 at the untrusted model-output boundary. Prompts, schemas, completion policy,
 repair, semantic validation, and Source materialization stay in their owning
-`document_profiles/`, `paper_facts/`, or `objectives/` module.
+`document/`, `research/`, or another owning module.
 
 ## Verification
 

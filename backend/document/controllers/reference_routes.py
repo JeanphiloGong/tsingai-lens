@@ -4,11 +4,11 @@ from typing import Annotated, Any
 
 from document.application import reference_workflow as reference_workflow_service
 from document.application.reference_workflow import SourceReferenceWorkflowResult
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 
 class SourceReferenceEntryResponse(BaseModel):

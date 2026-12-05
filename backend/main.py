@@ -12,12 +12,12 @@ from infra.persistence import database
 from infra.persistence.file import workspace_files, object_store
 
 from config import DATA_DIR
-from controllers.models import catalog_routes as model_connections
+from model_connections.controllers import catalog_routes as model_connections
 from document.controllers import document_routes as documents
 from document.controllers import preparation_routes as document_preparation
 from research.controllers import paper_experiment_routes as paper_experiments
 from research.controllers import objective_routes, work_item_routes
-from controllers.exception_router import (
+from http_api.exception_handlers import (
     general_exception_handler,
     http_exception_handler,
     project_exception_handler,
@@ -41,7 +41,7 @@ from agent_core.repositories.agent_task_repository import (
     TaskNotFound,
     TaskResumeConflict,
 )
-from controllers import agent_training_data_routes
+from agent_training_data.controllers import routes as training_data_routes
 from exceptions import ProjectException, RequestInvalidException
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -56,7 +56,7 @@ from utils.logger import (
     resolve_request_id,
     setup_logger,
 )
-from utils.response import ApiResponse
+from http_api.response import ApiResponse
 
 logger = setup_logger("lens")
 
@@ -189,12 +189,12 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(references.reference_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(conversation_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(agent_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(agent_training_data_routes.router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(training_data_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(
         model_connections.model_connection_router, prefix=PUBLIC_API_V1_PREFIX
     )
-    from controllers.models.admin_assignment_routes import admin_assignment_router
-    from controllers.models.admin_connection_routes import admin_model_router
+    from model_connections.controllers.admin_assignment_routes import admin_assignment_router
+    from model_connections.controllers.admin_connection_routes import admin_model_router
     app.include_router(admin_model_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(admin_assignment_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(document_preparation.router, prefix=PUBLIC_API_V1_PREFIX)

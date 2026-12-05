@@ -10,14 +10,14 @@ from urllib.parse import quote
 from workspace.application import workspace_service
 from document.application import archive as source_archive_service
 from document.application import import_service as source_import_service
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from exceptions import RequestInvalidException
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from workspace.repositories.workspace_repository import WorkspaceRepo, StoredWorkspace, StoredDocument
 from starlette.background import BackgroundTask
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 
 class WorkspaceCreateRequest(BaseModel):

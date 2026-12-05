@@ -1,8 +1,8 @@
 # Persistence Infrastructure
 
 This node owns database connections, ORM tables, shared transactions, file
-workspaces, and object storage. Concrete SQL repositories live in
-[`repositories/`](../../repositories/README.md). The authoritative
+workspaces, and object storage. Concrete SQL repositories live beside their
+owning module, including `model_connections/repositories/`. The authoritative
 identity model is [`../../docs/architecture/persistence-model.md`](../../docs/architecture/persistence-model.md).
 
 ## Runtime Boundary
@@ -80,8 +80,8 @@ unversioned; a preparation row without a Source artifact is not a parsed Source.
 
 SQLAlchemy models own storage shape, domain records own scientific invariants,
 and Pydantic models own HTTP payloads. Concrete repository classes, SQL,
-mappings and dedicated query results live together in
-[`repositories/`](../../repositories/README.md).
+mappings and dedicated query results live together in their owning module
+repositories.
 Repositories return those results or domain objects, never ORM rows or HTTP
 response models. Do not add a generic repository, storage
 selector, compatibility wrapper, dual write, schema probe, or fallback store.

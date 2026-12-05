@@ -3,9 +3,9 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from controllers.dependencies.authz import ModelManager, require_model_manager
-from repositories.model_connection_repository import ModelConnectionRepo, ModelKind, ModelPurpose
-from utils.response import make_api_response
+from model_connections.controllers.authorization import ModelManager, require_model_manager
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo, ModelKind, ModelPurpose
+from http_api.response import make_api_response
 
 
 admin_assignment_router = APIRouter(

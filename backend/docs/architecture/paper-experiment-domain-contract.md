@@ -350,7 +350,7 @@ experiments, and omitted conflicts without weakening the contract.
 Research result handoff is exposed through the Work Item Task boundary. A
 Task event stream reports execution progress. After completion, Research Service
 validates the checkpoint and writes a PaperExperiment revision or a downstream
-Selection, ComparisonGroup, Finding, or Plan revision. Result reads use the
+Selection, ComparisonGroup, or Finding revision. Result reads use the
 experiment-analysis projection documented in the backend API contract.
 
 ## Persistence boundary
@@ -361,8 +361,8 @@ keys inside one experiment version use `variant_key`, `test_key`,
 `measurement_key`, and `comparison_key`.
 
 The target persistence tables are introduced incrementally. New Work Item
-execution writes PaperExperiment, Selection, ComparisonGroup, Finding, and
-Research Plan identities. retired objective-scoped evidence is no longer a supported runtime
+execution writes PaperExperiment, Selection, ComparisonGroup, and Finding
+identities. Follow-up Plan is deferred. Retired objective-scoped evidence is no longer a supported runtime
 record, Work Item stage, or PaperExperiment handoff target.
 
 ## Checkpoint rule

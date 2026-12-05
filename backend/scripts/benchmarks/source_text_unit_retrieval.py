@@ -258,7 +258,7 @@ async def main_async() -> int:
     )
     from exceptions import ProjectException
     from infra.llm.model_credentials import provider_options
-    from repositories.model_connection_repository import ModelConnectionRepo
+    from model_connections.repositories.model_connection_repository import ModelConnectionRepo
 
     fixture = json.loads(args.fixture.resolve().read_text(encoding="utf-8"))
     engine = build_database_engine(DatabaseSettings())

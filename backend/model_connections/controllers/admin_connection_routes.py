@@ -4,10 +4,10 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from application import model_connection_service as service
-from controllers.dependencies.authz import ModelManager, require_model_manager
-from repositories.model_connection_repository import ModelConnectionRepo, ModelKind
-from utils.response import make_api_response
+from model_connections.application import model_connection_service as service
+from model_connections.controllers.authorization import ModelManager, require_model_manager
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo, ModelKind
+from http_api.response import make_api_response
 
 PositiveInt = Annotated[int, Field(gt=0, le=2147483647)]
 Version = Annotated[int, Field(gt=0, le=9223372036854775807)]

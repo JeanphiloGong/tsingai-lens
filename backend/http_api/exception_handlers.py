@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from utils.logger import bind_request_id, bind_user_id, clear_request_id, clear_user_id
-from utils.response import make_api_response
+from http_api.response import make_api_response
 
 logger = logging.getLogger(__name__)
 

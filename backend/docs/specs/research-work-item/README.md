@@ -3,8 +3,8 @@
 This directory owns the target HTTP, persistence, and direct-task contracts for
 the long-lived Research Work Item. A Work Item records the research scope,
 current stage, stage handoffs, and associated Agent Tasks. Research Objective,
-PaperExperiment, Selection, ComparisonGroup, Finding, and Research Plan remain
-owned by the Research module. SourceReference stays attached to those records
+PaperExperiment, Selection, ComparisonGroup, and Finding remain owned by the
+Research module. Follow-up Plan is a deferred optional branch. SourceReference stays attached to those records
 as provenance and does not own a Work Item stage.
 
 These documents describe the module-first contract. The runtime has a direct

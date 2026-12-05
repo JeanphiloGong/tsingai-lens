@@ -6,10 +6,10 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from research.application.results import experiment_query_service
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 paper_experiment_router = APIRouter(prefix="/workspaces", tags=["paper-experiments"])
 

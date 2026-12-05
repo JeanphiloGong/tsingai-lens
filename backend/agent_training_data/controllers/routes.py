@@ -6,7 +6,7 @@ import hashlib
 from datetime import UTC, datetime
 
 from agent_training_data.sft.export_service import build_bundle_for_export, create_export
-from controllers.dependencies.authz import TrainingDataExporter, TrainingDataReader
+from agent_training_data.controllers.authorization import TrainingDataExporter, TrainingDataReader
 from exceptions import RequestInvalidException
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
@@ -17,7 +17,7 @@ from agent_training_data.repositories.sft_export_repository import sft_export_re
 from agent_training_data.repositories.training_data_candidate_repository import (
     training_data_candidate_repository,
 )
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 
 class SftCandidateResponse(BaseModel):

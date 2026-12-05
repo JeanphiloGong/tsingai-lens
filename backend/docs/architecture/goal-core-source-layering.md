@@ -9,7 +9,7 @@ Research flow. The layers are:
 2. Workspace and Document Source
 3. Research discovery and paper facts
 4. Objective comparison and expert decision
-5. Derived views and follow-up work
+5. Published results and optional follow-up work
 
 ## Layer responsibilities
 
@@ -38,15 +38,14 @@ stage or let a Paper Map become a scientific conclusion.
 An Objective Work Item selects experiment outcomes and forms a ComparisonGroup
 only when context is compatible. Finding synthesis consumes these fixed
 Selections and Groups. Insufficient or non-comparable material becomes an
-explicit abstention with limitations. A Research Plan records a follow-up
-decision and can cite the same experiment and SourceReferences.
+explicit abstention with limitations. Follow-up Plan generation is an optional
+downstream branch and is deferred after the current Finding endpoint.
 
 ### Derived views and follow-up
 
 Workbench and export views consume Work Item state, PaperExperiment revisions,
-Selections, ComparisonGroups, Findings, and Plans. A SourceReference can be
-rendered as an evidence card, but no derived view creates another scientific
-identity.
+Selections, ComparisonGroups, and Findings. A SourceReference can be rendered
+as an evidence card, but no derived view creates another scientific identity.
 
 ## Two entry paths
 
@@ -70,7 +69,7 @@ researcher question
 ```
 
 Both paths converge on the same Work Item, PaperExperiment, Selection,
-ComparisonGroup, Finding, and Research Plan records.
+ComparisonGroup, and Finding records.
 
 ## Invariants
 

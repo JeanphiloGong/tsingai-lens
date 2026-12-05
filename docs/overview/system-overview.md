@@ -47,17 +47,13 @@ for the shared boundary and object model.
 
 ## Backend Ownership Seams
 
-- `backend/controllers/`
-  Current HTTP route surface for collections, tasks, workspace, graph,
-  protocol, research objectives, and research views.
-- `backend/application/`
-  Use-case orchestration layer with active business-domain packages for
-  collections, indexing, workspace, documents, evidence, comparisons, and
-  protocol, plus some remaining legacy flat services.
-- `backend/domain/`
-  Domain models and port definitions.
-- `backend/retrieval/`
-  Indexing engine package plus remaining Source-internal runtime code.
+- `backend/http_api/`
+  Shared HTTP authentication, response envelopes, and exception handling.
+- `backend/document/`, `backend/workspace/`, `backend/research/`,
+  `backend/conversation/`, `backend/model_connections/`,
+  `backend/agent_core/`, and `backend/agent_training_data/`
+  Module-owned controllers, application operations, domain records, and
+  repositories.
 - `backend/infra/persistence/`
   Persistence adapter boundary.
 

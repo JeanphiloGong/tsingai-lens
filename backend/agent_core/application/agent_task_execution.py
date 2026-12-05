@@ -43,7 +43,7 @@ from agent_core.domain.chat import ChatMessage, ChatMessageRole
 from infra.llm.chat_model import OpenAIChatModel
 from infra.llm.model_credentials import decrypt_api_key, load_master_key
 from infra.llm.usage import record_llm_prompt_version
-from repositories.model_connection_repository import ModelConnectionRepo
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo
 
 _MODEL_RETRY_ATTEMPTS = 5
 _MODEL_RETRY_BASE_DELAY_SECONDS = 0.25

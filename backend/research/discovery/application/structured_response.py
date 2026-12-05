@@ -26,7 +26,7 @@ from agent_core.application.structured_extraction.json_support import (
 )
 from infra.llm.model_credentials import provider_options
 from infra.llm.usage import record_llm_completion, record_llm_prompt_version
-from repositories.model_connection_repository import ModelConnectionRepo
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo
 
 logger = logging.getLogger(__name__)
 

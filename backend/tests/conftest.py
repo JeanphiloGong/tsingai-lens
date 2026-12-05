@@ -83,7 +83,7 @@ def postgres_session_factory(postgres_sync_engine, monkeypatch):
         )
 
         monkeypatch.setattr(
-            "repositories.model_connection_repository.AsyncSessionLocal", factory
+            "model_connections.repositories.model_connection_repository.AsyncSessionLocal", factory
         )
         monkeypatch.setattr(
             "document.repositories.document_repository.AsyncSessionLocal", factory

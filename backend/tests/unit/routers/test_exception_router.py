@@ -1,5 +1,5 @@
 import pytest
-from controllers.exception_router import (
+from http_api.exception_handlers import (
     general_exception_handler,
     http_exception_handler,
     project_exception_handler,

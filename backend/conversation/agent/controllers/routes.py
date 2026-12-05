@@ -26,10 +26,10 @@ from agent_core.repositories.agent_task_repository import (
     TaskNotFound,
     TaskResumeConflict,
 )
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from utils.response import ApiResponse
+from http_api.response import ApiResponse
 
 
 agent_router = APIRouter(

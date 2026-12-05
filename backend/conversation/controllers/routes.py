@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated
 
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from conversation.controllers.errors import ConversationInputError
 from conversation.feedback.repository import FeedbackTargetInvalid
 from conversation.feedback.routes import feedback_router
@@ -37,7 +37,7 @@ from conversation.repositories.conversation_repository import (
 )
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from utils.response import ApiResponse
+from http_api.response import ApiResponse
 
 conversation_router = APIRouter(prefix="/conversations", tags=["conversations"])
 conversation_router.include_router(feedback_router)

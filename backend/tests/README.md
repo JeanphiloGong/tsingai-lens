@@ -1,7 +1,8 @@
 Backend test layout:
 
 - `unit/` covers isolated behavior by module boundary such as services, repositories, routers, and support utilities.
-- `integration/` covers multi-module flows such as API wiring, Pipeline Run execution, and processing pipelines.
+- `integration/` covers multi-module flows such as API wiring, Agent Task
+  recovery, document preparation, and Research publication.
 - `e2e/` is reserved for transport-level and websocket scenarios.
 - `load/` holds performance and traffic simulation entry points.
 - `fixtures/` holds small tracked fixture guidance and local-only fixture
@@ -13,9 +14,9 @@ The directory structure mirrors the target test module layout so new tests can b
 Research workflow tests follow their application responsibilities under
 `unit/` and `integration/research/`:
 
-- `test_paper_research_map_service.py` covers per-document research maps.
-- `tests/unit/research/discovery/` covers prepared input resolution and
-  candidate formation.
+- `tests/unit/research/discovery/` covers per-document research maps and
+  prepared input resolution.
+- The discovery tests also cover candidate formation.
 - `tests/unit/research/test_paper_experiment_service.py` covers incremental
   PaperExperiment drafts and revision handoff.
 - `tests/unit/research/test_task_execution_service.py` covers completed Task
@@ -32,9 +33,9 @@ and assert only that old databases can reach the current schema.
 Run commands from `backend/` with the existing development environment:
 
 ```bash
-.venv/bin/python -m pytest -q tests/unit/services/test_document_preparation_service.py
-.venv/bin/python -m pytest -q tests/unit/application/test_paper_research_map_service.py
-.venv/bin/python -m pytest -q tests/unit/application/test_research_agent_runner.py
+.venv/bin/python -m pytest -q tests/unit/research/discovery/test_input_service.py
+.venv/bin/python -m pytest -q tests/unit/research/test_paper_experiment_service.py
+.venv/bin/python -m pytest -q tests/unit/research/test_task_execution_service.py
 ```
 
 For the complete suite, use `.venv/bin/python -m pytest -q tests`. Database-backed

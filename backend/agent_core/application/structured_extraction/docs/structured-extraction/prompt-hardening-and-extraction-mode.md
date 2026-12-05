@@ -3,8 +3,9 @@
 > Status: historical, superseded. The text-window/table-batch contracts and
 > `text_window_probe.py` described below have been removed; their commands and
 > file lists are historical evidence, not current operational instructions.
-> Objective facts are extracted in `objectives/analysis/source_extraction.py`.
-> `paper_facts/extraction.py` retains only model-assisted table repair, with
+> Research paper facts are extracted in
+> `research/application/paper_facts/extraction.py`. It retains model-assisted
+> table repair, with
 > its prompt and output models beside the call. `structured_extraction/`
 > retains pure JSON/content normalization. For active probes, see
 > [Benchmark Scripts](../../../../../scripts/benchmarks/README.md).
@@ -119,7 +120,7 @@ This child plan does not cover:
 ### Shared Prompt Hardening
 
 Move the benchmark-proven JSON compliance guidance into
-`application/core/paper_facts/prompts.py` for:
+`research/application/paper_facts/prompts.py` for:
 
 - `build_text_window_extraction_prompt(...)`
 - `build_table_batch_mentions_prompt(...)`
@@ -146,7 +147,7 @@ The production prompt should also include:
 ### One Paper-Fact Extractor, Two Temporary Modes
 
 Keep `PaperFactsExtractor` as the paper-fact production extractor in
-`application/core/paper_facts/extraction.py`.
+`research/application/paper_facts/extraction.py`.
 
 Add one environment variable:
 
@@ -210,8 +211,8 @@ in service callers.
 
 ### Primary Code Areas
 
-- `application/core/paper_facts/prompts.py`
-- `application/core/paper_facts/extraction.py`
+- `research/application/paper_facts/prompts.py`
+- `research/application/paper_facts/extraction.py`
 
 ### Primary Test Areas
 
@@ -233,10 +234,9 @@ Run at least:
 
 ```bash
 cd backend
-python3 -m py_compile application/core/paper_facts/prompts.py application/core/paper_facts/extraction.py
-uv run pytest tests/unit/services/test_domain_model_extractors.py
-python3 scripts/benchmarks/text_window_probe.py --mode raw_text_plus_validate --repeat 3
-python3 scripts/benchmarks/text_window_probe.py --mode provider_structured_parse --repeat 3
+python3 -m py_compile research/application/paper_facts/extraction.py
+uv run pytest tests/unit/application/test_paper_experiment_authoring_contract.py
+uv run pytest tests/unit/research/test_paper_experiment_service.py
 ```
 
 ### Workspace Verification
@@ -246,8 +246,7 @@ debugging a suspected structured-parse regression:
 
 ```bash
 cd backend
-CORE_LLM_EXTRACTION_MODE=json_text uv run python scripts/benchmarks/paper_facts_workspace_benchmark.py --workspace-id <workspace_id>
-CORE_LLM_EXTRACTION_MODE=provider_parse uv run python scripts/benchmarks/paper_facts_workspace_benchmark.py --workspace-id <workspace_id>
+uv run pytest tests/integration/research/test_paper_experiment_handoff.py
 ```
 
 Compare:

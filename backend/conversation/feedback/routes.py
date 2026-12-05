@@ -1,10 +1,10 @@
 from typing import Annotated
 
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from conversation.feedback.repository import FeedbackRepository
 from conversation.feedback.schemas import FeedbackRequest, MessageFeedbackResponse
 from fastapi import APIRouter, Depends, Response
-from utils.response import ApiResponse
+from http_api.response import ApiResponse
 
 
 feedback_router = APIRouter()

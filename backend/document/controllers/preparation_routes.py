@@ -3,12 +3,12 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated
 
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from document.application.preparation_runner import accept_document_preparation
 from document.repositories.document_repository import DocumentPreparationState, DocumentRepo
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 
 class DocumentPreparationResponse(BaseModel):

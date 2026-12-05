@@ -23,14 +23,14 @@ deterministic row and cell binding
 ```
 
 This is a Core LLM structured-extraction plan for
-`application/core/structured_extraction/` and
-`application/core/paper_facts/service.py`. It does not change
+`agent_core/application/structured_extraction/` and
+`research/application/paper_facts/extraction.py`. It does not change
 public API routes, frontend contracts, parser selection, or Source ownership of
 observable table structure.
 
 Read this with:
 
-- [`semantic-routing-targeted-extraction-plan.md`](semantic-routing-targeted-extraction-plan.md)
+- [`hard-cutover.md`](hard-cutover.md)
 - [`prompt-hardening-and-extraction-mode.md`](prompt-hardening-and-extraction-mode.md)
 - [`../../../../../infra/source/README.md`](../../../../../infra/source/README.md)
 

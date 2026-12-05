@@ -37,7 +37,7 @@ from infra.source.config.source_parser_config import (
     StorageConfig,
 )
 from workspace.repositories.workspace_repository import StoredDocument
-from repositories.model_connection_repository import ModelConnectionRepo
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo
 from infra.persistence.object_store import ObjectStore
 from document.application.preparation import DocumentPreparationService
 from document.repositories.document_repository import DocumentPreparationState, DocumentRepo

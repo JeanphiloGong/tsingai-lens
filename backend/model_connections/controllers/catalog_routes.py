@@ -6,9 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 
-from controllers.dependencies.auth import get_current_user_id
-from repositories.model_connection_repository import ModelConnectionRepo
-from utils.response import ApiResponse, make_api_response
+from http_api.authentication import get_current_user_id
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo
+from http_api.response import ApiResponse, make_api_response
 
 
 class ModelConnectionChoice(BaseModel):

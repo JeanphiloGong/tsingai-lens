@@ -10,7 +10,8 @@ The backend contains module-owned layers with explicit ownership boundaries:
 
 - module `controllers/` packages hold public route entrypoints
 - module `application/` packages own use-case orchestration
-- shared `controllers/` and `application/` packages hold cross-module services
+- shared HTTP adapters live under `http_api/`; cross-module configuration lives
+  in its owning module such as `model_connections/`
 - `infra/source/*` now owns the active Source parser and indexing seam
 
 This has made the intended dependency direction harder to read and easier to
@@ -26,7 +27,8 @@ The repository adopts the following backend ownership boundary:
 2. Each module's `application/` package owns use-case orchestration.
    It coordinates domain logic, repositories, and infrastructure adapters, and
    should remain the main dependency target for HTTP-facing route code.
-3. `domain/` owns domain models, invariants, and domain-level rules.
+3. Each module's `domain/` package owns its domain models, invariants, and
+   domain-level rules.
 4. `infra/` and adapter packages own external integrations such as persistence,
    Source parser, vector stores, and other infrastructure dependencies.
 5. backend runtime code should reach those external integrations through
@@ -37,8 +39,8 @@ The repository adopts the following backend ownership boundary:
 
 ### Accepted consequences
 
-- `api/` should depend on `application/` rather than bypassing it with
-  ad hoc orchestration in route modules.
+- module controllers should depend on their owning `application/` packages
+  rather than bypassing them with ad hoc orchestration.
 - application-owned orchestration should stay explicit and testable.
 - backend-specific implementation docs stay in backend-owned locations rather
   than in root shared docs.
@@ -53,7 +55,7 @@ The repository adopts the following backend ownership boundary:
 
 ## Alternatives Considered
 
-### Remove `application/` and route directly into `app/usecases/`
+### Keep a shared application package
 
-Rejected because it would preserve the legacy implementation layout and weaken
-the intended boundary between HTTP concerns and use-case orchestration.
+Rejected because a shared application package obscures module ownership and
+encourages route code to bypass the owning use-case orchestration.

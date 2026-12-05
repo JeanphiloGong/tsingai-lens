@@ -32,20 +32,20 @@ Controllers parse requests, resolve the session with `Depends(get_current_user_i
 and shape HTTP responses; owning application functions authorize resources and organize work; domain records express scientific objects and their
 invariants; repositories own SQL and record mapping; infrastructure supplies
 database sessions, ORM tables, parsing, and model access.
-The scientific meaning belongs to the Core services and analysis stages.
+The scientific meaning belongs to the Research domain and its application stages.
 
 [`../../main.py`](../../main.py) configures routes and middleware and owns the
 startup/shutdown lifespan. It binds the database session factory, creates file
 resources in their infrastructure modules, creates and closes the mTLS identity
-client (`infra.identity.client.Client`), and gives the Chat session service its
+client (`infra.identity.client.Client`), and gives the Conversation service its
 tools and runtime limits. For each new Chat turn or approval continuation, the
 service creates a model client from the selected database connection and closes
 it after execution. Shared instances live with their actual owners:
-`application.chat.session_service.ChatService`,
+`conversation.application.send_message.conversation_service`,
 `infra.persistence.file.workspace_files.Workspace`, and
 `infra.persistence.file.object_store.Store`. Modules declare these names without
-creating clients or directories during import. Chat controllers call
-`session_service.ChatService` directly. File-facing application functions use
+creating clients or directories during import. Conversation controllers call
+the shared Conversation service directly. File-facing application functions use
 the owning file module's instance internally; controllers pass research input
 and the authenticated actor, not storage dependencies.
 Repositories expose concrete singletons beside their implementations.
@@ -62,7 +62,7 @@ different bindings in the same process are not supported. Browser disconnect
 still leaves the Chat turn running.
 The four legacy snapshot handlers remain unmounted.
 
-`controllers/exception_router.py` owns the four centralized exception handlers;
+`http_api/exception_handlers.py` owns the four centralized exception handlers;
 `utils/response.py` owns the HTTP 200 JSON envelope. Actual operations raise
 explicit application errors at their owning input, authorization, or state
 boundary. Unexpected database, filesystem, or provider failures remain server
@@ -177,21 +177,27 @@ analysis of an explicitly selected ready subset.
 
 ## Runtime Boundaries
 
-- `controllers/` parses HTTP and shapes responses.
+- `http_api/` owns shared HTTP authentication, response envelopes, and exception
+  handling. Each module's `controllers/` package parses its routes and shapes
+  module responses.
 - `document/` owns Document preparation, profiles, Sources, and document routes.
 - `workspace/` owns Workspace lifecycle and Workspace persistence.
 - `research/` owns scientific preparation, Objective discovery, and Objective
   analysis.
 - `conversation/` owns message paths, answer ratings, and Conversation Agent composition.
+- `agent_training_data/` owns training trace, annotation, SFT candidate, and
+  export routes and persistence.
 - `agent_core/` owns generic Task execution, checkpoints, tools protocol, and
   approvals. `conversation/agent/` and `research/agent/` own their separate
   Registries and prompt profiles. Conversation and Research records reference
-- the scientific domain objects owned by `research/`.
-- ``domain/` owns business objects, Source references, invariants, and business transitions.
-- [`repositories/`](../../repositories/README.md) owns concrete PostgreSQL
-  repositories, their query results, and storage mappings. Application operations
+  the scientific domain objects owned by `research/`.
+- `*/domain/` owns business objects, Source references, invariants, and business
+  transitions within each module.
+- Each module's `repositories/` package owns its concrete PostgreSQL
+  repositories, query results, and storage mappings. Application operations
   import concrete repository instances directly; domain objects do not depend
-  on them.
+  on them. Model connection persistence is owned by
+  `model_connections/repositories/`.
 - `infra/` owns database connections, ORM tables, shared transactions, object
   storage, model providers, and parsing.
 
@@ -234,19 +240,18 @@ preparation fingerprints, and scientific analysis versions remain document
 provenance. The upload, preparation, and archive services consume these records
 directly; domain objects do not format storage or HTTP dictionaries.
 
-For example, `StoredDataset` contains the existing `Dataset` plus database record
-timestamps. `Dataset` itself has no `created_at`, `updated_at`, constructor input
-normalization, or HTTP encoder. Dataset creation validates names, task types,
-Workspace access and public construction rules in the application service and
+For example, `StoredObjective` contains the existing `ResearchObjective` plus
+database record timestamps. `ResearchObjective` itself has no `created_at`,
+`updated_at`, storage mapping, or HTTP encoder. Objective creation validates
+research fields and workspace access in the owning application service and
 request schema. The PostgreSQL implementation generates and reads record
-timestamps. No duplicate Dataset fields or generic conversion layer is needed.
+timestamps. No duplicate domain fields or generic conversion layer is needed.
 
 Small HTTP models used by one route file are declared in that file. Larger
-route-local families stay in the owning module (`controllers/chat/schemas.py`
-and the `task_dataset_schemas.py` / `research_objective_schemas.py` files beside
-their feedback and research-objective routes). Only models consumed by
-multiple route files belong in `controllers/schemas/`, including the shared
-Objective/Finding responses. Service-local results
+route-local families stay in the owning module, such as
+`conversation/controllers/schemas.py`, `conversation/agent/controllers/schemas.py`,
+`conversation/feedback/schemas.py`, and `research/controllers/objective_schemas.py`.
+Research Work Item response models remain beside their route. Service-local results
 stay beside their service, and repository projections beside their concrete
 repository.
 `ResearchObjective` owns scientific normalization and transitions; PostgreSQL
@@ -265,14 +270,13 @@ Chat controllers construct typed domain objects directly from validated request
 fields. The PostgreSQL Chat repository reconstructs those objects from rows and
 nested JSON fields; Chat domain objects do not interpret generic mappings.
 Application and persistence boundaries explicitly project selected source
-contexts into their wire or storage records. Core scientific records, Source
+contexts into their wire or storage records. Research records, Source
 artifacts and versioned Feedback sample content follow the same rule: external
 HTTP/model/document input is parsed at its owning entry point, PostgreSQL rows
 are reconstructed in the owning repository, and typed objects cross internal
 application boundaries without a
-dictionary round trip. The application-owned
-`chat/tool_result_projection.py` preserves the stable tool-result record used
-by model messages and failure digests; Chat domain objects no longer own that
+dictionary round trip. Agent runtime context projection preserves the stable
+tool-result record used by model messages and failure digests; Chat domain objects no longer own that
 serialization. Historical Evaluation and experiment-plan mappings remain in the
 migration history while their runtime modules are retired for redesign. These
 moves preserve existing wire fields, persisted records and digest inputs;
@@ -286,9 +290,8 @@ input and output payloads isolate the snapshots from caller-owned dictionaries.
 
 Obsolete artifact-status, evidence-backbone and generic record-normalization
 models have been removed. Their former definitions and exports are not retained
-as compatibility paths. See the
-[repository index](../../repositories/README.md) for the current
-import locations.
+as compatibility paths. Repository imports now come from the owning module
+packages.
 
 ## Concurrency And Reuse
 

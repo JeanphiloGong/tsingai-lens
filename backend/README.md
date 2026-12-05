@@ -47,7 +47,7 @@ reuse revisions from one or more papers.
 
 ## Ownership Map
 
-- `controllers/`: Shared HTTP dependencies, model administration, and training-data routes.
+- `http_api/`: Shared HTTP authentication, response envelopes, and exception handling.
 - `document/`: Document lifecycle, upload, preparation, profiles, Source reads, and document routes.
 - `workspace/`: Workspace application services, routes, domain objects, and persistence.
 - `research/`: Objective discovery, PaperExperiment extraction, selection, and Finding synthesis.
@@ -55,12 +55,17 @@ reuse revisions from one or more papers.
   the user-facing Conversation Agent composition.
 - `agent_core/`: Generic Task execution, checkpoints, tools protocol, approvals,
   and ModelCall audit.
+- `agent_training_data/`: Training trace, annotation, SFT candidate, export,
+  and training-data HTTP routes.
+- `model_connections/`: Provider connection configuration, assignment,
+  administration, and connectivity checks.
 - `conversation/agent/`: Conversation Agent Registry, prompt profile, and task API.
 - `research/agent/`: Research Agent Registry, prompt profile, and research capabilities.
 - `document/application/preparation_runner.py`: Direct document preparation execution and state transitions.
-- `domain/`: Business objects, invariants, and state transitions.
-- [`repositories/`](repositories/README.md): Concrete PostgreSQL
-  queries, writes, mappings, and their dedicated query results.
+- `*/domain/`: Module-owned business objects, invariants, and state transitions.
+- `*/repositories/`: Module-owned PostgreSQL queries, mappings, and dedicated
+  query results. Model connection persistence lives under
+  `model_connections/repositories/`.
 - `infra/`: database connections, ORM tables, transactions, object storage,
   Source parsing, and model clients.
 - `docs/`: Backend architecture, API, and operations authorities.

@@ -258,8 +258,9 @@ frontend/src/routes/workspaces/graph-exploration-interaction-and-layout-proposal
   Frontend-local interaction and layout proposal that implements this shared
   boundary.
 
-backend/controllers/ and backend application graph services
-  Owning backend graph projection and neighbors endpoints.
+backend/research/controllers/ and backend/research/application/
+  Owning Research routes and application operations for any mounted graph
+  projection and neighboring scientific records.
 ```
 
 ### Code Style

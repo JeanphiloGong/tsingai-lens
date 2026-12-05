@@ -342,11 +342,10 @@ quietly trusting them.
 
 ### Primary Runtime Areas
 
-- `backend/application/core/document_profile_service.py`
-- `backend/application/core/paper_facts_service.py`
-- `backend/application/core/comparison_service.py`
-- `backend/application/core/llm_structured_extractor.py`
-- `backend/application/source/index_task_runner.py`
+- `backend/document/application/profile_service.py`
+- `backend/research/application/paper_facts/extraction.py`
+- `backend/research/application/results/experiment_finding_synthesis.py`
+- `backend/agent_core/application/structured_extraction/json_support.py`
 - `backend/infra/`
   new minimal OpenAI structured-calling seam
 - `backend/tests/support/fake_domain_model_extractor.py`
@@ -354,8 +353,8 @@ quietly trusting them.
 ### Suggested New Backend Files
 
 - `backend/infra/llm/openai_structured_client.py`
-- `backend/application/core/llm_extraction_models.py`
-- `backend/application/core/llm_extraction_prompts.py`
+- `backend/research/application/paper_facts/`
+- `backend/agent_core/application/structured_extraction/`
 
 These files should be permanent owning seams, not transitional wrappers.
 

@@ -1,6 +1,6 @@
 import pytest
 from pydantic import ValidationError
-from controllers.models.admin_connection_routes import CreateConnectionRequest, UpdateConnectionRequest
+from model_connections.controllers.admin_connection_routes import CreateConnectionRequest, UpdateConnectionRequest
 
 
 def test_request_models_distinguish_omitted_null_and_replacement_keys():

@@ -1,19 +1,19 @@
 # Objective Analysis Verification
 
 These checks exercise the scientific responsibilities described in the
-[analysis module](../application/core/objectives/analysis/README.md). The
+[Research contracts](../docs/specs/research/README.md). The
 acceptance target is a real research chain, not a model-only JSON check.
 
 ## Focused commands
 
 Run from backend:
 
-    .venv/bin/python -m pytest -q tests/unit/application/test_paper_experiment_extraction.py
     .venv/bin/python -m pytest -q tests/unit/application/test_paper_experiment_authoring_contract.py
     .venv/bin/python -m pytest -q tests/unit/research/test_experiment_analysis_writer.py
-    .venv/bin/python -m pytest -q tests/unit/application/test_objective_analysis_service.py
-    .venv/bin/python -m pytest -q tests/integration/test_four_paper_research_flow.py
-    .venv/bin/python -m pytest -q tests/integration/test_research_agent_flow.py
+    .venv/bin/python -m pytest -q tests/unit/research/test_task_execution_service.py
+    .venv/bin/python -m pytest -q tests/integration/research/test_paper_experiment_handoff.py
+    .venv/bin/python -m pytest -q tests/integration/research/test_selection_task_handoff.py
+    .venv/bin/python -m pytest -q tests/integration/research/test_finding_task_handoff.py
 
 The four-paper scenario follows fixed revisions through comparison. The Agent
 scenario checks approved tool execution and durable trajectory. Both use

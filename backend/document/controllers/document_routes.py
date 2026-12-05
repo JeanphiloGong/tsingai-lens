@@ -6,11 +6,11 @@ from urllib.parse import quote
 
 from document.application import archive, markdown
 from document.application import profile_service as document_profile_service
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 DocumentType = Literal["experimental", "review", "mixed", "uncertain"]
 

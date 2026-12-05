@@ -8,7 +8,7 @@ from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError
 from pydantic import ValidationError
 from exceptions import ResourceConflictException, ResourceNotFoundException
 from infra.llm.model_credentials import encrypt_api_key, load_master_key, provider_api_key
-from repositories.model_connection_repository import ModelConnectionRepo
+from model_connections.repositories.model_connection_repository import ModelConnectionRepo
 
 
 async def create_connection(

@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from research.agent.runtime import research_task_execution
-from controllers.dependencies.auth import get_current_user_id
+from http_api.authentication import get_current_user_id
 from conversation.application.send_message import conversation_service
 from exceptions import RequestInvalidException
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
@@ -26,7 +26,7 @@ from research.repositories.comparison_group_repository import ComparisonGroupRep
 from research.repositories.experiment_finding_repository import ExperimentFindingRepository
 from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
-from utils.response import ApiResponse, make_api_response
+from http_api.response import ApiResponse, make_api_response
 
 router = APIRouter(tags=["research-work-items"])
 work_items = WorkItemRepository()

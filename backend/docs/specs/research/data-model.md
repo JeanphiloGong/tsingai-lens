@@ -71,8 +71,9 @@ runtime execution and recovery under the owning Work Item.
 - `objective_experiment_selection` binds an Objective analysis version to a PaperExperiment
   revision.
 - `selection_measurement` binds a selection to a concrete measurement result.
-- Findings, Evidence, comparison groups, and Research Plan revisions reference fixed Objective
-  analysis versions and Source identities.
+- Findings, Source-backed observations, and comparison groups reference fixed
+  Objective analysis versions and Source identities. Follow-up Plan revisions
+  are deferred and are not part of the current Research graph.
 - Document and Source versions remain owned by Document. Research stores the identity, version,
   and digest needed to verify the reference.
 
@@ -87,7 +88,7 @@ does not change the deployed database.
 ## ORM ownership
 
 The current mapped classes live in `backend/infra/persistence/postgres/models/objective.py`.
-The future module-first layout places Research repositories under `backend/research/repositories/`
+The current module-first layout places Research repositories under `backend/research/repositories/`
 while keeping persistence mappings under the shared infrastructure boundary. Research repositories
 return domain objects or named projections to application services. ORM records do not become HTTP
 responses.

@@ -74,7 +74,7 @@
 				evidence: $t('researchAgent.resource.evidence'),
 				research_plan: $t('researchAgent.resource.researchPlan'),
 				objective_analysis: $t('researchAgent.resource.analysis'),
-				pipeline_run: $t('researchAgent.resource.researchProcess')
+				document_preparation: $t('researchAgent.resource.researchProcess')
 			};
 			return labels[resource.resource_type] || $t('researchAgent.resource.other');
 		}

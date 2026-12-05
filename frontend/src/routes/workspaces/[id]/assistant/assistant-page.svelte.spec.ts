@@ -278,24 +278,16 @@ function uploadedDocument(file: File, documentId = 'doc_upload_1') {
 
 function queuedPreparation(documentId = 'doc_upload_1') {
 	return {
-		run_id: `run_${documentId}`,
 		workspace_id: 'col_123',
-		pipeline_name: 'document_preparation',
-		scope_type: 'document',
-		scope_id: documentId,
-		mode: 'standard',
+		document_id: documentId,
 		input_fingerprint: null,
-		status: 'queued',
-		current_node: 'queued',
+		status: 'processing',
+		current_stage: 'source_parsing',
 		progress_percent: 0,
-		progress_detail: { phase: 'queued' },
-		nodes: {},
+		progress_detail: {},
 		errors: [],
 		warnings: [],
-		stats: {},
-		context: {},
-		created_at: createdAt,
-		updated_at: createdAt,
+		preparation_fingerprint: null,
 		started_at: null,
 		finished_at: null
 	};
@@ -4080,7 +4072,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 							data: {},
 							resource_refs: [
 								{
-									resource_type: 'pipeline_run',
+									resource_type: 'document_preparation',
 									resource_id: 'run_1',
 									href: '/workspaces/col_123'
 								}

@@ -605,9 +605,10 @@ const translations: Record<Language, Translations> = {
 				eyebrow: 'Training data',
 				title: 'SFT Dataset',
 				description: 'Review completed assistant outputs prepared for supervised fine-tuning.',
-					permissionLoading: 'Checking dataset access…',
-					permissionDenied: 'Dataset access is restricted',
-					permissionDeniedDescription: 'This workspace is available to accounts with training-data access.',
+				permissionLoading: 'Checking dataset access…',
+				permissionDenied: 'Dataset access is restricted',
+				permissionDeniedDescription:
+					'This workspace is available to accounts with training-data access.',
 				version: 'Version',
 				export: 'Export matching data',
 				exporting: 'Preparing export…',
@@ -628,12 +629,12 @@ const translations: Record<Language, Translations> = {
 				annotation: 'Annotation',
 				decision: 'Decision',
 				split: 'Split',
-					totalCandidates: 'Candidates',
-					pageSummary: 'Showing',
-					feedbackItems: 'feedback',
-					noFeedback: 'No feedback',
-					pending: 'Pending',
-					ready: 'Ready',
+				totalCandidates: 'Candidates',
+				pageSummary: 'Showing',
+				feedbackItems: 'feedback',
+				noFeedback: 'No feedback',
+				pending: 'Pending',
+				ready: 'Ready',
 				pageRange: '{start}–{end} of {total}',
 				previous: 'Previous',
 				next: 'Next'
@@ -672,6 +673,7 @@ const translations: Record<Language, Translations> = {
 			modelConnectionEmpty: 'No models configured.',
 			conversationTitle: 'Conversation',
 			title: 'Research Agent',
+			messageTooLong: 'This message is too long. Please shorten it before sending.',
 			retrySession: 'Retry conversation',
 			sessionLoadFailed: 'Conversation could not be loaded',
 			checkResult: 'Check result',
@@ -712,8 +714,6 @@ const translations: Record<Language, Translations> = {
 				remove: 'Remove {title}',
 				close: 'Back to papers',
 				messageLabel: 'Selected papers for this question:',
-				tooLong:
-					'The question and selected paper links are too long. Shorten the question or select fewer papers.',
 				selectBlock: 'Select source block',
 				blockLimit:
 					'Up to {count} source blocks per question. Remove a selected block to add another.',
@@ -1680,7 +1680,7 @@ const translations: Record<Language, Translations> = {
 				viewDocuments: 'View documents',
 				viewDocumentList: 'View document list'
 			},
-			pipeline: {
+			preparation: {
 				title: 'Processing pipeline',
 				steps: {
 					upload: 'Document upload',
@@ -3891,6 +3891,7 @@ const translations: Record<Language, Translations> = {
 			modelConnectionEmpty: '暂无配置的模型。',
 			conversationTitle: '对话',
 			title: '研究 Agent',
+			messageTooLong: '这条消息过长，请缩短后再发送。',
 			retrySession: '重试加载会话',
 			sessionLoadFailed: '对话加载失败',
 			checkResult: '检查结果',
@@ -3930,7 +3931,6 @@ const translations: Record<Language, Translations> = {
 				remove: '移除 {title}',
 				close: '返回文献',
 				messageLabel: '本次问题选中的论文：',
-				tooLong: '问题和所选论文链接过长，请缩短问题或减少所选论文。',
 				selectBlock: '选择原文块',
 				blockLimit: '每次问题最多附带 {count} 个原文块，请先移除已选块再添加。',
 				related: '检查这些论文的其他相关部分',
@@ -4849,7 +4849,7 @@ const translations: Record<Language, Translations> = {
 				viewDocuments: '查看文档',
 				viewDocumentList: '查看文档列表'
 			},
-			pipeline: {
+			preparation: {
 				title: '处理流程',
 				steps: {
 					upload: '文档上传',

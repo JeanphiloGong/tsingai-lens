@@ -369,7 +369,7 @@ Request body:
 | --- | --- | --- | --- |
 | `request_id` | UUID | no | Log correlation only; not a business identity |
 | `parent_message_id` | string / null | yes | Message receiving the follow-up, or `null` for an empty Conversation |
-| `message` | string | yes | 1-12000 characters, stored after trimming |
+| `message` | string | yes | 1-40000 characters, stored after trimming |
 | `source_contexts` | object[] | no | Validated source context, default `[]` |
 | `model_connection_id` | string / null | no | Model connection binding |
 | `permission_mode` | string | no | `read_only`, `confirm`, or `auto`, default `confirm` |
@@ -405,6 +405,10 @@ The request must contain at least:
 The original `source_contexts` are reused by default. Passing `source_contexts: []`
 explicitly clears them.
 
+The replacement `message` uses the same 40000-character server limit as a new
+message. When it is exceeded, the response uses `message_too_long` and includes
+the active limit in `data.max_length`.
+
 The optional `model_connection_id` binds the new Task to the model selected in the composer.
 
 ## 6. Retry an Answer
@@ -432,7 +436,8 @@ a new or edited question, omitting the field lets execution use the catalog defa
 | `conversation_not_found` | The Conversation does not exist or does not belong to the authenticated user |
 | `message_not_found` | The Message does not exist or does not belong to the Conversation |
 | `task_not_found` | The Task does not exist, belongs to another Conversation, or cannot be selected in its current state |
+| `message_too_long` | The `message` field exceeds the 40000-character server limit; `data.max_length` reports the active limit |
 | `message_parent_invalid` | The continuation target is not a valid saved path tip |
-| `message_content_invalid` | The Message is empty, too long, or contains a forbidden character |
+| `message_content_invalid` | The Message is empty or contains a forbidden character |
 | `conversation_path_conflict` | `path_revision` is stale |
 | `source_context_invalid` | The source context does not exist, is forged, or is expired |

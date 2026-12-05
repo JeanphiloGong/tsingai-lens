@@ -107,6 +107,27 @@ describe('API business response contract', () => {
 		);
 	});
 
+	it('parses structured validation errors returned with HTTP 422', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						code: 422,
+						message: 'Invalid request parameters.',
+						data: { code: 'message_too_long', max_length: 40000 },
+						meta: { error_code: 'message_too_long' }
+					}),
+					{ status: 422, headers: { 'Content-Type': 'application/json' } }
+				)
+			)
+		);
+		await expect(requestJson('/conversations/chat/messages')).rejects.toMatchObject({
+			code: 422,
+			data: { code: 'message_too_long', max_length: 40000 }
+		});
+	});
+
 	it('redirects an expired session to login', async () => {
 		const replace = vi.fn();
 		authState.set({

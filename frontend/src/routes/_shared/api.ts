@@ -27,6 +27,7 @@ const ERROR_CODE_TRANSLATIONS = {
 	community_not_found: 'error.communityNotFound',
 	chat_session_busy: 'error.chatSessionBusy',
 	chat_session_has_branches: 'error.chatSessionHasBranches',
+	message_too_long: 'researchAgent.messageTooLong',
 	upload_too_large: 'error.uploadTooLarge'
 } as const;
 
@@ -100,7 +101,7 @@ function buildApiError(payload: ApiResponse) {
 }
 
 async function readApiResponse(response: Response): Promise<ApiResponse> {
-	if (!response.ok && ![401, 403, 503].includes(response.status))
+	if (!response.ok && ![401, 403, 422, 503].includes(response.status))
 		throw new Error('error.requestFailed');
 	const payload: unknown = await response.json();
 	if (

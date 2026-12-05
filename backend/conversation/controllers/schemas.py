@@ -12,6 +12,9 @@ from conversation.domain import AnswerCitation
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+CHAT_MESSAGE_MAX_LENGTH = 40_000
+
+
 class ConversationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -180,7 +183,7 @@ class SendMessageRequest(BaseModel):
 
     request_id: UUID | None = None
     parent_message_id: str | None = Field(default=None, min_length=1, max_length=128)
-    message: str = Field(min_length=1, max_length=12000)
+    message: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_LENGTH)
     source_contexts: list[SourceContextRequest] = Field(default_factory=list, max_length=12)
     model_connection_id: str | None = Field(default=None, min_length=1, max_length=64)
 
@@ -189,7 +192,7 @@ class EditMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID | None = None
-    message: str = Field(min_length=1, max_length=12000)
+    message: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_LENGTH)
     source_contexts: list[SourceContextRequest] | None = Field(default=None, max_length=12)
     model_connection_id: str | None = Field(default=None, min_length=1, max_length=64)
 

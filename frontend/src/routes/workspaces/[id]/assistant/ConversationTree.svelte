@@ -312,7 +312,6 @@
 							{#if editing}<textarea
 									aria-label={$t('researchAgent.revision.edit')}
 									bind:value={draft}
-									maxlength={12000}
 									rows={6}
 									on:keydown={editKey}
 									use:focusEditor

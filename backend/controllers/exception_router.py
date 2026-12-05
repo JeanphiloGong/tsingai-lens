@@ -86,9 +86,26 @@ async def request_validation_handler(
                 data={"code": "invalid_request"},
             ),
         )
+    errors = exc.errors()
+    message_error = next(
+        (
+            error
+            for error in errors
+            if tuple(error.get("loc", ())) == ("body", "message")
+            and error.get("type") == "string_too_long"
+        ),
+        None,
+    )
+    if message_error is not None:
+        max_length = message_error.get("ctx", {}).get("max_length")
+        return await project_exception_handler(
+            request,
+            RequestInvalidException(
+                data={"code": "message_too_long", "max_length": max_length}
+            ),
+        )
     return await project_exception_handler(
-        request,
-        RequestInvalidException(data={"errors": exc.errors()}),
+        request, RequestInvalidException(data={"errors": errors})
     )
 
 

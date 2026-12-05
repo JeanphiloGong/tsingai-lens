@@ -1450,10 +1450,6 @@
 			: draft;
 		if (!isRevision && pendingSourceContexts.length && inspectRelated)
 			text += `\n\n${$t('researchAgent.paperScope.relatedRequest')}`;
-		if (text.length > 12000) {
-			error = $t('researchAgent.paperScope.tooLong');
-			return;
-		}
 		const modelConnectionId = selectedModelConnectionId;
 		if (!modelConnectionId) return;
 		const activeSession = session;

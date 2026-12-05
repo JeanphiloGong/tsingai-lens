@@ -109,7 +109,6 @@
 					bind:value={draft}
 					aria-label={$t('researchAgent.revision.edit')}
 					rows="4"
-					maxlength="12000"
 					disabled={disabled || saving}
 					on:keydown={editorKeydown}
 				></textarea>

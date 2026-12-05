@@ -38,6 +38,7 @@ AFTER_IDENTITY_TABLES = {
     "research_work_items",
     "research_work_item_tasks",
     "research_work_item_revisions",
+    "agent_task_messages",
     "sft_export_runs",
     "training_data_candidates",
     "training_data_feedback_events",
@@ -63,6 +64,8 @@ def _expected_pre_identity_tables() -> list[str]:
         "feedback_export_members", "feedback_export_previews", "feedback_review_decisions",
         "feedback_sample_actions", "feedback_sample_revisions",
         "feedback_signal_analysis_results", "tool_failure_analysis_results",
+        "evaluation_gold_sets", "evaluation_prediction_snapshots", "evaluation_runs",
+        "objective_experiment_plans", "pipeline_runs",
     }
     return sorted(
         tables | historical_tables | {"chat_sessions", "auth_users", "auth_sessions", "alembic_version"}

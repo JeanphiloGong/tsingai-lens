@@ -862,6 +862,7 @@
 		pendingApproval = trajectory.pending_approval;
 		recoveryError = '';
 		turnRequestError = '';
+		error = '';
 		retryableDecision = trajectory.retryable_decision ?? null;
 		if (trajectory.task) {
 			if (trajectory.running) liveTaskId = trajectory.task.task_id;
@@ -1028,6 +1029,10 @@
 		updatesController?.abort();
 		updatesController = null;
 		clearTimeout(recoveryTimer);
+		recoveryError = '';
+		turnRequestError = '';
+		error = '';
+		notice = '';
 		recoveryLoading = true;
 		try {
 			const trajectory = await fetchTaskState(
@@ -2407,7 +2412,7 @@
 		inset: 0;
 		z-index: 60;
 		display: grid;
-		grid-template-columns: 256px minmax(0, 1fr);
+		grid-template-columns: 224px minmax(0, 1fr);
 		width: 100vw;
 		height: 100vh;
 		height: 100dvh;

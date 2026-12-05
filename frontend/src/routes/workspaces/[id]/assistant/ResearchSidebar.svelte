@@ -10,7 +10,8 @@
 		Pencil,
 		Pin,
 		PinOff,
-		ChevronDown
+		ChevronDown,
+		Ellipsis
 	} from '@lucide/svelte';
 	import type { ChatSessionActivity } from '$lib/research/conversationPresentation';
 
@@ -39,13 +40,24 @@
 	export let onLoadMoreHistory: () => void = () => {};
 	export let formatHistoryTime: (value: string) => string = () => '';
 	let mobileHistoryOpen = false;
+	let openSessionId = '';
 
 	function loadMoreOnScroll(event: Event) {
 		const list = event.currentTarget as HTMLElement;
 		if (!historyPageError && list.scrollHeight - list.scrollTop - list.clientHeight < 80)
 			onLoadMoreHistory();
 	}
+
+	function toggleActions(sessionId: string) {
+		openSessionId = openSessionId === sessionId ? '' : sessionId;
+	}
+
+	function closeActions() {
+		openSessionId = '';
+	}
 </script>
+
+<svelte:window on:keydown={(event) => event.key === 'Escape' && closeActions()} />
 
 <aside class="sidebar" aria-label={$t('researchAgent.sidebarLabel')}>
 	<div class="sidebar-top">
@@ -63,9 +75,8 @@
 		<Button
 			label={$t('researchAgent.newSession')}
 			className="new-session"
-			disabled={disabled}
-			onClick={onNewSession}
-			><span class="new-session-icon" aria-hidden="true">+</span></Button
+			{disabled}
+			onClick={onNewSession}><span class="new-session-icon" aria-hidden="true">+</span></Button
 		>
 		<button
 			class="mobile-history-toggle"
@@ -116,41 +127,62 @@
 							<time>{formatHistoryTime(item.updated_at)}</time>
 						{/if}
 					</button>
-					<button
-						class="pin-session"
-						type="button"
-						{disabled}
-						aria-label={$t('researchAgent.renameSession')}
-						title={$t('researchAgent.renameSession')}
-						on:click={() => onRenameSession(item.conversation_id)}
-						><Pencil size={14} aria-hidden="true" /></button
-					>
-					<button
-						class="pin-session"
-						class:pinned={item.is_pinned}
-						type="button"
-						{disabled}
-						aria-label={$t(
-							item.is_pinned ? 'researchAgent.unpinSession' : 'researchAgent.pinSession'
-						)}
-						title={$t(item.is_pinned ? 'researchAgent.unpinSession' : 'researchAgent.pinSession')}
-						aria-pressed={item.is_pinned}
-						aria-busy={pinningSessionId === item.conversation_id}
-						on:click|stopPropagation={() => onTogglePin(item.conversation_id)}
-					>
-						{#if pinningSessionId === item.conversation_id}<LoaderCircle size={14} />
-						{:else if item.is_pinned}<PinOff size={14} aria-hidden="true" />
-						{:else}<Pin size={14} aria-hidden="true" />{/if}
-					</button>
-					<button
-						class="delete-session"
-						type="button"
-						{disabled}
-						aria-label={$t('researchAgent.deleteSession')}
-						title={$t('researchAgent.deleteSession')}
-						on:click|stopPropagation={() => onDeleteSession(item.conversation_id)}
-						><Trash2 size={14} aria-hidden="true" /></button
-					>
+					<div class="history-actions" class:open={openSessionId === item.conversation_id}>
+						<button
+							type="button"
+							class="history-actions-trigger"
+							aria-label={$t('researchAgent.sessionActions')}
+							title={$t('researchAgent.sessionActions')}
+							aria-expanded={openSessionId === item.conversation_id}
+							on:click={() => toggleActions(item.conversation_id)}
+							><Ellipsis size={16} aria-hidden="true" /></button
+						>
+						{#if openSessionId === item.conversation_id}
+							<div class="history-actions-menu">
+								<button
+									type="button"
+									{disabled}
+									aria-label={$t('researchAgent.renameSession')}
+									on:click={() => {
+										onRenameSession(item.conversation_id);
+										closeActions();
+									}}
+								>
+									<Pencil size={14} aria-hidden="true" />{$t('researchAgent.renameSession')}
+								</button>
+								<button
+									type="button"
+									{disabled}
+									aria-label={$t(
+										item.is_pinned ? 'researchAgent.unpinSession' : 'researchAgent.pinSession'
+									)}
+									aria-pressed={item.is_pinned}
+									aria-busy={pinningSessionId === item.conversation_id}
+									on:click={() => {
+										onTogglePin(item.conversation_id);
+										closeActions();
+									}}
+								>
+									{#if pinningSessionId === item.conversation_id}<LoaderCircle size={14} />
+									{:else if item.is_pinned}<PinOff size={14} aria-hidden="true" />
+									{:else}<Pin size={14} aria-hidden="true" />{/if}
+									{$t(item.is_pinned ? 'researchAgent.unpinSession' : 'researchAgent.pinSession')}
+								</button>
+								<button
+									type="button"
+									{disabled}
+									aria-label={$t('researchAgent.deleteSession')}
+									class="history-action-delete"
+									on:click={() => {
+										onDeleteSession(item.conversation_id);
+										closeActions();
+									}}
+								>
+									<Trash2 size={14} aria-hidden="true" />{$t('researchAgent.deleteSession')}
+								</button>
+							</div>
+						{/if}
+					</div>
 				</div>
 			{:else}
 				<p class="empty-history">{$t('researchAgent.emptyHistory')}</p>
@@ -359,7 +391,7 @@
 
 	.history-item {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 28px 28px;
+		grid-template-columns: minmax(0, 1fr) 28px;
 		align-items: center;
 		gap: 8px;
 		min-height: 50px;
@@ -391,8 +423,17 @@
 		cursor: pointer;
 	}
 
-	.delete-session,
-	.pin-session {
+	.history-actions {
+		position: relative;
+		justify-self: end;
+	}
+
+	.history-actions.open {
+		grid-column: 1 / -1;
+		justify-self: stretch;
+	}
+
+	.history-actions-trigger {
 		display: grid;
 		place-items: center;
 		width: 28px;
@@ -405,11 +446,57 @@
 		cursor: pointer;
 	}
 
-	.pin-session.pinned,
-	.pin-session:hover:not(:disabled),
-	.pin-session:focus-visible {
+	.history-actions-trigger:hover,
+	.history-actions.open .history-actions-trigger,
+	.history-actions-trigger:focus-visible {
 		background: var(--surface-card);
 		color: var(--brand-primary);
+	}
+
+	.history-actions-menu {
+		display: grid;
+		width: max-content;
+		min-width: 172px;
+		margin-top: 4px;
+		margin-left: auto;
+		padding: 5px;
+		border: 1px solid var(--border-strong);
+		border-radius: 10px;
+		background: var(--surface-card);
+		box-shadow: var(--shadow-sm);
+	}
+
+	.history-actions-menu button {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-height: 32px;
+		padding: 0 9px;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--text-primary);
+		font: inherit;
+		font-size: 12px;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.history-actions-menu button:hover:not(:disabled),
+	.history-actions-menu button:focus-visible {
+		background: var(--bg-subtle);
+		color: var(--brand-primary);
+	}
+
+	.history-actions-menu .history-action-delete:hover:not(:disabled),
+	.history-actions-menu .history-action-delete:focus-visible {
+		color: var(--danger-text);
+	}
+
+	.history-actions-menu button:disabled {
+		cursor: not-allowed;
+		opacity: 0.55;
 	}
 
 	.load-more {
@@ -423,12 +510,6 @@
 		color: var(--text-secondary);
 		font-size: 12px;
 		cursor: pointer;
-	}
-
-	.delete-session:hover:not(:disabled),
-	.delete-session:focus-visible {
-		background: var(--surface-card);
-		color: var(--danger, #b42318);
 	}
 
 	.history-item:hover,

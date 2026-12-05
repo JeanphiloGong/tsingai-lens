@@ -221,7 +221,11 @@
 			items.push(item);
 			questionId = message.message_id;
 			for (const task of visibleTasks) {
-				if (task.trigger_message_id !== questionId || task.final_message_id) continue;
+				if (
+					task.trigger_message_id !== questionId ||
+					(task.final_message_id && visibleIds.has(task.final_message_id))
+				)
+					continue;
 				const live = task.task_id === currentTaskId;
 				const entries = transcriptsByTask.get(task.task_id)?.items ?? [];
 				if (!live && !entries.some((entry) => entry.kind !== 'final_message_ref')) continue;

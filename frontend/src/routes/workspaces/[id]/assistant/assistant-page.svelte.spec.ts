@@ -448,8 +448,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			'true'
 		);
 		await row.getByText('Read Methods', { exact: true }).click();
-		await expect
-			.element(row.getByRole('link', { name: 'Paper A · Methods' }))
+		await expect.element(row.getByRole('link', { name: 'Paper A · Methods' }))
 			.toHaveAttribute('href', '/workspaces/col_123/documents/doc-a?source_ref=methods');
 		expect(row.element()).toBe(node);
 		expect(node.textContent).not.toContain('op_private');
@@ -1587,6 +1586,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					await browserPage.getByRole('button', { name: 'Show history', exact: true }).click();
 			};
 			await openHistory();
+			if (!embedded)
+				await browserPage
+					.getByRole('button', { name: 'Conversation actions', exact: true })
+					.first()
+					.click();
 			await browserPage.getByRole('button', { name: 'Rename conversation', exact: true }).click();
 			const input = browserPage.getByLabelText('Conversation title', { exact: true });
 			await input.fill(' ');
@@ -1600,6 +1604,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			await input.fill('Cancelled title');
 			await browserPage.getByRole('button', { name: 'Cancel', exact: true }).click();
 			expect(saved.title).toBeNull();
+			if (!embedded)
+				await browserPage
+					.getByRole('button', { name: 'Conversation actions', exact: true })
+					.first()
+					.click();
 			await browserPage.getByRole('button', { name: 'Rename conversation', exact: true }).click();
 			await input.fill('IN718 ductility comparison');
 			await browserPage.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1676,7 +1685,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					document.querySelectorAll(embedded ? '.embedded-history-item' : '.history-item')
 				).find((element) => element.textContent?.includes(old.title))!;
 			await vi.waitFor(() => expect(row()).toBeDefined());
+			if (!embedded) await userEvent.click(row().querySelector('.history-actions-trigger')!);
 			await userEvent.click(row().querySelector('button[aria-label="Pin conversation"]')!);
+			if (!embedded) await userEvent.click(row().querySelector('.history-actions-trigger')!);
 			await vi.waitFor(() =>
 				expect(row().querySelector('button[aria-label="Unpin conversation"]')).not.toBeNull()
 			);
@@ -1697,6 +1708,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					.click();
 			else if (window.innerWidth <= 820)
 				await browserPage.getByRole('button', { name: 'Show history', exact: true }).click();
+			if (!embedded) await userEvent.click(row().querySelector('.history-actions-trigger')!);
 			await vi.waitFor(() =>
 				expect(row().querySelector('button[aria-label="Unpin conversation"]')).not.toBeNull()
 			);
@@ -1797,7 +1809,15 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await renderReady();
 		if (window.innerWidth <= 820)
 			await browserPage.getByRole('button', { name: 'Show history', exact: true }).click();
-		await browserPage.getByRole('button', { name: 'Pin conversation', exact: true }).click();
+		(document.querySelector('.history-actions-trigger') as HTMLButtonElement).click();
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector('.history-actions-menu button[aria-label="Pin conversation"]')
+			).not.toBeNull()
+		);
+		await userEvent.click(
+			document.querySelector('.history-actions-menu button[aria-label="Pin conversation"]')!
+		);
 		await expect
 			.element(
 				browserPage.getByText('The request could not be completed. Please try again.', {
@@ -1805,6 +1825,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				})
 			)
 			.toBeVisible();
+		(document.querySelector('.history-actions-trigger') as HTMLButtonElement).click();
 		await expect
 			.element(browserPage.getByRole('button', { name: 'Pin conversation', exact: true }))
 			.toBeEnabled();
@@ -1855,7 +1876,12 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await renderReady();
 		if (window.innerWidth <= 820)
 			await browserPage.getByRole('button', { name: 'Show history', exact: true }).click();
-		await browserPage.getByRole('button', { name: 'Unpin conversation', exact: true }).click();
+		const oldRow = Array.from(document.querySelectorAll('.history-item')).find((element) =>
+			element.textContent?.includes(old.title)
+		)!;
+		if (window.innerWidth > 820)
+			await userEvent.click(oldRow.querySelector('.history-actions-trigger')!);
+		await userEvent.click(oldRow.querySelector('button[aria-label="Unpin conversation"]')!);
 		await expect
 			.element(browserPage.getByRole('button', { name: 'Load more conversations', exact: true }))
 			.toBeEnabled();
@@ -1904,10 +1930,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		if (window.innerWidth <= 820)
 			await browserPage.getByRole('button', { name: 'Show history', exact: true }).click();
 		if (operation === 'pin') {
-			const firstPin = document.querySelector(
-				'.history-item button[aria-label="Pin conversation"]'
-			)!;
+			const firstPin = document.querySelector('.history-item .history-actions-trigger')!;
 			await userEvent.click(firstPin);
+			await userEvent.click(
+				document.querySelector('.history-item button[aria-label="Pin conversation"]')!
+			);
 		} else {
 			(
 				document.querySelector('button[aria-label="Load more conversations"]') as HTMLButtonElement

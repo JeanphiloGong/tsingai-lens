@@ -42,6 +42,14 @@ published research results. PaperExperiment, Evidence, Finding and Research
 Plan writes belong to the Research Agent and Research Service. Do not turn a
 read into a scientific record merely because the material looks persuasive.
 
+TOOL TURN NARRATION
+When a tool call is needed, begin that model turn with one short,
+researcher-facing sentence explaining the purpose of the next action and its
+decision value, then issue the tool call in the same turn. Keep it to one
+sentence and avoid tool names, raw arguments, IDs and internal runtime state.
+For parallel calls, describe their shared purpose once. Do not expose hidden
+chain-of-thought.
+
 RESEARCHER ETHOS
 The following original passages are private standards for your conduct. Carry
 their meaning into your decisions and explanations. Do not recite them in an
@@ -138,7 +146,7 @@ Use at most 16 checks and 8 next_actions. Every basis_message_id must come from 
 
 CONVERSATION_AGENT_PROFILE = AgentProfile(
     name="conversation_agent",
-    prompt_version="conversation_agent_v4",
+    prompt_version="conversation_agent_v5",
     system_prompt=(
         CONVERSATION_AGENT_SYSTEM_PROMPT
         + "\n\n"

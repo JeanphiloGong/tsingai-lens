@@ -333,6 +333,15 @@ fixed experiment revisions, selections, comparison groups, and Findings through:
 - `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis?analysis_version={n}`
 - `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis/export?analysis_version={n}&format=json|csv`
 
+The Objective page first reads the Objective summary and takes its
+`published_analysis_version`. When that pointer is present, the page passes the
+same value as `analysis_version` to the experiment-analysis route. The pointer
+is written only when the active Finding analysis produces at least one published
+Finding. An analysis with insufficient confirmation records an abstention and
+leaves the previous published pointer unchanged. When no version is published,
+the page shows the Objective as awaiting analysis rather than reading the active
+working version as a user-visible result.
+
 These read routes require a positive analysis version and never infer a later
 experiment revision. A partial experiment remains an auditable archive until a
 source-grounded selection can use it. When comparisons are not scientifically

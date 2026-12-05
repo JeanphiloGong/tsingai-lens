@@ -580,6 +580,22 @@ class ObjectiveRepository:
             )
             return _analysis_from_row(row) if row is not None else None
 
+    async def publish_analysis(
+        self, db: AsyncSession, analysis: ObjectiveAnalysisORM,
+    ) -> None:
+        objective_row = await db.get(
+            ObjectiveResearchORM, (analysis.workspace_id, analysis.objective_id),
+            with_for_update=True,
+        )
+        published = _objective_from_row(objective_row).publish_analysis(
+            workspace_id=analysis.workspace_id, objective_id=analysis.objective_id,
+            analysis_version=analysis.analysis_version, status=analysis.status,
+        )
+        objective_row.payload = {
+            **objective_row.payload, "published_analysis_version": published.published_analysis_version,
+        }
+        objective_row.updated_at = analysis.updated_at
+
     async def read_published_analysis(
         self,
         workspace_id: str,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
 from agent_core.repositories.agent_task_repository import TaskExecutionContext
 from domain.core.comparison_group import ComparisonGroup, ComparisonGroupMember
@@ -15,12 +16,14 @@ from infra.persistence import database
 from infra.persistence.postgres.models.objective import (
     ObjectiveAnalysisORM,
     ObjectiveExperimentSelectionORM,
+    ObjectiveResearchORM,
 )
 from infra.persistence.postgres.models.work_item import (
     ResearchWorkItemRevisionORM,
-    ResearchWorkItemTaskORM,
     WorkItemORM,
 )
+from infra.persistence.postgres.models.workspace import WorkspaceORM
+from repositories.objective_repository import ObjectiveRepo
 from pydantic import ValidationError
 from repositories.comparison_group_repository import ComparisonGroupRepository
 from repositories.experiment_finding_repository import ExperimentFindingRepository
@@ -41,7 +44,6 @@ _STATUS_TO_GROUP_STATUS = {
     "agreement": "comparable",
     "conflict": "comparable",
     "condition_dependent": "conditional",
-    "insufficient_confirmation": "insufficient",
 }
 
 
@@ -124,7 +126,9 @@ class FindingSynthesisMaterializationService:
         async with database.AsyncSessionLocal() as db, db.begin():
             item = await db.scalar(
                 select(WorkItemORM)
-                .where(WorkItemORM.work_item_id == context.work_item_id)
+                .join(WorkspaceORM)
+                .where(WorkItemORM.work_item_id == context.work_item_id,
+                       WorkspaceORM.owner_user_id == user_id)
                 .with_for_update()
             )
             if item is None or item.workspace_id != context.workspace_id:
@@ -135,35 +139,33 @@ class FindingSynthesisMaterializationService:
                 raise RequestInvalidException(
                     data={"code": "research_finding_proposal_invalid"}
                 )
-            if item.revision != context.work_item_revision:
-                existing = await self._read_existing_completion(
-                    db,
-                    work_item_id=context.work_item_id,
-                    task_id=context.task_id,
-                    workspace_id=context.workspace_id,
-                )
-                if existing is not None and item.current_stage == "completed":
-                    return existing
-                raise ResourceConflictException(
-                    "research Work Item revision is stale",
-                    data={"code": "research_revision_conflict"},
-                )
-            if item.current_stage != "synthesizing_findings":
-                raise RequestInvalidException(
-                    data={"code": "research_stage_invalid"}
-                )
-            analysis = await db.scalar(
-                select(ObjectiveAnalysisORM).where(
-                    ObjectiveAnalysisORM.workspace_id == item.workspace_id,
-                    ObjectiveAnalysisORM.objective_id == item.objective_id,
-                    ObjectiveAnalysisORM.analysis_version == analysis_version,
-                )
+            objective_row = await db.get(
+                ObjectiveResearchORM, (item.workspace_id, item.objective_id),
+                with_for_update=True,
             )
-            if analysis is None:
-                raise ResourceConflictException(
-                    "research analysis snapshot is stale",
-                    data={"code": "research_revision_conflict"},
-                )
+            analysis = await db.get(
+                ObjectiveAnalysisORM, (item.workspace_id, item.objective_id, analysis_version),
+                with_for_update=True,
+            )
+            if objective_row is None or analysis is None:
+                raise ResourceConflictException("Analysis unavailable",
+                                               data={"code": "research_revision_conflict"})
+            if item.revision != context.work_item_revision:
+                if analysis.payload.get("finding_task_id") == context.task_id:
+                    return await self.findings.list_findings(
+                        db, item.workspace_id, item.objective_id, analysis_version,
+                    )
+                raise ResourceConflictException("Stale Work Item",
+                                               data={"code": "research_revision_conflict"})
+            if item.current_stage != "synthesizing_findings":
+                raise RequestInvalidException(data={"code": "research_stage_invalid"})
+            if (objective_row.payload.get("active_analysis_version") != analysis_version
+                    or objective_row.payload.get("published_analysis_version") == analysis_version
+                    or analysis.status not in {"running", "succeeded"}
+                    or analysis.payload.get("finding_task_id")
+                    or analysis.payload.get("work_item_id", item.work_item_id) != item.work_item_id):
+                raise ResourceConflictException("Stale analysis",
+                                               data={"code": "research_revision_conflict"})
 
             linked_selection_ids = set(
                 await db.scalars(
@@ -178,6 +180,7 @@ class FindingSynthesisMaterializationService:
                 )
             )
 
+            abstentions = []
             formal_findings: list[Finding] = []
             formal_groups: list[ComparisonGroup] = []
             try:
@@ -200,6 +203,11 @@ class FindingSynthesisMaterializationService:
                         raise RequestInvalidException(
                             data={"code": "research_finding_selection_unknown"}
                         )
+                    if entry.synthesis_status == "insufficient_confirmation":
+                        abstentions.append({"statement": entry.statement,
+                                            "selection_ids": list(selection_ids),
+                                            "limitations": list(entry.limitations)})
+                        continue
                     selections = []
                     comparisons = []
                     experiment_ids = set()
@@ -288,11 +296,7 @@ class FindingSynthesisMaterializationService:
                                 ComparisonGroupMember(
                                     selection_id=selection.selection_id,
                                     role="included",
-                                    comparability=(
-                                        "unknown"
-                                        if group_status == "insufficient"
-                                        else group_status
-                                    ),
+                                    comparability=group_status,
                                     reason=entry.statement,
                                 )
                                 for selection in selections
@@ -344,6 +348,19 @@ class FindingSynthesisMaterializationService:
                     data={"code": "research_finding_proposal_invalid"}
                 ) from exc
 
+            now = datetime.now(UTC)
+            analysis.status = "succeeded"
+            analysis.updated_at = now
+            analysis.payload = {
+                **analysis.payload,
+                "status": "succeeded",
+                "phase": "published" if formal_findings else "abstained",
+                "completed_at": now.isoformat(),
+                "finding_task_id": context.task_id,
+                "abstentions": abstentions,
+            }
+            if formal_findings:
+                await ObjectiveRepo.publish_analysis(db, analysis)
             await self.work_items.commit_task_revisions(
                 db,
                 work_item_id=context.work_item_id,
@@ -361,52 +378,6 @@ class FindingSynthesisMaterializationService:
                 status="completed",
             )
             return tuple(formal_findings)
-
-    async def _read_existing_completion(
-        self,
-        db,
-        *,
-        work_item_id: str,
-        task_id: str,
-        workspace_id: str,
-    ) -> tuple[Finding, ...] | None:
-        task_link = await db.scalar(
-            select(ResearchWorkItemTaskORM.task_id).where(
-                ResearchWorkItemTaskORM.work_item_id == work_item_id,
-                ResearchWorkItemTaskORM.task_id == task_id,
-                ResearchWorkItemTaskORM.stage == "synthesizing_findings",
-            )
-        )
-        if task_link is None:
-            return None
-        finding_ids = tuple(
-            await db.scalars(
-                select(ResearchWorkItemRevisionORM.revision_id)
-                .where(
-                    ResearchWorkItemRevisionORM.work_item_id == work_item_id,
-                    ResearchWorkItemRevisionORM.stage == "synthesizing_findings",
-                    ResearchWorkItemRevisionORM.revision_kind == "finding",
-                    ResearchWorkItemRevisionORM.role == "output",
-                )
-                .order_by(
-                    ResearchWorkItemRevisionORM.created_at,
-                    ResearchWorkItemRevisionORM.revision_id,
-                )
-            )
-        )
-        if not finding_ids:
-            return None
-        findings: list[Finding] = []
-        for finding_id in finding_ids:
-            finding = await self.findings.read_finding(
-                db,
-                workspace_id,
-                finding_id,
-            )
-            if finding is None:
-                return None
-            findings.append(finding)
-        return tuple(findings)
 
 
 __all__ = ["FindingSynthesisMaterializationService"]

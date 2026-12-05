@@ -46,16 +46,11 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
     objective_row = await db.get(
         ObjectiveResearchORM,
         (item.workspace_id, item.objective_id),
+        with_for_update=True,
     )
     if objective_row is None:
         raise ResourceNotFoundException(data={"code": "objective_not_found"})
     payload = objective_row.payload or {}
-    analysis_version = payload.get("active_analysis_version")
-    if type(analysis_version) is not int or analysis_version < 1:
-        analysis_version = payload.get("published_analysis_version")
-    if type(analysis_version) is not int or analysis_version < 1:
-        analysis_version = 1
-
     now = datetime.now(UTC)
     document_inputs = []
     for document_id in item.document_ids:
@@ -71,11 +66,21 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
                 "preparation_fingerprint": preparation.source_fingerprint,
             }
         )
-    analysis = await db.get(
-        ObjectiveAnalysisORM,
-        (item.workspace_id, item.objective_id, analysis_version),
+    latest = await db.scalar(
+        select(ObjectiveAnalysisORM)
+        .where(ObjectiveAnalysisORM.workspace_id == item.workspace_id,
+               ObjectiveAnalysisORM.objective_id == item.objective_id)
+        .order_by(ObjectiveAnalysisORM.analysis_version.desc())
+        .limit(1)
     )
-    if analysis is None:
+    if (latest is not None and latest.status == "running"
+            and latest.payload.get("work_item_id") == item.work_item_id
+            and latest.payload.get("document_inputs") == document_inputs
+            and latest.analysis_version == payload.get("active_analysis_version")):
+        analysis_version = latest.analysis_version
+    else:
+        analysis_version = max(latest.analysis_version if latest else 0,
+                               payload.get("active_analysis_version") or 0) + 1
         analysis_payload = {
             "workspace_id": item.workspace_id,
             "objective_id": item.objective_id,
@@ -85,12 +90,13 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             "model_name": None,
             "prompt_versions": {},
             "stats": {},
-            "status": "succeeded",
+            "status": "running",
             "phase": "selection_ready",
+            "work_item_id": item.work_item_id,
             "processed_document_count": len(document_inputs),
             "total_document_count": len(document_inputs),
             "created_at": now.isoformat(),
-            "completed_at": now.isoformat(),
+            "completed_at": None,
             "origin": "system_generated",
             "scientific_record_source": "experiment_graph",
         }
@@ -98,7 +104,7 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             workspace_id=item.workspace_id,
             objective_id=item.objective_id,
             analysis_version=analysis_version,
-            status="succeeded",
+            status="running",
             payload=analysis_payload,
             created_at=now,
             updated_at=now,
@@ -107,18 +113,6 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         payload = {**payload, "active_analysis_version": analysis_version}
         objective_row.payload = payload
         objective_row.updated_at = now
-    elif analysis.status != "succeeded":
-        raise ResourceConflictException(
-            "research Objective analysis is not completed",
-            data={"code": "research_revision_conflict"},
-        )
-    elif tuple((analysis.payload or {}).get("document_inputs", ())) != tuple(
-        document_inputs
-    ):
-        raise ResourceConflictException(
-            "research Objective analysis does not match the Work Item inputs",
-            data={"code": "research_revision_conflict"},
-        )
 
     links = tuple(
         await db.scalars(
@@ -242,7 +236,7 @@ async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         ObjectiveAnalysisORM,
         (item.workspace_id, item.objective_id, analysis_version),
     )
-    if analysis is None or analysis.status != "succeeded":
+    if analysis is None or analysis.status not in {"running", "succeeded"}:
         raise ResourceConflictException(
             "research Objective analysis is not completed",
             data={"code": "research_revision_conflict"},

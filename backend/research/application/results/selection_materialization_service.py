@@ -11,7 +11,7 @@ from typing import Any
 from agent_core.repositories.agent_task_repository import TaskExecutionContext
 from exceptions import RequestInvalidException, ResourceConflictException
 from infra.persistence import database
-from infra.persistence.postgres.models.objective import ObjectiveAnalysisORM
+from infra.persistence.postgres.models.objective import ObjectiveAnalysisORM, ObjectiveResearchORM
 from infra.persistence.postgres.models.work_item import (
     ResearchWorkItemRevisionORM,
     ResearchWorkItemTaskORM,
@@ -197,7 +197,13 @@ class SelectionMaterializationService:
                     == materialization_input.analysis_version,
                 )
             )
-            if analysis is None:
+            objective = await db.get(
+                ObjectiveResearchORM, (item.workspace_id, item.objective_id), with_for_update=True,
+            )
+            if (analysis is None or objective is None
+                    or objective.payload.get("active_analysis_version") != materialization_input.analysis_version
+                    or objective.payload.get("published_analysis_version") == materialization_input.analysis_version
+                    or analysis.payload.get("finding_task_id")):
                 raise ResourceConflictException(
                     "research analysis snapshot is stale",
                     data={"code": "research_revision_conflict"},

@@ -87,6 +87,18 @@ snapshot and `analysis_snapshot_not_completed` for an unfinished version.
 The caller needs access to the Workspace. Experiment reconstruction starts from
 the [Work Item Task API](../research-work-item/api.md).
 
+### Reading the published experiment analysis
+
+The Objective page uses the `published_analysis_version` returned by the list
+or detail response as its read cursor. It then requests
+`experiment-analysis?analysis_version={published_analysis_version}`. The
+published pointer is advanced transactionally with a successful Finding Task
+after the Finding and Work Item output revisions are saved. A scientific
+abstention records the unresolved comparison and keeps the previous published
+version. If the pointer is null, there is no user-visible experiment analysis
+version yet, so the page waits for a completed analysis instead of reading the
+active working snapshot.
+
 
 ## Objective Evidence hard cut
 

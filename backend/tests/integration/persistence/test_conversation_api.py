@@ -251,3 +251,64 @@ async def test_conversation_path_metadata_and_feedback(
         assert selected.json()["data"]["path_revision"] == 2
         current = (await browser.get(f"{path}/messages")).json()["data"]
         assert current["items"][1]["my_feedback"] is None
+
+
+async def test_first_message_title_is_available_in_conversation_list(
+    postgres_session_factory, identity_subjects
+):
+    owner = await identity_subjects.create_subject(email="conversation-title@example.test")
+    owner_session = await identity_subjects.issue_session(email="conversation-title@example.test")
+    now = datetime.now(UTC)
+    async with postgres_session_factory.begin() as db:
+        db.add(
+            WorkspaceORM(
+                workspace_id="title-papers",
+                owner_user_id=owner["user_id"],
+                name="Title papers",
+                status="idle",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://lens.test",
+        cookies={SESSION_COOKIE_NAME: owner_session["session_id"]},
+    ) as browser:
+        created = await browser.post(BASE, json={"workspace_id": "title-papers"})
+        conversation_id = created.json()["data"]["conversation_id"]
+        legacy = await browser.post(BASE, json={"workspace_id": "title-papers"})
+        legacy_id = legacy.json()["data"]["conversation_id"]
+        async with postgres_session_factory.begin() as db:
+            db.add(
+                MessageORM(
+                    message_id="legacy-title-question",
+                    conversation_id=legacy_id,
+                    role="user",
+                    content="Recover this legacy conversation title",
+                    created_at=now,
+                )
+            )
+
+        question = "Compare laser power and porosity"
+        accepted = await browser.post(
+            f"{BASE}/{conversation_id}/messages", json={"message": question}
+        )
+        assert accepted.status_code == 200
+
+        listed = await browser.get(BASE, params={"workspace_id": "title-papers"})
+        item = next(
+            item
+            for item in listed.json()["data"]["items"]
+            if item["conversation_id"] == conversation_id
+        )
+        assert item["title"] == question
+        legacy_item = next(
+            item
+            for item in listed.json()["data"]["items"]
+            if item["conversation_id"] == legacy_id
+        )
+        assert legacy_item["title"] == "Recover this legacy conversation title"
+        detail = await browser.get(f"{BASE}/{legacy_id}")
+        assert detail.json()["data"]["title"] == "Recover this legacy conversation title"

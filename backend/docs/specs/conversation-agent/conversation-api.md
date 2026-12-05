@@ -57,7 +57,7 @@ list response.
 | --- | --- | --- | --- |
 | `conversation_id` | string | no | Stable Conversation identity |
 | `workspace_id` | string | no | Stable identity of the owning workspace |
-| `title` | string | yes | Saved title, or `null` for an empty Conversation |
+| `title` | string | yes | Saved title, or `null` for an empty Conversation. The first accepted question supplies the initial navigation title until the user changes it. |
 | `is_pinned` | boolean | no | Whether the Conversation is pinned, default `false` |
 | `current_message_id` | string | yes | Tip of the selected saved Message path |
 | `current_task_id` | string | yes | Currently selected running or completed Task |
@@ -375,6 +375,8 @@ Request body:
 | `permission_mode` | string | no | `read_only`, `confirm`, or `auto`, default `confirm` |
 
 The transaction saves the user Message before creating the `agent_tasks` record.
+When the Conversation has no title, the same transaction stores the first line of
+the accepted question as its initial navigation title, truncated to 160 characters.
 After the Task commits, the caller explicitly invokes the Agent direct execution
 entry point. The response is `TaskAccepted` with the new `task_id` and initial state.
 

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from conversation.application.source_context import canonical_source_contexts
+from conversation.domain.title import title_from_question
 from agent_core.domain.chat.source_context import ChatSourceContext
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 from conversation.repositories.conversation_repository import (
@@ -45,6 +46,8 @@ class ConversationService:
     ) -> AcceptedTask:
         async with self.repository.session() as db, db.begin():
             conversation = await self.repository.lock_owned_conversation(db, conversation_id, user_id)
+            if conversation.title is None:
+                conversation.title = title_from_question(content)
             if parent_message_id is not None:
                 parent = await self.repository.lock_owned_message(
                     db, conversation_id, parent_message_id, user_id
@@ -88,9 +91,11 @@ class ConversationService:
                 work_item_id=work_item_id,
                 user_id=user_id,
             )
-            await self.repository.lock_owned_conversation(
+            conversation = await self.repository.lock_owned_conversation(
                 db, timeline.conversation_id, user_id
             )
+            if conversation.title is None:
+                conversation.title = title_from_question(content)
             if parent_message_id is not None:
                 parent = await self.repository.lock_owned_message(
                     db, timeline.conversation_id, parent_message_id, user_id
@@ -161,6 +166,8 @@ class ConversationService:
     ) -> AcceptedTask:
         async with self.repository.session() as db, db.begin():
             conversation = await self.repository.lock_owned_conversation(db, conversation_id, user_id)
+            if conversation.title is None:
+                conversation.title = title_from_question(content)
             original = await self.repository.lock_owned_message(
                 db, conversation_id, message_id, user_id
             )

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from conversation.application.title_service import ConversationTitleService
+from conversation.domain.title import title_from_question
 from conversation.prompts import CONVERSATION_TITLE_SYSTEM_PROMPT
 
 
@@ -65,6 +66,20 @@ async def test_title_service_sends_bounded_json_and_saves_validated_title() -> N
         "max_output_tokens": 128,
     }]
     assert repository.saved == ("conv_1", "user_1", "IN718 Methods")
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("   ", ""),
+        ("  Compare IN718 conditions.\nInclude tensile results.", "Compare IN718 conditions."),
+        ("x" * 200, "x" * 157 + "..."),
+    ],
+)
+def test_title_from_question_is_an_immediate_navigation_title(
+    question: str, expected: str
+) -> None:
+    assert title_from_question(question) == expected
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,7 @@ from typing import Any, Literal, cast
 from uuid import uuid4
 
 from conversation.domain import AnswerCitation, ConversationPath, Message, Role, path_to
+from conversation.domain.title import title_from_question
 from conversation.feedback.repository import (
     CAN_RATE_MESSAGE,
     MessageFeedbackView,
@@ -75,11 +76,29 @@ _CONVERSATION_STATUS = case(
 )
 
 
-def _to_record(row: ConversationORM, status: ConversationStatus) -> ConversationRecord:
+_FIRST_USER_MESSAGE_CONTENT = (
+    select(MessageORM.content)
+    .where(
+        MessageORM.conversation_id == ConversationORM.conversation_id,
+        MessageORM.role == "user",
+    )
+    .order_by(MessageORM.created_at, MessageORM.message_id)
+    .limit(1)
+    .correlate(ConversationORM)
+    .scalar_subquery()
+)
+
+
+def _to_record(
+    row: ConversationORM,
+    status: ConversationStatus,
+    first_user_message_content: str | None = None,
+) -> ConversationRecord:
+    title = row.title or title_from_question(first_user_message_content or "") or None
     return ConversationRecord(
         conversation_id=row.conversation_id,
         workspace_id=row.workspace_id,
-        title=row.title,
+        title=title,
         is_pinned=row.is_pinned,
         current_message_id=row.current_message_id,
         current_task_id=row.current_task_id,
@@ -255,7 +274,7 @@ class ConversationRepository:
         offset: int,
     ) -> tuple[ConversationRecord, ...]:
         statement = (
-            select(ConversationORM, _CONVERSATION_STATUS)
+            select(ConversationORM, _CONVERSATION_STATUS, _FIRST_USER_MESSAGE_CONTENT)
             .where(
                 owned_conversation(user_id),
                 ConversationORM.workspace_id == workspace_id,
@@ -270,7 +289,10 @@ class ConversationRepository:
         )
         async with AsyncSessionLocal() as db:
             rows = (await db.execute(statement)).all()
-        return tuple(_to_record(row, status) for row, status in rows)
+        return tuple(
+            _to_record(row, status, first_user_message_content)
+            for row, status, first_user_message_content in rows
+        )
 
     async def create_conversation(
         self, *, user_id: str, workspace_id: str
@@ -303,7 +325,11 @@ class ConversationRepository:
     async def read_conversation(
         self, *, conversation_id: str, user_id: str
     ) -> ConversationRecord:
-        statement = select(ConversationORM, _CONVERSATION_STATUS).where(
+        statement = select(
+            ConversationORM,
+            _CONVERSATION_STATUS,
+            _FIRST_USER_MESSAGE_CONTENT,
+        ).where(
             ConversationORM.conversation_id == conversation_id,
             owned_conversation(user_id),
         )

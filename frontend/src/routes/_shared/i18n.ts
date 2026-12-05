@@ -938,6 +938,8 @@ const translations: Record<Language, Translations> = {
 			},
 			capability: {
 				activity: 'Research activity',
+				stepOne: '1 step',
+				stepMany: '{count} steps',
 				activityCompletedOne: 'Research action completed',
 				activityCompletedMany: '{count} research actions completed',
 				activityInProgressOne: 'Research action in progress',
@@ -1015,6 +1017,7 @@ const translations: Record<Language, Translations> = {
 				researchPlanDraftReady: 'Research plan draft is ready for review',
 				researchPlanSaved: 'Research plan saved for researcher review',
 				derivationBasisShown: 'The drafts retain {count} validated basis record(s).',
+				excerptTruncated: 'Showing part of the tool output.',
 				tablePreview: 'Complete Source table',
 				sourcePreview: 'Complete Source content',
 				sourceReference: 'Source reference',
@@ -4137,6 +4140,8 @@ const translations: Record<Language, Translations> = {
 			},
 			capability: {
 				activity: '研究活动',
+				stepOne: '1 个步骤',
+				stepMany: '{count} 个步骤',
 				activityCompletedOne: '已完成 {count} 项研究操作',
 				activityCompletedMany: '已完成 {count} 项研究操作',
 				activityInProgressOne: '有 {count} 项研究操作正在进行',
@@ -4211,6 +4216,7 @@ const translations: Record<Language, Translations> = {
 				researchPlanDraftReady: '研究方案草稿已准备好，等待审阅',
 				researchPlanSaved: '研究方案已保存，等待研究者审阅',
 				derivationBasisShown: '草稿保留了 {count} 条已验证的形成依据。',
+				excerptTruncated: '仅显示部分工具输出。',
 				tablePreview: '完整原文表格',
 				sourcePreview: '完整原文内容',
 				sourceReference: '原文位置',

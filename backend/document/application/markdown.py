@@ -461,7 +461,7 @@ async def _render_figure(
         alt_text = label or caption or "Figure"
         image_markdown = (
             f"![{_escape_markdown_image_alt(alt_text)}]"
-            f"({_figure_image_url(workspace_id, document_id, figure.figure_id)})"
+            f"({figure_image_url(workspace_id, document_id, figure.figure_id)})"
         )
     caption_markdown = None
     if caption and label and not caption.casefold().startswith(label.casefold()):
@@ -489,7 +489,7 @@ def _figure_image_available(
     return True
 
 
-def _figure_image_url(
+def figure_image_url(
     workspace_id: str,
     document_id: str,
     figure_id: str,

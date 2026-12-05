@@ -105,6 +105,19 @@ export type TaskTranscriptKind =
 	| 'error'
 	| 'final_message_ref';
 
+export type TaskTranscriptArtifact = {
+	artifact_id: string;
+	kind: 'source' | 'table' | 'figure' | 'image' | 'text';
+	title: string;
+	summary: string | null;
+	href: string | null;
+	image_url: string | null;
+	alt: string | null;
+	page: number | string | null;
+	heading_path: string | null;
+	caption: string | null;
+};
+
 export type TaskTranscriptEntry = {
 	entry_id: string;
 	task_id: string;
@@ -120,6 +133,7 @@ export type TaskTranscriptEntry = {
 	safe_input?: Record<string, unknown> | null;
 	safe_output?: string | null;
 	output_truncated?: boolean | null;
+	artifacts?: TaskTranscriptArtifact[];
 	message_id?: string | null;
 };
 

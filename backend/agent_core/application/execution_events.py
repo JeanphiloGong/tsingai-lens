@@ -76,6 +76,14 @@ def _artifacts(
         if href is None:
             continue
         kind = _RESOURCE_KIND.get(str(reference.get("resource_type") or "").lower(), "text")
+        image_url = None
+        if reference.get("resource_type") == "source":
+            if operation.name == "inspect_table":
+                kind = "table"
+            elif operation.name == "read_source" and data.get("source_kind") in ("table", "figure"):
+                kind = data["source_kind"]
+                if kind == "figure":
+                    image_url = _safe_href(data.get("image_url"))
         if (kind, href) in seen:
             continue
         seen.add((kind, href))
@@ -87,8 +95,8 @@ def _artifacts(
                 title=_artifact_title(data, kind),
                 summary=_artifact_summary(data, kind),
                 href=href,
-                image_url=None,
-                alt=None,
+                image_url=image_url,
+                alt=_artifact_title(data, kind) if image_url else None,
                 data=data,
             )
         )

@@ -34,12 +34,17 @@ class FakeReading:
                 source_kind=kwargs["source_kind"],
                 source_ref=kwargs["source_ref"],
                 source_type="text",
+                page=3,
+                heading_path="Methods",
             ),
             source_version="source-1",
             source_digest="digest-1",
             offset=kwargs["offset"],
             limit=kwargs["limit"],
             content="Methods content",
+            document_title="Paper A",
+            caption=None,
+            has_image=False,
             next_offset=None,
         )
 
@@ -86,6 +91,9 @@ async def test_read_source_adapter_passes_server_workspace_to_document_service()
     assert result.status is ToolResultStatus.SUCCEEDED
     assert result.data["document_id"] == "doc-1"
     assert result.data["content"] == "Methods content"
+    assert result.resource_refs[0].href == (
+        "/workspaces/workspace-1/documents/doc-1?view=parsed-paper&source_ref=block-1&page=3"
+    )
 
 
 @pytest.mark.anyio

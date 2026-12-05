@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { browser } from '$app/environment';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/stores';
 	import { errorMessage, getApiErrorReason, isApiErrorCode } from '../../../_shared/api';
 	import { authState } from '../../../_shared/authState';
@@ -757,7 +757,11 @@
 				acceptTrajectory(trajectory);
 			}
 			session = nextSession;
-			await refreshTaskLinks(nextSession.conversation_id, controller.signal);
+			await refreshTaskLinks(
+				nextSession.conversation_id,
+				controller.signal,
+				nextSession.current_task_id
+			);
 			if (nextSession.current_task_id) {
 				await refreshTranscript(nextSession.current_task_id, controller.signal);
 			}
@@ -875,7 +879,7 @@
 
 	function rememberTask(task: TaskMessageLink) {
 		const previous = taskLinks.get(task.task_id);
-		taskLinks = new Map(taskLinks).set(task.task_id, {
+		taskLinks = new SvelteMap(taskLinks).set(task.task_id, {
 			...task,
 			final_message_id: task.final_message_id ?? previous?.final_message_id ?? null
 		});
@@ -887,12 +891,12 @@
 		readRevision = 0
 	) {
 		const previous = transcriptsByTask.get(taskId);
-		const byId = new Map((previous?.items ?? []).map((entry) => [entry.entry_id, entry]));
+		const byId = new SvelteMap((previous?.items ?? []).map((entry) => [entry.entry_id, entry]));
 		for (const entry of entries) {
 			if (entry.task_id === taskId) byId.set(entry.entry_id, entry);
 		}
 		const ordered = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
-		transcriptsByTask = new Map(transcriptsByTask).set(taskId, {
+		transcriptsByTask = new SvelteMap(transcriptsByTask).set(taskId, {
 			task_id: taskId,
 			items: ordered,
 			checkpoint_revision: Math.max(
@@ -904,7 +908,11 @@
 		});
 	}
 
-	async function refreshTaskLinks(conversationId: string, signal?: AbortSignal) {
+	async function refreshTaskLinks(
+		conversationId: string,
+		signal?: AbortSignal,
+		skipTaskId: string | null = null
+	) {
 		const generation = sessionGeneration;
 		let links: TaskMessageLink[];
 		try {
@@ -914,6 +922,10 @@
 		}
 		if (signal?.aborted || generation !== sessionGeneration) return;
 		for (const task of links) rememberTask(task);
+		for (const task of links) {
+			if (task.task_id === skipTaskId || transcriptsByTask.has(task.task_id)) continue;
+			refreshTranscriptInBackground(task.task_id, signal, 0, conversationId);
+		}
 	}
 
 	async function refreshTranscript(
@@ -953,7 +965,9 @@
 				lastSequence = event.sequence;
 			}
 			if (event.event === 'transcript.appended' && event.entry) {
-				acceptTranscriptEntries(taskId, [event.entry as TaskTranscriptEntry]);
+				const entry = event.entry as TaskTranscriptEntry;
+				acceptTranscriptEntries(taskId, [entry]);
+				if (taskId === liveTaskId && entry.kind === 'narration') streamingText = '';
 				return;
 			}
 			if (taskId !== liveTaskId) return;
@@ -1985,14 +1999,7 @@
 			messages={visibleMessages}
 			tasks={[...taskLinks.values()]}
 			{transcriptsByTask}
-			{liveTaskId}
-			onOpenTranscript={(taskId) => {
-				refreshTranscriptInBackground(
-					taskId,
-					sessionController?.signal,
-					transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0
-				);
-			}}
+			liveTaskId={checkpointId ? null : liveTaskId}
 			{branches}
 			running={!checkpointId && running}
 			revisionDisabled={revising ||

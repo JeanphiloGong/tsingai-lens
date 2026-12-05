@@ -125,7 +125,7 @@ it('keeps a structured result inside the collapsible activity group', async () =
 	});
 	if (item.kind !== 'activity') return;
 	item.artifacts = [{ ...item.operations[0], artifactKind: 'source' } satisfies ToolArtifact];
-	render(ResearchActivity, { item });
+	render(ResearchActivity, { item, messageArtifacts: item.artifacts });
 
 	const activity = document.querySelector<HTMLDetailsElement>('[data-testid="research-activity"]');
 	expect(activity?.querySelector('[data-testid="research-artifact"]')).toBeTruthy();

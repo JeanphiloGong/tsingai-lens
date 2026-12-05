@@ -3,13 +3,17 @@
 	import IconButton from '../../../_shared/IconButton.svelte';
 	import { t } from '../../../_shared/i18n';
 	import type { ConversationMessage } from '$lib/conversation/api';
-	import type { ChatProgress } from '$lib/agent/api';
+	import TaskTranscriptActivity from './TaskTranscriptActivity.svelte';
+	import type { ChatProgress, TaskTranscriptEntry } from '$lib/agent/api';
 	import type { ChatFeedbackInput, ChatFeedbackState } from '$lib/conversation/api';
 	import MessageFeedback from './MessageFeedback.svelte';
 	import ResearchProgress from './ResearchProgress.svelte';
 	import MessageContent from './MessageContent.svelte';
 	import { formatTime, type CurrentReading } from '$lib/research/conversationPresentation';
 	export let message: ConversationMessage;
+	export let taskId: string | undefined = undefined;
+	export let entries: TaskTranscriptEntry[] = [];
+	export let live = false;
 	export let disabled = false;
 	export let onRegenerate: (() => void) | undefined = undefined;
 	export let feedbackState: ChatFeedbackState | undefined = undefined;
@@ -34,15 +38,17 @@
 		{#if (streaming || recovering) && progress}
 			<ResearchProgress {progress} {progressHistory} {readings} />
 		{/if}
+		{#if taskId && entries.length}
+			<TaskTranscriptActivity {taskId} {entries} {live} />
+		{/if}
 		{#if !recovering}
 			<time>{formatTime(message.created_at)}</time>
 			<MessageContent
 				content={streaming ? streamingText : message.content}
-				citations={streaming ? [] : message.citations ?? []}
+				citations={streaming ? [] : (message.citations ?? [])}
 				{streaming}
 			/>
 		{/if}
-		<slot />
 		{#if !streaming && !incomplete && !message.message_id.startsWith('local-') && message.content.trim() && !message.tool_calls.length}
 			<div class="answer-actions">
 				{#if onRegenerate}

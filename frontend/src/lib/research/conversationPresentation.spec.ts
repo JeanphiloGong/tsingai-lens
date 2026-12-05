@@ -10,8 +10,7 @@ import {
 	getRecoveredChatProgress,
 	getCurrentReadings,
 	sanitizeStreamingCitationText,
-	operationsFromTranscript,
-	transcriptStatus
+	taskTranscriptRows
 } from './conversationPresentation';
 
 describe('getModelServiceErrorKey', () => {
@@ -657,29 +656,58 @@ describe('Task transcript projection', () => {
 	});
 
 	it('joins a committed operation request and result without Conversation messages', () => {
-		const operations = operationsFromTranscript([
+		const rows = taskTranscriptRows([
+			entry('tool_use', 1),
 			entry('tool_result', 2, {
 				summary: 'Read Paper A · Methods · p. 8',
-				safe_output: 'The hold time was 30 minutes.'
+				safe_output: 'The hold time was 30 minutes.',
+				artifacts: [
+					{
+						artifact_id: 'artifact-1',
+						kind: 'source',
+						title: 'Paper A · Methods',
+						summary: 'Read Paper A · Methods · p. 8',
+						href: '/workspaces/ws-1/documents/doc-a?source_ref=methods',
+						image_url: null,
+						alt: null,
+						page: 8,
+						heading_path: 'Methods',
+						caption: null
+					}
+				]
 			}),
-			entry('tool_use', 1)
+			entry('final_message_ref', 3)
 		]);
-		expect(operations).toHaveLength(1);
-		expect(operations[0]).toMatchObject({
-			toolName: 'read_source',
-			requestMessage: null,
-			resultMessage: null,
-			transcriptStatus: 'completed',
-			transcriptSummary: 'Read Paper A · Methods · p. 8',
-			transcriptExcerpt: 'The hold time was 30 minutes.'
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			kind: 'tool',
+			id: 'operation-1',
+			name: 'read_source',
+			result: {
+				kind: 'tool_result',
+				safe_output: 'The hold time was 30 minutes.',
+				artifacts: [{ kind: 'source', page: 8 }]
+			}
 		});
-		expect(transcriptStatus([entry('tool_use', 1)])).toBe('in_progress');
-		expect(transcriptStatus([entry('tool_use', 1), entry('tool_result', 2)])).toBe('completed');
 	});
 
-	it('deduplicates the same SSE entry on reconnect', () => {
-		const entries = [entry('tool_use', 1), entry('tool_use', 1)];
-		const unique = [...new Map(entries.map((item) => [item.entry_id, item])).values()];
-		expect(unique).toHaveLength(1);
+	it('preserves narration between parallel reads and puts each result on its own request', () => {
+		const note = (sequence: number, text: string) =>
+			entry('narration', sequence, { text, model_turn_id: 'turn1' });
+		const rows = taskTranscriptRows([
+			note(1, 'Reading '),
+			note(2, 'Methods'),
+			entry('tool_use', 3),
+			note(4, 'Compare Table 1'),
+			entry('tool_use', 5, { operation_id: 'second' }),
+			entry('error', 6, { operation_id: 'second' }),
+			entry('tool_result', 7)
+		]);
+		expect(rows).toMatchObject([
+			{ kind: 'narration', text: 'Reading Methods' },
+			{ id: 'operation-1', result: { sequence: 7 } },
+			{ kind: 'narration', text: 'Compare Table 1' },
+			{ id: 'second', result: { kind: 'error' } }
+		]);
 	});
 });

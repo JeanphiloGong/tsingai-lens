@@ -6,6 +6,7 @@ from application.source import workspace_service
 from typing import Literal
 
 from agent_core.tools.registry import ToolExecutionContext, ToolSpec
+from document.application.markdown import figure_image_url
 from document.application.source_reading import (
     SourceReadingError,
     InspectDocumentSourcesService,
@@ -93,6 +94,10 @@ def _source_window_data(result: SourceWindow) -> dict[str, object]:
     locator = result.locator
     return {
         "document_id": locator.document_id,
+        "document_title": result.document_title,
+        "caption": result.caption,
+        "page": locator.page,
+        "heading_path": locator.heading_path,
         "source_kind": locator.source_kind,
         "source_ref": locator.source_ref,
         "source_type": locator.source_type,
@@ -154,10 +159,18 @@ class ReadSourceCapability:
             )
         except SourceReadingError as error:
             return _failed(context, error, arguments.document_id)
+        data = _source_window_data(result)
+        if result.has_image:
+            data["image_url"] = figure_image_url(
+                context.workspace_id, result.locator.document_id, result.locator.source_ref
+            )
         return ChatToolResult(
             tool_call_id=context.tool_call_id,
             status=ToolResultStatus.SUCCEEDED,
-            data=_source_window_data(result),
+            data=data,
+            resource_refs=(InspectDocumentSourcesService._source_ref(
+                context.workspace_id, result.locator.document_id, data
+            ),),
         )
 
 

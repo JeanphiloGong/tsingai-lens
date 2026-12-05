@@ -7,13 +7,7 @@ import { workspaces } from '$lib/workspace/workspaces';
 import { language } from '../../../_shared/i18n';
 
 import type { ConversationMessage } from '$lib/conversation/api';
-import type {
-	TaskSnapshot,
-	Operation,
-	ChatToolResult,
-	TaskState,
-	AgentTurn
-} from '$lib/agent/api';
+import type { TaskSnapshot, Operation, ChatToolResult, TaskState, AgentTurn } from '$lib/agent/api';
 
 type AssistantPageState = {
 	params: { id: string };
@@ -239,7 +233,8 @@ function installApi({
 			return Promise.resolve(streamResponse(messageTurn!, messageDeltas, messageDelayMs));
 		}
 		if (
-			path === `/api/v1/conversations/${session.conversation_id}/tool-calls/call_write_1/decision` &&
+			path ===
+				`/api/v1/conversations/${session.conversation_id}/tool-calls/call_write_1/decision` &&
 			method === 'POST'
 		) {
 			return Promise.resolve(jsonResponse(decisionTurn));
@@ -350,48 +345,112 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		fetchMock.mockImplementation((input, init) => {
 			const path = requestPath(input);
 			if (path.endsWith('/messages') && requestMethod(input, init) === 'POST')
-				return jsonResponse({ task_id: 'task_live', status: 'accepted', trigger_message_id: 'question' });
-			if (path.endsWith('/events')) return new Response(new ReadableStream({
-				start(controller) { stream = controller; }
-			}), { headers: { 'Content-Type': 'text/event-stream' } });
-			if (path.endsWith('/transcript')) return jsonResponse({
-				task_id: 'task_live', checkpoint_revision: 0, items: []
-			});
-			if (finished && path.endsWith('/messages')) return jsonResponse({
-				conversation: session,
-				items: [message('question', 'user', 'Read the methods.'), message('answer', 'assistant', 'Saved answer.')]
-			});
-			if (path.endsWith('/tasks/task_live')) return jsonResponse({
-				task_id: 'task_live', trigger_message_id: 'question', checkpoint_revision: 5,
-				status: 'completed', final_message_id: null
-			});
+				return jsonResponse({
+					task_id: 'task_live',
+					status: 'accepted',
+					trigger_message_id: 'question'
+				});
+			if (path.endsWith('/events'))
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							stream = controller;
+						}
+					}),
+					{ headers: { 'Content-Type': 'text/event-stream' } }
+				);
+			if (path.endsWith('/transcript'))
+				return jsonResponse({
+					task_id: 'task_live',
+					checkpoint_revision: 0,
+					items: []
+				});
+			if (finished && path.endsWith('/messages'))
+				return jsonResponse({
+					conversation: session,
+					items: [
+						message('question', 'user', 'Read the methods.'),
+						message('answer', 'assistant', 'Saved answer.')
+					]
+				});
+			if (path.endsWith('/tasks/task_live'))
+				return jsonResponse({
+					task_id: 'task_live',
+					trigger_message_id: 'question',
+					checkpoint_revision: 5,
+					status: 'completed',
+					final_message_id: 'answer'
+				});
 			return base(input, init);
 		});
 		await send('Read the methods.');
 		await vi.waitFor(() => expect(stream).toBeDefined());
 		await expect.element(browserPage.getByTestId('research-progress')).toBeVisible();
 		expect(document.querySelector('.progress-spinner')).not.toBeNull();
-		const emit = (event: string, sequence: number, fields: object) => stream.enqueue(
-			new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify({ task_id: 'task_live', sequence, ...fields })}\n\n`)
-		);
-		emit('transcript.appended', 1, { entry: {
-			entry_id: 'entry_live_use', task_id: 'task_live', sequence: 1,
-			checkpoint_revision: 1, kind: 'tool_use', operation_id: 'op_private',
-			tool_call_id: 'call_read', tool_name: 'read_source'
-		} });
+		const emit = (event: string, sequence: number, fields: object) =>
+			stream.enqueue(
+				new TextEncoder().encode(
+					`event: ${event}\ndata: ${JSON.stringify({ task_id: 'task_live', sequence, ...fields })}\n\n`
+				)
+			);
+		emit('transcript.appended', 1, {
+			entry: {
+				entry_id: 'entry_live_use',
+				task_id: 'task_live',
+				sequence: 1,
+				checkpoint_revision: 1,
+				kind: 'tool_use',
+				operation_id: 'op_private',
+				tool_call_id: 'call_read',
+				tool_name: 'read_source'
+			}
+		});
 		const row = browserPage.getByTestId('task-transcript-task_live');
 		await expect.element(row).toBeVisible();
+		await expect.element(row).not.toHaveTextContent('Execution activity');
 		const node = row.element();
+		const assistant = browserPage.getByTestId('assistant-message').element();
+		expect(assistant.contains(node)).toBe(true);
 		emit('operation.started', 2, { operation_id: 'op_private' });
 		emit('operation.completed', 3, { operation_id: 'op_private', summary: 'Read Methods' });
-		emit('transcript.appended', 4, { entry: {
-			entry_id: 'entry_live_result', task_id: 'task_live', sequence: 2,
-			checkpoint_revision: 2, kind: 'tool_result', operation_id: 'op_private',
-			tool_call_id: 'call_read', tool_name: 'read_source', summary: 'Read Methods'
-		} });
+		emit('transcript.appended', 4, {
+			entry: {
+				entry_id: 'entry_live_result',
+				task_id: 'task_live',
+				sequence: 2,
+				checkpoint_revision: 2,
+				kind: 'tool_result',
+				operation_id: 'op_private',
+				tool_call_id: 'call_read',
+				tool_name: 'read_source',
+				summary: 'Read Methods',
+				artifacts: [
+					{
+						artifact_id: 'source-1',
+						kind: 'source',
+						title: 'Paper A · Methods',
+						href: '/workspaces/col_123/documents/doc-a?source_ref=methods'
+					}
+				]
+			}
+		});
 		emit('message.delta', 5, { message_id: 'answer', text: 'Partial answer.' });
 		await expect.element(row).toHaveTextContent('Read Methods');
 		await expect.element(browserPage.getByText('Partial answer.', { exact: true })).toBeVisible();
+		const answerNode = browserPage
+			.getByTestId('assistant-message')
+			.getByTestId('message-content')
+			.element();
+		expect(
+			node.compareDocumentPosition(answerNode) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		expect(row.getByRole('button', { name: /step/ }).element().getAttribute('aria-expanded')).toBe(
+			'true'
+		);
+		await row.getByText('Read Methods', { exact: true }).click();
+		await expect
+			.element(row.getByRole('link', { name: 'Paper A · Methods' }))
+			.toHaveAttribute('href', '/workspaces/col_123/documents/doc-a?source_ref=methods');
 		expect(row.element()).toBe(node);
 		expect(node.textContent).not.toContain('op_private');
 		finished = true;
@@ -399,6 +458,14 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		stream!.close();
 		await expect.element(browserPage.getByText('Saved answer.', { exact: true })).toBeVisible();
 		await expect.element(row).toBeVisible();
+		expect(row.element()).toBe(node);
+		expect(browserPage.getByTestId('assistant-message').element()).toBe(assistant);
+		expect(
+			browserPage.getByTestId('assistant-message').getByTestId('message-content').element()
+		).toBe(answerNode);
+		await expect
+			.element(row.getByRole('button', { name: /step/ }))
+			.toHaveAttribute('aria-expanded', 'false');
 		expect(document.querySelector('.progress-spinner')).toBeNull();
 	});
 
@@ -410,41 +477,128 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		let stream: ReadableStreamDefaultController<Uint8Array>;
 		fetchMock.mockImplementation((input, init) => {
 			const path = requestPath(input);
-			if (path.endsWith('/messages')) return jsonResponse({
-				conversation: { ...session, current_task_id: 'task_saved' },
-				items: [message('question', 'user', 'Compare the papers.')]
-			});
+			if (path.endsWith('/messages'))
+				return jsonResponse({
+					conversation: { ...session, current_task_id: 'task_saved' },
+					items: [message('question', 'user', 'Compare the papers.')]
+				});
 			if (path.endsWith('/transcript'))
-				return jsonResponse({ task_id: 'task_saved', checkpoint_revision: 4, items: [
-					{ entry_id: 'entry_saved_use', task_id: 'task_saved', sequence: 1,
-						checkpoint_revision: 3, kind: 'tool_use', operation_id: 'op_saved',
-						tool_call_id: 'call_saved', tool_name: 'search_sources' },
-					{ entry_id: 'entry_saved_result', task_id: 'task_saved', sequence: 2,
-						checkpoint_revision: 4, kind: 'tool_result', operation_id: 'op_saved',
-						tool_call_id: 'call_saved', tool_name: 'search_sources', summary: 'Found two papers' }
-				] });
-			if (path.endsWith('/tasks/task_saved')) return jsonResponse({
-				task_id: 'task_saved', trigger_message_id: 'question', final_message_id: null,
-				status: finished ? 'completed' : 'running', checkpoint_revision: 4
-			});
-			if (path.endsWith('/events')) return new Response(new ReadableStream({
-				start(controller) {
-					stream = controller;
-					const snapshot = { task_id: 'task_saved', status: 'running', checkpoint_revision: 4,
-						operations: [{ operation_id: 'op_saved', name: 'search_sources', status: 'succeeded', summary: 'Found two papers' }] };
-					controller.enqueue(new TextEncoder().encode(`event: task.snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`));
-				}
-			}), { headers: { 'Content-Type': 'text/event-stream' } });
+				return jsonResponse({
+					task_id: 'task_saved',
+					checkpoint_revision: 4,
+					items: [
+						{
+							entry_id: 'entry_saved_use',
+							task_id: 'task_saved',
+							sequence: 1,
+							checkpoint_revision: 3,
+							kind: 'tool_use',
+							operation_id: 'op_saved',
+							tool_call_id: 'call_saved',
+							tool_name: 'inspect_table'
+						},
+						{
+							entry_id: 'entry_saved_result',
+							task_id: 'task_saved',
+							sequence: 2,
+							checkpoint_revision: 4,
+							kind: 'tool_result',
+							operation_id: 'op_saved',
+							tool_call_id: 'call_saved',
+							tool_name: 'inspect_table',
+							summary: 'Inspected Table 1',
+							safe_output: '| Group | HV |\n| --- | --- |\n| A | 120 |',
+							output_truncated: true,
+							artifacts: [
+								{
+									artifact_id: 'tbl-1',
+									kind: 'table',
+									title: 'Table 1',
+									href: '/workspaces/col_123/documents/doc-a?source_ref=t1'
+								}
+							]
+						},
+						{
+							entry_id: 'entry_saved_image',
+							task_id: 'task_saved',
+							sequence: 3,
+							checkpoint_revision: 4,
+							kind: 'tool_result',
+							operation_id: 'op_image',
+							tool_name: 'read_source',
+							artifacts: [
+								{
+									artifact_id: 'image-1',
+									kind: 'figure',
+									title: 'Figure 1',
+									alt: 'Hardness chart',
+									href: '/workspaces/col_123/documents/doc-a?source_ref=f1',
+									image_url: '/api/v1/workspaces/col_123/documents/doc-a/figures/f1/image'
+								}
+							]
+						}
+					]
+				});
+			if (path.endsWith('/tasks/task_saved'))
+				return jsonResponse({
+					task_id: 'task_saved',
+					trigger_message_id: 'question',
+					final_message_id: null,
+					status: finished ? 'completed' : 'running',
+					checkpoint_revision: 4
+				});
+			if (path.endsWith('/events'))
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							stream = controller;
+							const snapshot = {
+								task_id: 'task_saved',
+								status: 'running',
+								checkpoint_revision: 4,
+								operations: [
+									{
+										operation_id: 'op_saved',
+										name: 'inspect_table',
+										status: 'succeeded',
+										summary: 'Inspected Table 1'
+									}
+								]
+							};
+							controller.enqueue(
+								new TextEncoder().encode(
+									`event: task.snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`
+								)
+							);
+						}
+					}),
+					{ headers: { 'Content-Type': 'text/event-stream' } }
+				);
 			return base(input, init);
 		});
 		render(Conversation);
 		const row = browserPage.getByTestId('task-transcript-task_saved');
-		await expect.element(row).toHaveTextContent('Found two papers');
+		await expect.element(row).toHaveTextContent('Inspected Table 1');
+		await row.getByText('Inspected Table 1', { exact: true }).click();
+		await expect.element(row.getByRole('cell', { name: '120' })).toBeVisible();
+		await expect.element(row.getByRole('link', { name: 'Table 1' })).toBeVisible();
+		await expect.element(row.getByText('Showing part of the tool output.')).toBeVisible();
+		await row.getByText('Read exact Source', { exact: true }).click();
+		await expect
+			.element(row.getByRole('img', { name: 'Hardness chart' }))
+			.toHaveAttribute('src', '/api/v1/workspaces/col_123/documents/doc-a/figures/f1/image');
 		await expect
 			.element(browserPage.getByRole('button', { name: 'Check result', exact: true }))
 			.not.toBeInTheDocument();
-		const delta = { task_id: 'task_saved', message_id: 'answer', sequence: 1, text: 'Comparing the two papers.' };
-		stream!.enqueue(new TextEncoder().encode(`event: message.delta\ndata: ${JSON.stringify(delta)}\n\n`));
+		const delta = {
+			task_id: 'task_saved',
+			message_id: 'answer',
+			sequence: 1,
+			text: 'Comparing the two papers.'
+		};
+		stream!.enqueue(
+			new TextEncoder().encode(`event: message.delta\ndata: ${JSON.stringify(delta)}\n\n`)
+		);
 		await expect.element(browserPage.getByText(delta.text, { exact: true })).toBeVisible();
 		finished = true;
 		stream!.close();
@@ -494,10 +648,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		let acknowledgeStop: (response: Response) => void;
 		let revised = false;
 		fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-			if (
-				requestPath(input).endsWith('/messages') &&
-				requestMethod(input, init) === 'POST'
-			) {
+			if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST') {
 				revised = true;
 				return Promise.resolve(
 					jsonResponse({
@@ -547,10 +698,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						]
 					})
 				);
-			if (
-				requestPath(input).endsWith('/messages') &&
-				requestMethod(input, init) === 'GET'
-			)
+			if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'GET')
 				return Promise.resolve(
 					jsonResponse({
 						...trajectory,
@@ -615,55 +763,58 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			.toBeVisible();
 	});
 
-	it.each([false, true])('model selection in embedded=%s survives reopening and sends one chosen ID', async (embedded) => {
-		installApi({
-			messageTurn: {
-				status: 'completed',
-				completion_reason: 'model_answer',
-				warnings: [],
-				messages: [],
-				pending_approval: null,
-				error_code: null
-			}
-		});
-		const screen = render(Conversation, { embedded });
-		const picker = browserPage.getByTitle('Model', { exact: true });
-		await expect.element(picker).toHaveTextContent('Lab A');
-		const actions = document.querySelector('.composer-actions')!;
-		expect(actions.firstElementChild).toBe(document.querySelector('.model-picker'));
-		expect(actions.lastElementChild).toContainElement(
-			browserPage.getByRole('button', { name: 'Send', exact: true }).element()
-		);
-		await picker.click();
-		await expect
-			.element(browserPage.getByRole('button', { name: 'Lab A', exact: true }))
-			.toHaveAttribute('aria-pressed', 'true');
-		expect(document.querySelector('.model-picker')?.textContent).not.toMatch(/model-a|model-b/);
-		await browserPage.getByRole('button', { name: 'Lab B', exact: true }).click();
-		await expect.element(picker).toHaveTextContent('Lab B');
-		expect(document.querySelector('.model-picker')).not.toHaveAttribute('open');
-		await expect.element(picker).toHaveFocus();
-		await screen.unmount();
-		render(Conversation, { embedded });
-		await expect.element(picker).toHaveTextContent('Lab B');
-		const composer = browserPage.getByLabelText('Message', { exact: true });
-		await expect.element(composer).toBeEnabled();
-		await send('Compare the supplied evidence.', composer);
-		await expect
-			.poll(
-				() =>
-					fetchMock.mock.calls.filter(
-						([input, init]) =>
-							requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
-					).length
-			)
-			.toBe(1);
-		const sent = fetchMock.mock.calls.find(
-			([input, init]) =>
-				requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
-		);
-		expect(JSON.parse(String(sent?.[1]?.body)).model_connection_id).toBe('lab-b');
-	});
+	it.each([false, true])(
+		'model selection in embedded=%s survives reopening and sends one chosen ID',
+		async (embedded) => {
+			installApi({
+				messageTurn: {
+					status: 'completed',
+					completion_reason: 'model_answer',
+					warnings: [],
+					messages: [],
+					pending_approval: null,
+					error_code: null
+				}
+			});
+			const screen = render(Conversation, { embedded });
+			const picker = browserPage.getByTitle('Model', { exact: true });
+			await expect.element(picker).toHaveTextContent('Lab A');
+			const actions = document.querySelector('.composer-actions')!;
+			expect(actions.firstElementChild).toBe(document.querySelector('.model-picker'));
+			expect(actions.lastElementChild).toContainElement(
+				browserPage.getByRole('button', { name: 'Send', exact: true }).element()
+			);
+			await picker.click();
+			await expect
+				.element(browserPage.getByRole('button', { name: 'Lab A', exact: true }))
+				.toHaveAttribute('aria-pressed', 'true');
+			expect(document.querySelector('.model-picker')?.textContent).not.toMatch(/model-a|model-b/);
+			await browserPage.getByRole('button', { name: 'Lab B', exact: true }).click();
+			await expect.element(picker).toHaveTextContent('Lab B');
+			expect(document.querySelector('.model-picker')).not.toHaveAttribute('open');
+			await expect.element(picker).toHaveFocus();
+			await screen.unmount();
+			render(Conversation, { embedded });
+			await expect.element(picker).toHaveTextContent('Lab B');
+			const composer = browserPage.getByLabelText('Message', { exact: true });
+			await expect.element(composer).toBeEnabled();
+			await send('Compare the supplied evidence.', composer);
+			await expect
+				.poll(
+					() =>
+						fetchMock.mock.calls.filter(
+							([input, init]) =>
+								requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
+						).length
+				)
+				.toBe(1);
+			const sent = fetchMock.mock.calls.find(
+				([input, init]) =>
+					requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
+			);
+			expect(JSON.parse(String(sent?.[1]?.body)).model_connection_id).toBe('lab-b');
+		}
+	);
 
 	it('asks for another model when a saved choice leaves the catalog', async () => {
 		installApi();
@@ -1716,7 +1867,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				(item: { conversation_id: string }) => item.conversation_id
 			);
 		await vi.waitFor(() =>
-			expect(readIds()).toEqual([session, ...others].slice(0, 20).map((item) => item.conversation_id))
+			expect(readIds()).toEqual(
+				[session, ...others].slice(0, 20).map((item) => item.conversation_id)
+			)
 		);
 	});
 
@@ -1768,7 +1921,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				operation === 'pin'
 					? { ...session, is_pinned: true }
 					: {
-							items: [{ ...session, conversation_id: 'private_late', title: 'Private late comparison' }],
+							items: [
+								{ ...session, conversation_id: 'private_late', title: 'Private late comparison' }
+							],
 							limit: 10,
 							offset: 10
 						}
@@ -1901,7 +2056,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 	);
 
 	it('keeps cached history when the server index is unavailable', async () => {
-		const cached = { ...session, conversation_id: 'chat_cached', title: 'Compare specimen orientation' };
+		const cached = {
+			...session,
+			conversation_id: 'chat_cached',
+			title: 'Compare specimen orientation'
+		};
 		localStorage.setItem('lens.chatSessionHistory.researcher_1:col_123', JSON.stringify([cached]));
 		installApi();
 		const original = fetchMock.getMockImplementation()!;
@@ -2512,7 +2671,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				: original(input, init)
 		);
 		await renderReady();
-		expect(localStorage.getItem('lens.chatSession.researcher_1:col_123')).toBe(session.conversation_id);
+		expect(localStorage.getItem('lens.chatSession.researcher_1:col_123')).toBe(
+			session.conversation_id
+		);
 		await expect.element(browserPage.getByText('Missing conversation')).not.toBeInTheDocument();
 	});
 
@@ -2883,8 +3044,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		expect(
 			fetchMock.mock.calls.some(
 				([input, init]) =>
-					requestPath(input as string | URL | Request) ===
-						'/api/v1/workspaces/col_123/documents' &&
+					requestPath(input as string | URL | Request) === '/api/v1/workspaces/col_123/documents' &&
 					requestMethod(input as string | URL | Request, init as RequestInit) === 'POST'
 			)
 		).toBe(true);
@@ -3015,8 +3175,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		expect(
 			fetchMock.mock.calls.some(
 				([input, init]) =>
-					requestPath(input as string | URL | Request) ===
-						'/api/v1/workspaces/col_123/documents' &&
+					requestPath(input as string | URL | Request) === '/api/v1/workspaces/col_123/documents' &&
 					requestMethod(input as string | URL | Request, init as RequestInit) === 'POST'
 			)
 		).toBe(false);
@@ -3254,7 +3413,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				.toBeEnabled();
 		}
 	);
-
 
 	for (const embedded of [false, true]) {
 		it.each([320, 768, 1024, 1440])(
@@ -4705,7 +4863,10 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 
 	it('discards stale Goal storage and starts Chat without a compatibility request', async () => {
 		localStorage.setItem('lens.goalSession.col_123', 'goal_legacy_1');
-		localStorage.setItem('lens.goalSessionHistory.col_123', '[{"conversation_id":"goal_legacy_1"}]');
+		localStorage.setItem(
+			'lens.goalSessionHistory.col_123',
+			'[{"conversation_id":"goal_legacy_1"}]'
+		);
 		installApi();
 		fetchMock.mockImplementationOnce(() =>
 			Promise.resolve(

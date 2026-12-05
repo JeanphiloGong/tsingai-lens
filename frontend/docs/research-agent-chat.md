@@ -38,6 +38,19 @@ tool request with its result. The browser shows assistant text, safe Transcript
 summaries, committed citations, and final persisted output. It does not display
 raw arguments, hidden reasoning, or internal revision identities.
 
+From acceptance through completion, the Assistant row is keyed by Task ID.
+Public narration and tools appear inside that row in request order. Results
+update the corresponding tool in place. The process opens during execution and
+folds above the saved answer on completion. Failed steps stay available in the
+expanded process. The reader can toggle the fold with the keyboard or scroll
+up to read earlier text while new output arrives. Reduced motion uses static
+status indicators.
+
+Expanding a tool operation shows its committed resource links and available
+figure thumbnails. A table result renders its bounded Markdown excerpt once
+inside the operation. A shortened excerpt has a preview notice. Reopening the
+Task reads the same details from the saved Transcript.
+
 ## Research result reads
 
 Objective pages read Objective summaries and fixed experiment-analysis

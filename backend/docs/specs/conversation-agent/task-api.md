@@ -82,7 +82,10 @@ value, ordered by the Task-local `sequence`.
 part of this response. `artifacts` is a bounded safe list. Each item contains an opaque
 `artifact_id`, a `kind` (`source`, `table`, `figure`, `image`, or `text`), a display title,
 optional summary, an optional workspace `href`, optional `image_url` and `alt`, and optional
-page, heading, and caption metadata. Reading the transcript never starts execution.
+page, heading, and caption metadata. A successful `inspect_table` result uses
+`kind: "table"` and links to the Source in the reader. For a figure with a
+stored image, `read_source` returns the reader link in `href` and the figure
+image endpoint in `image_url`. Reading the transcript never starts execution.
 
 ## 2. SSE Output
 

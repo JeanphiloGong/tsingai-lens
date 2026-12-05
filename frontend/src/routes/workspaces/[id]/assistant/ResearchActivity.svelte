@@ -2,7 +2,11 @@
 	import { Check, CircleAlert, LoaderCircle } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { t } from '../../../_shared/i18n';
-	import type { ChatPresentationItem, ToolActivityOperation } from '$lib/research/conversationPresentation';
+	import type {
+		ToolActivityGroup,
+		ToolActivityOperation,
+		ToolArtifact
+	} from '$lib/research/conversationPresentation';
 	import {
 		capabilityName,
 		capabilityRequestLabel,
@@ -13,10 +17,11 @@
 	import ResultResources from './ResultResources.svelte';
 	import ResultWarnings from './ResultWarnings.svelte';
 	import ResearchArtifact from './ResearchArtifact.svelte';
-	type ActivityItem = Extract<ChatPresentationItem, { kind: 'activity' }>;
+	type ActivityItem = Pick<ToolActivityGroup, 'operations' | 'status'>;
+	export let messageArtifacts: ToolArtifact[] = [];
 	export let item: ActivityItem;
 	function activityOperations(activity: ActivityItem) {
-		const artifactIds = new Set(activity.artifacts.map((artifact) => artifact.toolCallId));
+		const artifactIds = new Set(messageArtifacts.map((artifact) => artifact.toolCallId));
 		return activity.operations.filter((operation) => !artifactIds.has(operation.toolCallId));
 	}
 
@@ -35,9 +40,7 @@
 
 	function activityCapabilityNames(activity: ActivityItem) {
 		return Array.from(
-			new Set(
-				activity.operations.map((operation) => capabilityName(operation.toolName, $t))
-			)
+			new Set(activity.operations.map((operation) => capabilityName(operation.toolName, $t)))
 		).join(' · ');
 	}
 
@@ -64,7 +67,6 @@
 	}
 
 	function operationContext(operation: ToolActivityOperation) {
-		if (operation.transcriptSummary) return operation.transcriptSummary;
 		const args = operationArguments(operation);
 		const data = resultData(operation);
 		const document =
@@ -102,7 +104,6 @@
 	}
 
 	function operationExcerpt(operation: ToolActivityOperation) {
-		if (operation.transcriptExcerpt) return operation.transcriptExcerpt.slice(0, 520);
 		const data = resultData(operation);
 		return (
 			textValue(data.content) ||
@@ -149,16 +150,14 @@
 	function operationTitle(operation: ToolActivityOperation) {
 		return operation.resultMessage
 			? resultTitle(operation.resultMessage, operation.toolName, $t)
-			: operation.transcriptStatus === 'completed'
-				? capabilityName(operation.toolName, $t)
-				: capabilityRequestLabel(operation.toolName, $t);
+			: capabilityRequestLabel(operation.toolName, $t);
 	}
 
 	function operationSummary(operation: ToolActivityOperation) {
-		if (operation.transcriptSummary) return operation.transcriptSummary;
-		return operation.resultMessage ? resultSummary(operation.resultMessage, operation.toolName, $t) : '';
+		return operation.resultMessage
+			? resultSummary(operation.resultMessage, operation.toolName, $t)
+			: '';
 	}
-
 </script>
 
 {#if item.operations.length}<details
@@ -188,7 +187,8 @@
 		</summary>
 		<div class="activity-operations">
 			{#each activityOperations(item) as operation (operation.toolCallId)}
-				{@const resultStatus = operation.resultMessage?.tool_result?.status ?? operation.transcriptStatus}
+				{@const resultStatus = operation.resultMessage?.tool_result?.status}
+				{@const excerpt = operationExcerpt(operation)}
 				<div
 					class="activity-operation"
 					data-status={resultStatus}
@@ -203,10 +203,10 @@
 						{#if operationSummary(operation)}
 							<p>{operationSummary(operation)}</p>
 						{/if}
-						{#if operationExcerpt(operation)}
+						{#if excerpt}
 							<details class="operation-excerpt">
 								<summary>{$t('agentReview.passage')}</summary>
-								<blockquote>{operationExcerpt(operation)}</blockquote>
+								<blockquote>{excerpt}</blockquote>
 							</details>
 						{/if}
 						{#if operation.toolName === 'browse_workspace_papers'}
@@ -247,7 +247,7 @@
 					</div>
 				</div>
 			{/each}
-			{#each item.artifacts as artifact (artifact.toolCallId)}
+			{#each messageArtifacts as artifact (artifact.toolCallId)}
 				<div class="activity-artifact">
 					<ResearchArtifact {artifact} />
 				</div>

@@ -8,9 +8,7 @@
 		buildChatPresentation,
 		getRecoveredChatProgress,
 		getCurrentReadings,
-		getTurnNotice,
-		operationsFromTranscript,
-		transcriptStatus
+		getTurnNotice
 	} from '$lib/research/conversationPresentation';
 	import { ArrowRight, RotateCw } from '@lucide/svelte';
 	import type {
@@ -32,18 +30,13 @@
 	import ResearchProgress from './ResearchProgress.svelte';
 	import ResearchActivity from './ResearchActivity.svelte';
 	import ApprovalPanel from './ApprovalPanel.svelte';
-	type TimelineItem =
-		| ReturnType<typeof buildChatPresentation>[number]
-		| {
-				kind: 'task_transcript';
-				id: string;
-				task: TaskMessageLink;
-		  };
+	type TimelineItem = ReturnType<typeof buildChatPresentation>[number] & {
+		task?: TaskMessageLink;
+	};
 	export let messages: ConversationMessage[] = [];
 	export let tasks: TaskMessageLink[] = [];
 	export let transcriptsByTask = new Map<string, TaskTranscriptResponse>();
 	export let liveTaskId: string | null = null;
-	export let onOpenTranscript: (taskId: string) => void = () => {};
 	$: readings = getCurrentReadings(messages);
 	export let branches: ChatBranchOptions[] = [];
 	export let revisionDisabled = false;
@@ -186,37 +179,68 @@
 		responseMessage ? [...messages, responseMessage] : messages,
 		pendingApproval?.tool_call_id ?? null
 	);
+	$: currentTaskId = liveTaskId ?? (running ? responseSnapshot?.task_id : null);
 	let timelineItems: TimelineItem[] = [];
 	$: timelineItems = (() => {
-		const visibleMessageIds = new Set(
-			conversationItems.flatMap((item) =>
-				item.kind === 'message' ? [item.message.message_id] : []
-			)
+		const visibleIds = new Set(messages.map((message) => message.message_id));
+		const visibleTasks = tasks.filter(
+			(task) => task.trigger_message_id && visibleIds.has(task.trigger_message_id)
 		);
-		const byQuestion = new Map<string, TaskMessageLink[]>();
-		for (const task of tasks) {
-			if (!task.trigger_message_id || !visibleMessageIds.has(task.trigger_message_id)) continue;
-			if (task.final_message_id && !visibleMessageIds.has(task.final_message_id)) continue;
-			const related = byQuestion.get(task.trigger_message_id) ?? [];
-			related.push(task);
-			byQuestion.set(task.trigger_message_id, related);
-		}
+		const byAnswer = new Map(
+			visibleTasks
+				.filter((task) => task.final_message_id)
+				.map((task) => [task.final_message_id, task])
+		);
+		const lastQuestion = messages.findLast((message) => message.role === 'user');
+		const tail = messages.at(-1);
+		const draft = tail?.message_id.startsWith('local-stream-') ? tail : null;
+		const attachedTaskIds = new SvelteSet<string>();
 		const items: TimelineItem[] = [];
+		let questionId = '';
 		for (const item of conversationItems) {
+			if (item.kind === 'activity') {
+				if (!visibleTasks.some((task) => task.trigger_message_id === questionId)) items.push(item);
+				continue;
+			}
+			const message = item.message;
+			if (message.role !== 'user') {
+				const task =
+					byAnswer.get(message.message_id) ??
+					(!!currentTaskId && message.message_id.startsWith('local-stream-')
+						? visibleTasks.find((candidate) => candidate.task_id === currentTaskId)
+						: undefined);
+				if (task) {
+					if (attachedTaskIds.has(task.task_id)) continue;
+					attachedTaskIds.add(task.task_id);
+					items.push({ ...item, id: `task-${task.task_id}`, task });
+				} else {
+					items.push(item);
+				}
+				continue;
+			}
 			items.push(item);
-			if (item.kind !== 'message' || item.message.role !== 'user') continue;
-			for (const task of byQuestion.get(item.message.message_id) ?? []) {
-				items.push({ kind: 'task_transcript', id: `activity-${task.task_id}`, task });
+			questionId = message.message_id;
+			for (const task of visibleTasks) {
+				if (task.trigger_message_id !== questionId || task.final_message_id) continue;
+				const live = task.task_id === currentTaskId;
+				const entries = transcriptsByTask.get(task.task_id)?.items ?? [];
+				if (!live && !entries.some((entry) => entry.kind !== 'final_message_ref')) continue;
+				const transient = live && questionId === lastQuestion?.message_id ? draft : null;
+				const snapshot = responseSnapshot?.task_id === task.task_id ? responseMessage : null;
+				attachedTaskIds.add(task.task_id);
+				items.push({
+					kind: 'message',
+					id: `task-${task.task_id}`,
+					task,
+					message: transient ??
+						snapshot ?? { ...recoveryMessage, message_id: `local-task-${task.task_id}` }
+				});
 			}
 		}
 		return items;
 	})();
-	$: hasTaskActivity = Boolean(
-		liveTaskId &&
-		(transcriptsByTask.get(liveTaskId)?.items ?? []).some(
-			(entry) => entry.kind === 'tool_use' || entry.kind === 'tool_result' || entry.kind === 'error'
-		)
-	);
+	$: hasLiveTaskRow =
+		!!currentTaskId && timelineItems.some((item) => item.task?.task_id === currentTaskId);
 	let scrollElement: HTMLDivElement;
 	let contentElement: HTMLDivElement;
 	let following = true;
@@ -258,7 +282,7 @@
 	}
 
 	function scheduleScroll() {
-		if (!mounted || scrollFrame) return;
+		if (!mounted || !following || scrollFrame) return;
 		scrollFrame = requestAnimationFrame(() => {
 			scrollFrame = 0;
 			if (following && scrollElement) scrollElement.scrollTop = scrollElement.scrollHeight;
@@ -311,9 +335,13 @@
 		role="log"
 		aria-label={$t('researchAgent.chatLabel')}
 		aria-busy={loading || sending || deciding || running || recovering}
+		on:wheel|passive={(event) => {
+			if (event.deltaY < 0 && scrollElement.scrollHeight > scrollElement.clientHeight)
+				following = false;
+		}}
 		on:scroll={(event) => {
 			const node = event.currentTarget;
-			following = node.scrollHeight - node.scrollTop - node.clientHeight < 64;
+			following = node.scrollHeight - node.scrollTop - node.clientHeight <= 2;
 		}}
 	>
 		<div class="message-list" bind:this={contentElement}>
@@ -360,6 +388,9 @@
 				{/if}
 				{#each visibleItems as item (item.id)}
 					{#if item.kind === 'message'}
+						{@const task = item.task}
+						{@const live = !!task && task.task_id === currentTaskId && !task.final_message_id}
+						{@const entries = task ? (transcriptsByTask.get(task.task_id)?.items ?? []) : []}
 						{#if item.message.role === 'user'}<UserMessage
 								message={item.message}
 								disabled={actionsDisabled}
@@ -374,19 +405,24 @@
 								onRegenerate={questionsByAnswer.has(item.message.message_id)
 									? () => void onRevise(questionsByAnswer.get(item.message.message_id)!)
 									: undefined}
-								streaming={(item.message.message_id.startsWith('local-stream-') &&
-									(sending || recovering)) ||
+								taskId={task?.task_id}
+								{entries}
+								{live}
+								streaming={live ||
+									(item.message.message_id.startsWith('local-stream-') &&
+										(sending || recovering)) ||
 									(item.message.message_id === responseMessage?.message_id &&
 										responseSnapshot?.status === 'running')}
 								incomplete={item.message.message_id === responseMessage?.message_id}
 								feedbackState={feedbackByMessage[item.message.message_id]}
 								{onFeedback}
 								{streamingText}
-								progress={hasTaskActivity
+								progress={entries.length
 									? null
 									: sending
 										? progress
-										: (responseMessage && responseSnapshot?.status === 'running') ||
+										: live ||
+											  (responseMessage && responseSnapshot?.status === 'running') ||
 											  (item.message.message_id.startsWith('local-stream-') && recovering)
 											? recoveredProgress
 											: null}
@@ -397,35 +433,8 @@
 							class="timeline-item timeline-item--activity"
 							data-testid="timeline-activity"
 						>
-							<ResearchActivity {item} />
+							<ResearchActivity {item} messageArtifacts={item.artifacts} />
 						</div>
-					{:else if item.kind === 'task_transcript'}
-						{@const entries = transcriptsByTask.get(item.task.task_id)?.items ?? []}
-						<details
-							class="timeline-item timeline-item--activity task-transcript"
-							open={item.task.task_id === liveTaskId}
-							on:toggle={(event) => {
-								if (event.currentTarget.open && item.task.task_id !== liveTaskId)
-									onOpenTranscript(item.task.task_id);
-							}}
-							data-testid={`task-transcript-${item.task.task_id}`}
-						>
-							<summary>Execution activity</summary>
-							{#each entries.filter((entry) => entry.kind === 'narration') as entry (entry.entry_id)}
-								<p class="task-transcript__narration">{entry.text}</p>
-							{/each}
-							{#if entries.length}
-								<ResearchActivity
-									item={{
-										kind: 'activity',
-										id: item.id,
-										operations: operationsFromTranscript(entries),
-										artifacts: [],
-										status: transcriptStatus(entries)
-									}}
-								/>
-							{/if}
-						</details>
 					{/if}{/each}
 			{/if}
 
@@ -447,13 +456,13 @@
 					{/if}
 				</ApprovalPanel>
 			{/if}
-			{#if showRecoveryRow || showReadingRow}
+			{#if !hasLiveTaskRow && (showRecoveryRow || showReadingRow)}
 				<AssistantMessage
 					message={recoveryMessage}
 					recovering={showRecoveryRow && !streamingText}
 					streaming={showReadingRow || Boolean(streamingText)}
 					{streamingText}
-					progress={hasTaskActivity ? null : showReadingRow ? progress : recoveredProgress}
+					progress={showReadingRow ? progress : recoveredProgress}
 					{readings}
 					{onFeedback}
 				/>
@@ -559,24 +568,6 @@
 	.earlier-messages:hover:not(:disabled) {
 		color: var(--brand-primary);
 		border-color: var(--brand-border);
-	}
-	.task-transcript {
-		margin: 0 0 18px 48px;
-		padding: 10px 14px;
-		border: 1px solid var(--border-default);
-		border-radius: 8px;
-		background: var(--surface-card);
-	}
-	.task-transcript summary {
-		cursor: pointer;
-		color: var(--text-secondary);
-		font-size: 12px;
-		font-weight: 600;
-	}
-	.task-transcript__narration {
-		margin: 10px 0 4px;
-		color: var(--text-secondary);
-		font-size: 13px;
 	}
 	button:disabled {
 		cursor: not-allowed;

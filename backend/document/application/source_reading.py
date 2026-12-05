@@ -58,6 +58,9 @@ class SourceLocator:
 
 @dataclass(frozen=True)
 class SourceWindow:
+    document_title: str
+    caption: str | None
+    has_image: bool
     locator: SourceLocator
     source_version: str
     source_digest: str
@@ -105,6 +108,7 @@ class _ResolvedSource:
     rows: tuple[tuple[str, ...], ...] | None
     caption: str | None
     column_headers: tuple[str, ...]
+    has_image: bool = False
 
 
 class SourceReadingService:
@@ -215,6 +219,7 @@ class SourceReadingService:
             content=item.caption_text or "",
             rows=None,
             caption=item.caption_text,
+            has_image=bool(item.image_path),
             column_headers=(),
         )
 
@@ -246,6 +251,9 @@ class SourceReadingService:
         content = resolved.content[offset : offset + limit]
         end = offset + len(content)
         return SourceWindow(
+            document_title=source.title,
+            caption=resolved.caption,
+            has_image=resolved.has_image,
             locator=resolved.locator,
             source_version=version,
             source_digest=sha256(resolved.content.encode("utf-8")).hexdigest(),

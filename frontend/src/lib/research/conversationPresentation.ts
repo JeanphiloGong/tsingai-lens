@@ -95,7 +95,8 @@ export function getTurnNotice(turn: AgentTurn | TaskSnapshot | null) {
 		isError:
 			Boolean(specificReason) || recovery === 'technicalFailure' || recovery === 'permissionDenied',
 		canContinue:
-			(turn.status === 'completed' && (recovery === 'resourceLimited' || recovery === 'noProgress')) ||
+			(turn.status === 'completed' &&
+				(recovery === 'resourceLimited' || recovery === 'noProgress')) ||
 			(turn.status === 'interrupted' && !specificReason)
 	};
 }
@@ -253,13 +254,9 @@ export function getCurrentReadings(messages: ConversationMessage[]): CurrentRead
 				) as Record<string, unknown>)
 			: sectionSource;
 		const title =
-			(paperRecords
-				.map((item) => text(item.filename))
-				.find(Boolean) ||
+			(paperRecords.map((item) => text(item.filename)).find(Boolean) ||
 				paperRecords
-					.map(
-						(item) => text(item.document_title) || text(item.title) || text(item.filename)
-					)
+					.map((item) => text(item.document_title) || text(item.title) || text(item.filename))
 					.find(Boolean)) ??
 			'';
 		const context = messages
@@ -329,9 +326,6 @@ export type ToolActivityOperation = {
 	toolName: string | null;
 	requestMessage: ConversationMessage | null;
 	resultMessage: ConversationMessage | null;
-	transcriptStatus?: 'pending' | 'completed' | 'failed';
-	transcriptSummary?: string | null;
-	transcriptExcerpt?: string | null;
 };
 
 export type ToolArtifact = ToolActivityOperation & {
@@ -389,12 +383,6 @@ function operationsFrom(messages: ConversationMessage[]) {
 }
 
 function activityStatus(operations: ToolActivityOperation[]) {
-	if (operations.some((operation) => operation.transcriptStatus === 'failed')) {
-		return 'failed' as const;
-	}
-	if (operations.some((operation) => operation.transcriptStatus === 'pending')) {
-		return 'in_progress' as const;
-	}
 	if (operations.some((operation) => operation.resultMessage?.tool_result?.status === 'failed')) {
 		return 'failed' as const;
 	}
@@ -409,48 +397,60 @@ function activityStatus(operations: ToolActivityOperation[]) {
 	return 'completed' as const;
 }
 
-export function operationsFromTranscript(
-	entries: TaskTranscriptEntry[]
-): ToolActivityOperation[] {
-	const operations = new Map<string, ToolActivityOperation>();
-	for (const entry of [...entries].sort((a, b) => a.sequence - b.sequence)) {
-		if (!entry.operation_id) continue;
-		const operation = operations.get(entry.operation_id) ?? {
-			toolCallId: entry.tool_call_id ?? entry.operation_id,
-			toolName: entry.tool_name ?? null,
-			requestMessage: null,
-			resultMessage: null
-		};
-		if (entry.tool_name) operation.toolName = entry.tool_name;
-		if (entry.kind === 'tool_use') operation.transcriptStatus = 'pending';
-		if (entry.kind === 'tool_result' || entry.kind === 'error') {
-			operation.transcriptStatus = entry.kind === 'error' ? 'failed' : 'completed';
-			operation.transcriptSummary = entry.summary;
-			operation.transcriptExcerpt = entry.safe_output;
-		}
-		operations.set(entry.operation_id, operation);
-	}
-	return [...operations.values()];
-}
+type TranscriptToolRow = {
+	kind: 'tool';
+	id: string;
+	name: string | null;
+	result?: TaskTranscriptEntry;
+};
 
-export function transcriptStatus(
-	entries: TaskTranscriptEntry[]
-): ToolActivityGroup['status'] {
-	if (entries.some((entry) => entry.kind === 'error')) return 'failed';
-	const requested = new Set(
-		entries
-			.filter((entry) => entry.kind === 'tool_use')
-			.map((entry) => entry.operation_id)
-			.filter((value): value is string => Boolean(value))
-	);
-	const completed = new Set(
-		entries
-			.filter((entry) => entry.kind === 'tool_result')
-			.map((entry) => entry.operation_id)
-			.filter((value): value is string => Boolean(value))
-	);
-	if ([...requested].some((operationId) => !completed.has(operationId))) return 'in_progress';
-	return requested.size ? 'completed' : 'pending';
+type TranscriptRow =
+	| TranscriptToolRow
+	| { kind: 'narration'; id: string; text: string; turn?: string | null }
+	| { kind: 'error'; id: string; text: string };
+
+// The Task cache supplies sequence order. Keep a tool at its request position
+// when its result arrives, including when parallel reads finish out of order.
+export function taskTranscriptRows(entries: TaskTranscriptEntry[]) {
+	const rows: TranscriptRow[] = [];
+	const tools = new Map<string, TranscriptToolRow>();
+	for (const entry of entries) {
+		if (entry.kind === 'final_message_ref' || hiddenPresentationTools.has(entry.tool_name ?? ''))
+			continue;
+		if (entry.kind === 'narration') {
+			if (!entry.text?.trim()) continue;
+			const previous = rows.at(-1);
+			if (
+				previous?.kind === 'narration' &&
+				entry.model_turn_id &&
+				previous.turn === entry.model_turn_id
+			) {
+				previous.text += entry.text;
+			} else {
+				rows.push({
+					kind: 'narration',
+					id: entry.entry_id,
+					text: entry.text,
+					turn: entry.model_turn_id
+				});
+			}
+			continue;
+		}
+		if (!entry.operation_id) {
+			if (entry.kind === 'error')
+				rows.push({ kind: 'error', id: entry.entry_id, text: entry.summary ?? entry.text ?? '' });
+			continue;
+		}
+		let row = tools.get(entry.operation_id);
+		if (!row) {
+			row = { kind: 'tool', id: entry.operation_id, name: entry.tool_name ?? null };
+			tools.set(row.id, row);
+			rows.push(row);
+		}
+		if (entry.tool_name) row.name = entry.tool_name;
+		if (entry.kind !== 'tool_use') row.result = entry;
+	}
+	return rows;
 }
 
 function appendActivity(

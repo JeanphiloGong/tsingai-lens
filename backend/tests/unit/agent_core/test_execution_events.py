@@ -143,3 +143,17 @@ def test_operation_activity_does_not_project_artifacts_for_failed_results():
     )
 
     assert activity["artifacts"] == []
+
+
+def test_inspect_table_preserves_source_link_with_table_presentation():
+    href = "/workspaces/ws-1/documents/doc-a?view=parsed-paper&source_ref=t1"
+    activity = operation_activity(Operation(
+        "op-table", "task-1", "inspect_table", "a" * 64, "succeeded",
+        result={
+            "data": {"table_ref": "t1", "caption": "Table 1", "table_markdown": "| Group | HV |"},
+            "resource_refs": [{"resource_type": "source", "resource_id": "doc-a:t1", "href": href}],
+        },
+    ))
+    artifact, = activity["artifacts"]
+    assert (artifact["kind"], artifact["title"], artifact["href"]) == ("table", "Table 1", href)
+    assert activity["excerpt"] == "| Group | HV |"

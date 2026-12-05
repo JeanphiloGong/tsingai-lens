@@ -209,6 +209,12 @@ can be considered for another execution.
 | `interrupted` | Stopped or interrupted by the process and still resumable |
 | `cancelled` | Explicitly cancelled and cannot continue the original execution |
 
+Transient model transport failures are retried up to five times by the
+OpenAI-compatible client before the Task enters `failed`. This retry boundary
+covers connection, timeout, rate-limit, and provider 5xx failures. It does not
+repeat a committed Operation or retry a domain result such as an unavailable
+Paper Map.
+
 Error responses use a common envelope:
 
 ```json

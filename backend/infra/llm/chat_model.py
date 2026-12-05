@@ -20,6 +20,7 @@ from agent_core.application.model import ModelResponseError, ModelToolCall, Mode
 from infra.llm.usage import record_llm_completion
 
 logger = logging.getLogger(__name__)
+_MODEL_MAX_RETRIES = 5
 
 
 class OpenAIChatModel:
@@ -40,13 +41,13 @@ class OpenAIChatModel:
         self.request_timeout = request_timeout
         self.reasoning_effort = os.getenv("LLM_REASONING_EFFORT", "").strip() or None
         if client is not None:
-            self.client = client.with_options(max_retries=0)
+            self.client = client.with_options(max_retries=_MODEL_MAX_RETRIES)
         else:
             self.client = AsyncOpenAI(
                 api_key=api_key if api_key is not None else os.getenv("LLM_API_KEY", "").strip() or "not-needed",
                 base_url=base_url if base_url is not None else os.getenv("LLM_BASE_URL", "").strip() or None,
                 timeout=self.request_timeout,
-                max_retries=0,
+                max_retries=_MODEL_MAX_RETRIES,
                 http_client=httpx.AsyncClient(follow_redirects=False),
             )
 

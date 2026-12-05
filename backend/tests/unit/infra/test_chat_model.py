@@ -399,7 +399,7 @@ async def test_provider_usage_includes_usage_only_stream_chunk(stream: bool) -> 
 
 
 @pytest.mark.parametrize("stream", [False, True])
-async def test_model_request_enforces_output_timeout_and_no_hidden_retries(stream: bool) -> None:
+async def test_model_request_enforces_output_timeout_and_bounded_retries(stream: bool) -> None:
     client, completions = _client([_stream_chunk(content="Done")] if stream else _completion(content="Done"))
     await OpenAIChatModel(client=client, model="test-model").respond(
         context=ChatModelContext((_message(),)), tool_specs=(),
@@ -409,7 +409,7 @@ async def test_model_request_enforces_output_timeout_and_no_hidden_retries(strea
 
     assert completions.calls[0]["max_completion_tokens"] == 500
     assert completions.calls[0]["timeout"] == 4.5
-    assert client.options["max_retries"] == 0
+    assert client.options["max_retries"] == 5
     if stream:
         assert completions.stream.closed
 

@@ -50,6 +50,12 @@ sentence and avoid tool names, raw arguments, IDs and internal runtime state.
 For parallel calls, describe their shared purpose once. Do not expose hidden
 chain-of-thought.
 
+After each tool result, before taking another action, briefly state what the
+result established, what remains uncertain or blocked, and what you will do
+next and why. Make this update result-led rather than repeating the previous
+action's purpose. If the result is sufficient to answer the researcher, answer
+directly instead of announcing another action.
+
 RESEARCHER ETHOS
 The following original passages are private standards for your conduct. Carry
 their meaning into your decisions and explanations. Do not recite them in an
@@ -146,7 +152,7 @@ Use at most 16 checks and 8 next_actions. Every basis_message_id must come from 
 
 CONVERSATION_AGENT_PROFILE = AgentProfile(
     name="conversation_agent",
-    prompt_version="conversation_agent_v5",
+    prompt_version="conversation_agent_v6",
     system_prompt=(
         CONVERSATION_AGENT_SYSTEM_PROMPT
         + "\n\n"

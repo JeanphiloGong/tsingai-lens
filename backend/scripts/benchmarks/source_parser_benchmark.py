@@ -54,8 +54,7 @@ def parse_args() -> argparse.Namespace:
         "--input-dir",
         type=Path,
         help=(
-            "Directory to scan for PDFs when --pdf is not provided. Defaults to "
-            "<backend-root>/data/documents when it exists."
+            "Directory to scan for PDFs when --pdf is not provided."
         ),
     )
     parser.add_argument(
@@ -112,7 +111,6 @@ def main() -> int:
     args = parse_args()
     backend_root = _resolve_backend_root(args.backend_root)
     pdf_paths = _collect_pdf_paths(
-        backend_root=backend_root,
         explicit_pdfs=args.pdf,
         input_dir=args.input_dir,
         limit=args.limit,
@@ -598,7 +596,6 @@ def aggregate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _collect_pdf_paths(
     *,
-    backend_root: Path,
     explicit_pdfs: list[Path],
     input_dir: Path | None,
     limit: int | None,
@@ -612,8 +609,10 @@ def _collect_pdf_paths(
         resolved_input_dir = (
             input_dir.expanduser().resolve()
             if input_dir is not None
-            else backend_root / "data" / "documents"
+            else None
         )
+        if resolved_input_dir is None:
+            raise SystemExit("Pass --pdf or --input-dir with at least one PDF.")
         if not resolved_input_dir.is_dir():
             raise SystemExit(f"input directory not found: {resolved_input_dir}")
         pdf_paths = sorted(resolved_input_dir.glob("*.pdf"))

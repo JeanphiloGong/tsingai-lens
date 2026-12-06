@@ -210,21 +210,4 @@ marimo/_lsp/
 __marimo__/
 
 # Project local runtime data
-data/*.sqlite
-data/*.sqlite-*
-data/logs/
-data/tasks/
-data/update_output/
-data/test_file/
-data/workspaces/cache/
-data/workspaces/_goal_sessions/
-data/workspaces/*/meta.json
-data/workspaces/*/files.json
-data/workspaces/*/import_manifest.json
-data/workspaces/*/artifacts.json
-data/workspaces/*/input/
-data/workspaces/*/objects/
-data/workspaces/*/output/
-data/traces/
-
-data/vector_store/
+data/

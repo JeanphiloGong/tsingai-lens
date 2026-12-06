@@ -600,6 +600,148 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await expect.element(row).toBeVisible();
 	});
 
+	it('clears the previous answer while regenerating and restores the new Task transcript', async () => {
+		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
+		const question = message('question', 'user', 'Read the methods.');
+		const oldAnswer = message('old-answer', 'assistant', 'Old answer.');
+		const newAnswer = message('new-answer', 'assistant', 'New answer.');
+		const oldTask = {
+			task_id: 'old-task',
+			trigger_message_id: question.message_id,
+			checkpoint_revision: 2,
+			status: 'completed' as const,
+			final_message_id: oldAnswer.message_id,
+			started_at: createdAt,
+			updated_at: createdAt,
+			error_code: null,
+			active_operation: null
+		};
+		const newTask = {
+			task_id: 'new-task',
+			trigger_message_id: question.message_id,
+			checkpoint_revision: 2,
+			status: 'completed' as const,
+			final_message_id: newAnswer.message_id,
+			started_at: createdAt,
+			updated_at: createdAt,
+			error_code: null,
+			active_operation: null
+		};
+		const oldTranscript = {
+			task_id: oldTask.task_id,
+			checkpoint_revision: 2,
+			items: [
+				{
+					entry_id: 'old-entry',
+					task_id: oldTask.task_id,
+					sequence: 1,
+					checkpoint_revision: 2,
+					kind: 'tool_result',
+					operation_id: 'old-operation',
+					tool_call_id: 'old-call',
+					tool_name: 'read_source',
+					summary: 'Old tool result'
+				}
+			]
+		};
+		const newTranscript = {
+			task_id: newTask.task_id,
+			checkpoint_revision: 2,
+			items: [
+				{
+					entry_id: 'new-entry',
+					task_id: newTask.task_id,
+					sequence: 1,
+					checkpoint_revision: 2,
+					kind: 'tool_result',
+					operation_id: 'new-operation',
+					tool_call_id: 'new-call',
+					tool_name: 'read_source',
+					summary: 'New tool result'
+				}
+			]
+		};
+		let branchReady = false;
+		let releaseRegeneration!: () => void;
+		const regenerationStarted = new Promise<void>((resolve) => {
+			releaseRegeneration = resolve;
+		});
+		installApi();
+		const base = fetchMock.getMockImplementation()!;
+		fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+			const path = requestPath(input);
+			const method = requestMethod(input, init);
+			if (path === `/api/v1/conversations/${session.conversation_id}` && method === 'GET')
+				return jsonResponse({
+					...session,
+					current_task_id: branchReady ? newTask.task_id : oldTask.task_id
+				});
+			if (path === `/api/v1/conversations/${session.conversation_id}/messages` && method === 'GET')
+				return jsonResponse({
+					conversation: {
+						...session,
+						current_task_id: branchReady ? newTask.task_id : oldTask.task_id
+					},
+					items: [question, branchReady ? newAnswer : oldAnswer]
+				});
+			if (path === `/api/v1/conversations/${session.conversation_id}/tasks` && method === 'GET')
+				return jsonResponse({
+					items: branchReady ? [newTask, oldTask] : [oldTask],
+					limit: 100,
+					offset: 0
+				});
+			if (path === `/api/v1/conversations/${session.conversation_id}/tasks/${oldTask.task_id}`)
+				return jsonResponse(oldTask);
+			if (path === `/api/v1/conversations/${session.conversation_id}/tasks/${newTask.task_id}`)
+				return jsonResponse(newTask);
+			if (path.endsWith(`/tasks/${oldTask.task_id}/transcript`)) return jsonResponse(oldTranscript);
+			if (path.endsWith(`/tasks/${newTask.task_id}/transcript`)) return jsonResponse(newTranscript);
+			if (
+				path ===
+					`/api/v1/conversations/${session.conversation_id}/messages/${question.message_id}/regenerations` &&
+				method === 'POST'
+			) {
+				await regenerationStarted;
+				branchReady = true;
+				return jsonResponse({
+					task_id: newTask.task_id,
+					trigger_message_id: question.message_id,
+					status: 'accepted'
+				});
+			}
+			if (path.endsWith(`/tasks/${newTask.task_id}/events`))
+				return new Response(
+					`event: task.snapshot\ndata: ${JSON.stringify({
+						task_id: newTask.task_id,
+						status: 'completed',
+						checkpoint_revision: newTask.checkpoint_revision
+					})}\n\n`,
+					{ headers: { 'Content-Type': 'text/event-stream' } }
+				);
+			return base(input, init);
+		});
+
+		render(Conversation);
+		await expect.element(browserPage.getByText('Old answer.', { exact: true })).toBeVisible();
+		await expect.element(browserPage.getByTestId('task-transcript-old-task')).toBeInTheDocument();
+		await browserPage.getByRole('button', { name: 'Regenerate response', exact: true }).click();
+		await expect
+			.element(browserPage.getByText('Old answer.', { exact: true }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(browserPage.getByTestId('task-transcript-old-task'))
+			.not.toBeInTheDocument();
+		await expect.element(browserPage.getByTestId('research-progress')).toBeVisible();
+		releaseRegeneration();
+		await expect.element(browserPage.getByText('New answer.', { exact: true })).toBeVisible();
+		await expect
+			.element(browserPage.getByTestId('task-transcript-new-task'))
+			.toHaveTextContent('New tool result');
+		await expect
+			.element(browserPage.getByTestId('task-transcript-old-task'))
+			.not.toBeInTheDocument();
+	});
+
 	it('stops a response, ignores a late running acknowledgement, and accepts revised instructions', async () => {
 		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 		const question = message('question', 'user', 'Compare the tensile tests.');

@@ -913,7 +913,8 @@
 	async function refreshTaskLinks(
 		conversationId: string,
 		signal?: AbortSignal,
-		skipTaskId: string | null = null
+		skipTaskId: string | null = null,
+		excludedTaskIds: ReadonlySet<string> = new Set()
 	) {
 		const generation = sessionGeneration;
 		let links: TaskMessageLink[];
@@ -923,9 +924,17 @@
 			return;
 		}
 		if (signal?.aborted || generation !== sessionGeneration) return;
-		for (const task of links) rememberTask(task);
 		for (const task of links) {
-			if (task.task_id === skipTaskId || transcriptsByTask.has(task.task_id)) continue;
+			if (task.task_id === skipTaskId || excludedTaskIds.has(task.task_id)) continue;
+			rememberTask(task);
+		}
+		for (const task of links) {
+			if (
+				task.task_id === skipTaskId ||
+				excludedTaskIds.has(task.task_id) ||
+				transcriptsByTask.has(task.task_id)
+			)
+				continue;
 			refreshTranscriptInBackground(task.task_id, signal, 0, conversationId);
 		}
 	}
@@ -1353,6 +1362,30 @@
 			revisionRequest = { key, id };
 		}
 		revising = true;
+		sending = true;
+		const targetIndex = messages.findIndex(
+			(candidate) => candidate.message_id === message.message_id
+		);
+		const staleTaskIds = new Set(
+			[...taskLinks.values()]
+				.filter((task) => task.trigger_message_id === message.message_id)
+				.map((task) => task.task_id)
+		);
+		if (targetIndex >= 0) {
+			messages = messages.slice(0, targetIndex + 1);
+			taskLinks = new SvelteMap(
+				[...taskLinks].filter(([, task]) => task.trigger_message_id !== message.message_id)
+			);
+			transcriptsByTask = new SvelteMap(
+				[...transcriptsByTask].filter(([taskId]) => !staleTaskIds.has(taskId))
+			);
+		}
+		responseSnapshot = null;
+		settledTurn = null;
+		liveTaskId = null;
+		streamingText = '';
+		progress = { phase: 'starting', cycle_index: 0, elapsed_ms: 0 };
+		progressHistory = [progress];
 		error = '';
 		try {
 			const accepted = await branchChatMessage(
@@ -1403,6 +1436,18 @@
 			taskLinks = new Map();
 			transcriptsByTask = new Map();
 			acceptTrajectory(trajectory);
+			await refreshTaskLinks(
+				branch.conversation_id,
+				sessionController.signal,
+				accepted.task_id,
+				staleTaskIds
+			);
+			await refreshTranscript(
+				accepted.task_id,
+				sessionController.signal,
+				0,
+				branch.conversation_id
+			);
 			storeSessionId(branch.conversation_id);
 			upsertHistory(branch, content ?? message.content);
 			revising = false;
@@ -1417,6 +1462,11 @@
 			return false;
 		} finally {
 			if (isCurrentSession(generation, ownerWorkspaceId)) revising = false;
+			if (isCurrentSession(generation, ownerWorkspaceId)) {
+				sending = false;
+				progress = null;
+				progressHistory = [];
+			}
 		}
 	}
 

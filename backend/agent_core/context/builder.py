@@ -14,6 +14,75 @@ from typing import Any
 import tiktoken
 
 from agent_core.domain.chat import ChatMessage, ChatMessageRole, ChatToolRequest, ChatToolResult
+from agent_core.domain.models import Operation
+
+
+@dataclass(frozen=True)
+class OperationContextRecord:
+    """One Operation as it should appear in a model continuation context."""
+
+    operation_id: str
+    tool_call_id: str
+    name: str
+    arguments_digest: str
+    arguments: Mapping[str, Any]
+    result: Mapping[str, Any]
+
+
+def full_operation_context(
+    operations: tuple[Operation, ...],
+) -> tuple[OperationContextRecord, ...]:
+    return tuple(
+        OperationContextRecord(
+            operation_id=operation.operation_id,
+            tool_call_id=operation.tool_call_id or operation.operation_id,
+            name=operation.name,
+            arguments_digest=operation.arguments_digest,
+            arguments=operation.arguments,
+            result=operation.result or {
+                "status": operation.status,
+                "error_code": operation.error_code,
+            },
+        )
+        for operation in operations
+    )
+
+
+def operation_messages_for_model(
+    records: tuple[OperationContextRecord, ...],
+) -> tuple[dict[str, Any], ...]:
+    messages: list[dict[str, Any]] = []
+    for record in records:
+        result = dict(record.result)
+        result.setdefault("operation_id", record.operation_id)
+        result.setdefault("arguments_digest", record.arguments_digest)
+        messages.extend(
+            (
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": record.tool_call_id,
+                            "type": "function",
+                            "function": {
+                                "name": record.name,
+                                "arguments": json.dumps(
+                                    record.arguments,
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "tool_call_id": record.tool_call_id,
+                    "content": json.dumps(result, ensure_ascii=False),
+                },
+            )
+        )
+    return tuple(messages)
 
 
 @dataclass(frozen=True)
@@ -98,6 +167,40 @@ _LINEAGE_FIELDS = {
     "experiment_id", "experiment_version", "source_fingerprint", "finding_version",
     "selection_ids", "finding_ids", "revision_saved", "persistence", "published",
 }
+
+
+def project_lineage(value: Any, *, depth: int = 0) -> Any:
+    """Keep bounded identities needed to continue a model task."""
+    if depth > 4:
+        return None
+    if isinstance(value, Mapping):
+        projected: dict[str, Any] = {}
+        for key, item in value.items():
+            name = str(key)
+            keep = (
+                name in _LINEAGE_FIELDS
+                or name.endswith("_id")
+                or name.endswith("_ids")
+                or name.endswith("_digest")
+                or name.endswith("_fingerprint")
+                or name in {"label", "variant_key", "version", "revision", "scope_description"}
+            )
+            if keep or isinstance(item, (Mapping, list, tuple)):
+                child = project_lineage(item, depth=depth + 1)
+                if child not in (None, {}, []):
+                    projected[name] = child
+        return projected
+    if isinstance(value, (list, tuple)):
+        return [
+            child
+            for item in list(value)[:12]
+            if (child := project_lineage(item, depth=depth + 1)) not in (None, {}, [])
+        ]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        if isinstance(value, str):
+            return value[:300]
+        return value
+    return None
 
 
 class ChatContextBuilder:
@@ -387,7 +490,7 @@ class ChatContextBuilder:
                 requests = tuple(
                     replace(
                         request,
-                        arguments=cls._project_lineage(request.arguments),
+                        arguments=project_lineage(request.arguments),
                     )
                     for request in message.tool_calls
                 )
@@ -395,7 +498,7 @@ class ChatContextBuilder:
                 continue
             if message.role is ChatMessageRole.TOOL and message.tool_result is not None:
                 result = message.tool_result
-                data = cls._project_lineage(result.data)
+                data = project_lineage(result.data)
                 data["context_projection"] = (
                     "Completed tool result is archived in the durable trajectory; "
                     "this bounded record is for continuation context only."
@@ -488,39 +591,6 @@ class ChatContextBuilder:
             else:
                 minimal.append(message)
         return tuple(minimal)
-
-    @classmethod
-    def _project_lineage(cls, value: Any, *, depth: int = 0) -> Any:
-        if depth > 4:
-            return None
-        if isinstance(value, Mapping):
-            projected: dict[str, Any] = {}
-            for key, item in value.items():
-                name = str(key)
-                keep = (
-                    name in _LINEAGE_FIELDS
-                    or name.endswith("_id")
-                    or name.endswith("_ids")
-                    or name.endswith("_digest")
-                    or name.endswith("_fingerprint")
-                    or name in {"label", "variant_key", "version", "revision", "scope_description"}
-                )
-                if keep or isinstance(item, (Mapping, list, tuple)):
-                    child = cls._project_lineage(item, depth=depth + 1)
-                    if child not in (None, {}, []):
-                        projected[name] = child
-            return projected
-        if isinstance(value, (list, tuple)):
-            return [
-                child
-                for item in list(value)[:12]
-                if (child := cls._project_lineage(item, depth=depth + 1)) not in (None, {}, [])
-            ]
-        if isinstance(value, (str, int, float, bool)) or value is None:
-            if isinstance(value, str):
-                return value[:300]
-            return value
-        return None
 
     @staticmethod
     def tool_result_message(result: ChatToolResult) -> dict[str, Any]:

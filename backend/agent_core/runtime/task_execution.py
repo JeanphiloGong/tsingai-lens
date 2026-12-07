@@ -22,7 +22,13 @@ from agent_core.repositories.agent_task_repository import (
     TaskExecutionContext,
     AgentTaskRepository,
 )
-from agent_core.context.builder import ChatContextBuilder, ChatModelContext
+from agent_core.context.builder import (
+    ChatContextBuilder,
+    ChatModelContext,
+    OperationContextRecord,
+    full_operation_context,
+    operation_messages_for_model,
+)
 from agent_core.context.compaction import ContextCompactor
 from agent_core.context.derived import derive_execution_plan, derive_prior_reading_summary
 from agent_core.context.state import ContextState
@@ -48,6 +54,27 @@ from model_connections.repositories.model_connection_repository import ModelConn
 _MODEL_RETRY_ATTEMPTS = 5
 _MODEL_RETRY_BASE_DELAY_SECONDS = 0.25
 _MODEL_RETRY_MAX_DELAY_SECONDS = 4.0
+_DEFAULT_CONTEXT_TOKENS = 200_000
+_DEFAULT_OUTPUT_TOKENS = 16_384
+_COMPACTION_WATERMARK_RATIO = 0.65
+
+
+OperationProjector = Callable[
+    [tuple[Operation, ...], bool],
+    tuple[OperationContextRecord, ...],
+]
+
+
+def resolve_context_window_tokens(connection) -> int:
+    return connection.context_window_tokens or _DEFAULT_CONTEXT_TOKENS
+
+
+def resolve_output_token_limit(connection) -> int:
+    return connection.max_output_tokens or _DEFAULT_OUTPUT_TOKENS
+
+
+def compaction_watermark_tokens(context_tokens: int) -> int:
+    return max(1, int(context_tokens * _COMPACTION_WATERMARK_RATIO))
 
 
 class RepositoryModelCallObserver:
@@ -120,12 +147,14 @@ class AgentTaskExecution:
         profile: AgentProfile = DEFAULT_AGENT_PROFILE,
         skill_catalog=default_skill_catalog,
         skill_loader=default_skill_loader,
+        operation_projector: OperationProjector | None = None,
     ) -> None:
         self.repository = repository
         self.registry = registry
         self.profile = profile
         self.skill_catalog = skill_catalog
         self.skill_loader = skill_loader
+        self.operation_projector = operation_projector
 
     async def stream_task(
         self,
@@ -559,6 +588,7 @@ class AgentTaskExecution:
                     streamed = True
                     await publish("message.delta", message_id=turn_message_id, text=text)
 
+                force_operation_projection = False
                 for attempt in range(_MODEL_RETRY_ATTEMPTS):
                     try:
                         if emit is None:
@@ -567,6 +597,7 @@ class AgentTaskExecution:
                                 operations,
                                 context_state=context_state,
                                 skill_texts=skill_texts,
+                                force_operation_projection=force_operation_projection,
                             )
                         else:
                             turn, connection_id, context_state = await self.respond(
@@ -575,10 +606,20 @@ class AgentTaskExecution:
                                 context_state=context_state,
                                 skill_texts=skill_texts,
                                 text_delta_callback=delta,
+                                force_operation_projection=force_operation_projection,
                             )
                         context = replace(context, model_connection_id=connection_id)
                         return turn
                     except ModelResponseError as exc:
+                        if exc.reason in {"provider_timeout", "context_window_exceeded"}:
+                            if (
+                                self.operation_projector is not None
+                                and not force_operation_projection
+                            ):
+                                force_operation_projection = True
+                                continue
+                            if force_operation_projection:
+                                raise
                         if (
                             not exc.retryable
                             or exc.partial_content
@@ -631,6 +672,7 @@ class AgentTaskExecution:
         *, context_state: ContextState | None = None,
         text_delta_callback: Callable[[str], Awaitable[None]] | None = None,
         skill_texts: tuple[str, ...] = (),
+        force_operation_projection: bool = False,
     ) -> tuple[ModelTurn, str, ContextState]:
         context_state = context_state or ContextState()
         derived_plan = derive_execution_plan(operations)
@@ -674,38 +716,23 @@ class AgentTaskExecution:
                 content=content,
                 created_at=item["created_at"],
             ))
-        operation_messages = []
-        for operation in operations:
-            call_id = operation.tool_call_id or operation.operation_id
-            operation_messages.extend((
-                {
-                    "role": "assistant", "content": None,
-                    "tool_calls": [{
-                        "id": call_id, "type": "function",
-                        "function": {
-                            "name": operation.name,
-                            "arguments": json.dumps(operation.arguments, ensure_ascii=False),
-                        },
-                    }],
-                },
-                {
-                    "role": "tool", "tool_call_id": call_id,
-                    "content": json.dumps(
-                        operation.result or {"status": operation.status, "error_code": operation.error_code},
-                        ensure_ascii=False,
-                    ),
-                },
-            ))
+        operation_records = (
+            self.operation_projector(operations, force_operation_projection)
+            if self.operation_projector is not None
+            else full_operation_context(operations)
+        )
+        operation_messages = operation_messages_for_model(operation_records)
         builder = ChatContextBuilder()
         system_prompt = self.profile.system_prompt
         tool_specs = self.registry.specs
         tool_schemas = [spec.model_schema() for spec in tool_specs]
-        output_limit = connection.max_output_tokens or 16_384
+        output_limit = resolve_output_token_limit(connection)
+        context_limit = resolve_context_window_tokens(connection)
         required_context = ChatModelContext(
             (),
-            operation_messages=tuple(operation_messages),
+            operation_messages=operation_messages,
             skill_texts=skill_texts,
-            max_context_tokens=connection.context_window_tokens or 200_000,
+            max_context_tokens=context_limit,
             model_call_session_id=context.conversation_id,
             model_call_work_item_id=context.work_item_id,
             working_summary=context_state.working_summary,
@@ -716,6 +743,24 @@ class AgentTaskExecution:
                 self.repository, model_connection_id=connection.connection_id, task_id=context.task_id,
             ),
         )
+        preflight_context = replace(required_context, messages=tuple(messages))
+        preflight_tokens = builder.estimate_tokens(
+            {
+                "messages": preflight_context.provider_messages(system_prompt),
+                "tools": tool_schemas,
+            }
+        )
+        should_compact = (
+            force_operation_projection
+            or preflight_tokens >= compaction_watermark_tokens(context_limit)
+        )
+        if should_compact and self.operation_projector is not None and not force_operation_projection:
+            operation_records = self.operation_projector(operations, True)
+            operation_messages = operation_messages_for_model(operation_records)
+            required_context = replace(
+                required_context,
+                operation_messages=operation_messages,
+            )
         history_budget = builder.input_budget(
             context_limit=required_context.max_context_tokens, output_limit=output_limit,
             system_prompt=system_prompt, tool_schemas=tool_schemas, required_context=required_context,
@@ -799,7 +844,7 @@ class AgentTaskExecution:
             prior_reading_summary=context_state.prior_reading_summary,
             execution_plan=context_state.execution_plan,
             current_step=context_state.current_step,
-            operation_messages=tuple(operation_messages),
+            operation_messages=operation_messages,
         )
         model = OpenAIChatModel(
             base_url=connection.base_url, api_key=api_key, model=connection.model,

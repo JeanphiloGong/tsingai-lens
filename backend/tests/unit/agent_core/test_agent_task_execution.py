@@ -85,3 +85,32 @@ async def test_model_transport_retry_reuses_one_turn_without_partial_text(monkey
     assert attempts == 3
     assert delays == [0.25, 0.5]
     assert len(repository.checkpoints) == 1
+
+
+async def test_provider_timeout_uses_one_forced_operation_projection_retry(monkeypatch):
+    repository = FakeTaskRepository()
+    projection_modes: list[bool] = []
+    execution = AgentTaskExecution(
+        repository,
+        CapabilityRegistry(()),
+        operation_projector=lambda _operations, compact: tuple(),
+    )
+    attempts = 0
+
+    async def respond(self, context, operations, *, context_state=None, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        projection_modes.append(kwargs["force_operation_projection"])
+        if attempts == 1:
+            raise ModelResponseError(
+                "provider timed out",
+                reason="provider_timeout",
+                retryable=True,
+            )
+        return ModelTurn(content="The Source is available."), "model-1", context_state
+
+    monkeypatch.setattr(AgentTaskExecution, "respond", respond)
+
+    assert await execution.run_task(task_id="task-1", user_id="user-1") == "completed"
+    assert projection_modes == [False, True]
+    assert len(repository.checkpoints) == 1

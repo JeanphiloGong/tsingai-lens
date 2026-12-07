@@ -14,3 +14,5 @@ def test_conversation_and_research_agents_have_separate_capability_registries():
     assert "create_objective_candidate" not in research_names
     assert conversation_task_execution.profile.name == "conversation_agent"
     assert research_task_execution.profile.name == "research_agent"
+    assert conversation_task_execution.operation_projector is None
+    assert research_task_execution.operation_projector is not None

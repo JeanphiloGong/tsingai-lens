@@ -22,7 +22,7 @@ from research.discovery.application.structured_response import (
     StructuredOutputSaturatedError,
     StructuredResponseClient,
 )
-from agent_core.application.structured_extraction.json_support import StructuredOutputError
+from infra.llm.structured_output import StructuredOutputError
 from research.discovery.domain import PaperResearchMap
 from research.discovery.domain.objective import (
     PaperResearchSourceRef,

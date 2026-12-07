@@ -13,7 +13,7 @@ from research.discovery.application.structured_response import (
     StructuredOutputSaturatedError,
     StructuredResponseClient,
 )
-from agent_core.application.structured_extraction.json_support import StructuredOutputError
+from infra.llm.structured_output import StructuredOutputError
 from .common import (
     PAPER_RESEARCH_MAP_RELATIONSHIP_LIMIT,
     PAPER_RESEARCH_MAP_UNRESOLVED_SIGNAL_LIMIT,

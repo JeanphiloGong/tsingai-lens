@@ -16,14 +16,12 @@ from openai import LengthFinishReasonError, OpenAI
 from openai.lib._pydantic import to_strict_json_schema
 from pydantic import BaseModel, ValidationError
 
-from agent_core.application.structured_extraction.json_support import (
+from infra.llm.structured_output import (
     StructuredOutputError,
-    coerce_message_content,
-    extract_json_object,
-    load_json_payload,
-    trace_json,
-    trace_text,
+    message_content,
+    parse_json_object,
 )
+from infra.llm.trace import trace_json, trace_text
 from infra.llm.model_credentials import provider_options
 from infra.llm.usage import record_llm_completion, record_llm_prompt_version
 from model_connections.repositories.model_connection_repository import ModelConnectionRepo
@@ -165,7 +163,7 @@ class StructuredResponseClient:
                             and getattr(completion, "choices", None)
                             else None
                         )
-                        raw_content = coerce_message_content(
+                        raw_content = message_content(
                             getattr(getattr(choice, "message", None), "content", None)
                         )
                         self._last_attempts.set(
@@ -200,7 +198,7 @@ class StructuredResponseClient:
                     trace_extraction_mode = (
                         f"{_EXTRACTION_MODE_PROVIDER_PARSE}->{_EXTRACTION_MODE_JSON_TEXT}"
                     )
-                except (StructuredOutputError, ValidationError, json.JSONDecodeError) as exc:
+                except (StructuredOutputError, ValidationError) as exc:
                     if on_validation_error is not None:
                         on_validation_error(exc)
                     logger.warning(
@@ -409,7 +407,7 @@ class StructuredResponseClient:
                     and getattr(completion, "choices", None)
                     else None
                 )
-                raw_content = coerce_message_content(
+                raw_content = message_content(
                     getattr(getattr(choice, "message", None), "content", None)
                 )
                 attempts.append(
@@ -428,7 +426,7 @@ class StructuredResponseClient:
                 finish_reason = (
                     str(getattr(choice, "finish_reason", "") or "").strip() or None
                 )
-                raw_content = coerce_message_content(
+                raw_content = message_content(
                     choice.message.content if choice is not None else None
                 )
                 if choice is not None and getattr(choice.message, "refusal", None):
@@ -444,11 +442,7 @@ class StructuredResponseClient:
                     raise StructuredOutputError(
                         "structured extraction returned empty response content"
                     )
-                try:
-                    json_text = extract_json_object(raw_content)
-                except RuntimeError as exc:
-                    raise StructuredOutputError(str(exc)) from exc
-                payload = load_json_payload(json_text)
+                payload = parse_json_object(raw_content)
                 if normalize_response_payload is not None:
                     payload = normalize_response_payload(payload)
                 parsed = response_model.model_validate(payload)
@@ -476,7 +470,7 @@ class StructuredResponseClient:
                 )
                 self._last_attempts.set(tuple(attempts))
                 raise
-            except (StructuredOutputError, ValidationError, json.JSONDecodeError) as exc:
+            except (StructuredOutputError, ValidationError) as exc:
                 if on_validation_error is not None:
                     on_validation_error(exc)
                 attempts.append(
@@ -558,12 +552,12 @@ class StructuredResponseClient:
         if getattr(message, "refusal", None):
             raise RuntimeError("The provider refused the structured extraction request")
         if parsed is None:
-            raw_content = coerce_message_content(getattr(message, "content", None))
+            raw_content = message_content(getattr(message, "content", None))
             raise StructuredOutputError(
                 "structured extraction returned no parsed response content"
                 + (f": {raw_content[:500]}" if raw_content else "")
             )
-        raw_content = coerce_message_content(getattr(message, "content", None))
+        raw_content = message_content(getattr(message, "content", None))
         if isinstance(parsed, response_model):
             return parsed, raw_content
         return response_model.model_validate(parsed), raw_content

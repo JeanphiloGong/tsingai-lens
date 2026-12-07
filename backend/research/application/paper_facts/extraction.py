@@ -10,14 +10,12 @@ from openai import LengthFinishReasonError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import tiktoken
 
-from agent_core.application.structured_extraction.json_support import (
+from infra.llm.structured_output import (
     StructuredOutputError,
-    coerce_message_content,
-    extract_json_object,
-    load_json_payload,
-    trace_json,
-    trace_text,
+    message_content,
+    parse_json_object,
 )
+from infra.llm.trace import trace_json, trace_text
 from infra.llm.usage import record_llm_completion, record_llm_prompt_version
 
 logger = logging.getLogger(__name__)
@@ -232,7 +230,7 @@ class PaperFactsExtractor:
                         response_model,
                         max_completion_tokens=provider_max_completion_tokens,
                     )
-                except (ValidationError, StructuredOutputError, json.JSONDecodeError, LengthFinishReasonError):
+                except (ValidationError, StructuredOutputError, LengthFinishReasonError):
                     logger.warning(
                         "Paper-fact provider parse failed; retrying with json_text "
                         "model=%s response_model=%s",
@@ -336,20 +334,16 @@ class PaperFactsExtractor:
             record_llm_completion(completion, requested_model=self.model)
             try:
                 message = completion.choices[0].message if completion.choices else None
-                raw_content = coerce_message_content(message.content if message else None)
+                raw_content = message_content(message.content if message else None)
                 if message is not None and getattr(message, "refusal", None):
                     raise RuntimeError("The provider refused the paper-fact extraction request")
                 if not raw_content:
                     raise StructuredOutputError(
                         "structured extraction returned empty response content"
                     )
-                try:
-                    json_text = extract_json_object(raw_content)
-                except RuntimeError as exc:
-                    raise StructuredOutputError(str(exc)) from exc
-                payload = load_json_payload(json_text)
+                payload = parse_json_object(raw_content)
                 return response_model.model_validate(payload), raw_content
-            except (StructuredOutputError, ValidationError, json.JSONDecodeError) as error:
+            except (StructuredOutputError, ValidationError) as error:
                 last_error = error
                 if attempt == 0:
                     continue
@@ -388,12 +382,12 @@ class PaperFactsExtractor:
         if getattr(message, "refusal", None):
             raise RuntimeError("The provider refused the paper-fact extraction request")
         if parsed is None:
-            raw_content = coerce_message_content(getattr(message, "content", None))
+            raw_content = message_content(getattr(message, "content", None))
             raise StructuredOutputError(
                 "structured extraction returned no parsed response content"
                 + (f": {raw_content[:500]}" if raw_content else "")
             )
-        raw_content = coerce_message_content(getattr(message, "content", None))
+        raw_content = message_content(getattr(message, "content", None))
         if isinstance(parsed, response_model):
             return parsed, raw_content
         return response_model.model_validate(parsed), raw_content

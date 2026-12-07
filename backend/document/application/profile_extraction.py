@@ -9,13 +9,11 @@ from typing import Any, Literal
 from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from agent_core.application.structured_extraction.json_support import (
-    coerce_message_content,
-    extract_json_object,
-    load_json_payload,
-    trace_json,
-    trace_text,
+from infra.llm.structured_output import (
+    message_content,
+    parse_json_object,
 )
+from infra.llm.trace import trace_json, trace_text
 from infra.llm.usage import record_llm_completion, record_llm_prompt_version
 
 logger = logging.getLogger(__name__)
@@ -207,7 +205,7 @@ class DocumentProfileExtractor:
                 finish_reason = (
                     str(getattr(choice, "finish_reason", "") or "").strip() or None
                 )
-                raw_content = coerce_message_content(
+                raw_content = message_content(
                     choice.message.content
                     if choice is not None
                     else None
@@ -218,7 +216,7 @@ class DocumentProfileExtractor:
                         "structured extraction returned empty response content"
                     )
                 parsed = DocumentProfileModelOutput.model_validate(
-                    load_json_payload(extract_json_object(raw_content))
+                    parse_json_object(raw_content)
                 )
                 attempts.append(
                     self._build_attempt_trace(

@@ -62,6 +62,20 @@ class WorkspaceORM(Base):
     discovery_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    agent_permission_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="auto", server_default="auto"
+    )
+    agent_permission_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=1, server_default="1"
+    )
+    agent_permission_updated_by: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
+    agent_permission_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
 class DocumentORM(Base):
     __tablename__ = "documents"
     __table_args__ = (

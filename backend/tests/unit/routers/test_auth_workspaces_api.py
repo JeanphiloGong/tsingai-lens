@@ -255,6 +255,78 @@ def test_workspace_list_is_scoped_to_authenticated_owner(
         assert other_get.json()["data"]["code"] == "workspace_not_found"
 
 
+def test_workspace_agent_permission_policy_is_owner_scoped_and_revisioned(
+    monkeypatch,
+    tmp_path,
+    identity_subjects,
+    workspace_service,
+    *,
+    postgres_session_factory,
+):
+    with _build_client(
+        monkeypatch,
+        tmp_path,
+        identity_subjects,
+        workspace_service,
+        postgres_session_factory=postgres_session_factory,
+    ) as client:
+        _bind_subject(client)
+        created = client.post(
+            "/api/v1/workspaces",
+            json={"name": "Permission policy API"},
+        )
+        workspace_id = created.json()["data"]["workspace_id"]
+
+        initial = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-permission-policy"
+        )
+        assert initial.status_code == 200
+        assert initial.json()["data"] == {
+            "workspace_id": workspace_id,
+            "mode": "auto",
+            "revision": 1,
+            "updated_by": None,
+            "updated_at": None,
+        }
+
+        invalid_mode = client.put(
+            f"/api/v1/workspaces/{workspace_id}/agent-permission-policy",
+            json={"mode": "ask", "expected_revision": 1},
+        )
+        assert invalid_mode.status_code == 200
+        assert invalid_mode.json()["code"] == 200100
+
+        updated = client.put(
+            f"/api/v1/workspaces/{workspace_id}/agent-permission-policy",
+            json={"mode": "confirm", "expected_revision": 1},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["data"]["mode"] == "confirm"
+        assert updated.json()["data"]["revision"] == 2
+
+        stale = client.put(
+            f"/api/v1/workspaces/{workspace_id}/agent-permission-policy",
+            json={"mode": "read_only", "expected_revision": 1},
+        )
+        assert stale.status_code == 200
+        assert stale.json()["code"] == 200204
+        assert stale.json()["data"] == {
+            "code": "workspace_permission_policy_conflict",
+            "current_revision": 2,
+        }
+
+        asyncio.run(identity_subjects.create_subject(email="other@example.com"))
+        client.cookies.clear()
+        _bind_subject(client, "other@example.com")
+
+        outsider = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-permission-policy"
+        )
+        assert outsider.status_code == 200
+        assert outsider.json()["code"] == 200201
+        assert outsider.json()["data"]["code"] == "workspace_not_found"
+
+
 def test_public_static_data_mount_is_removed(
     monkeypatch,
     tmp_path,

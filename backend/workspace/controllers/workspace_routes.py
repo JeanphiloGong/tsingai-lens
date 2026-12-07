@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from dataclasses import asdict
+from datetime import datetime
 from tempfile import SpooledTemporaryFile
 from typing import Annotated, BinaryIO
 from urllib.parse import quote
@@ -15,7 +16,12 @@ from exceptions import RequestInvalidException
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from workspace.repositories.workspace_repository import WorkspaceRepo, StoredWorkspace, StoredDocument
+from workspace.repositories.workspace_repository import (
+    PermissionMode,
+    WorkspaceRepo,
+    StoredWorkspace,
+    StoredDocument,
+)
 from starlette.background import BackgroundTask
 from http_api.response import ApiResponse, make_api_response
 
@@ -120,6 +126,23 @@ class WorkspaceDocumentListResponse(BaseModel):
         default_factory=list,
         description="Workspace documents",
     )
+
+
+class AgentPermissionPolicyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    workspace_id: str
+    mode: PermissionMode
+    revision: int
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+class AgentPermissionPolicyUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: PermissionMode
+    expected_revision: int = Field(ge=1)
 
 
 class WorkspaceSourceArchiveRequest(BaseModel):
@@ -243,6 +266,45 @@ async def get_workspace(
         user_id,
     )
     return make_api_response(data=workspace_response(record))
+
+
+@workspace_router.get(
+    "/{workspace_id}/agent-permission-policy",
+    response_model=ApiResponse[AgentPermissionPolicyResponse],
+    summary="Get the Workspace Agent permission policy",
+)
+async def get_agent_permission_policy(
+    workspace_id: str,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+) -> Response:
+    policy = await WorkspaceRepo.read_agent_permission_policy(
+        workspace_id=workspace_id,
+        owner_user_id=user_id,
+    )
+    return make_api_response(
+        data=AgentPermissionPolicyResponse.model_validate(policy)
+    )
+
+
+@workspace_router.put(
+    "/{workspace_id}/agent-permission-policy",
+    response_model=ApiResponse[AgentPermissionPolicyResponse],
+    summary="Update the Workspace Agent permission policy",
+)
+async def update_agent_permission_policy(
+    workspace_id: str,
+    payload: AgentPermissionPolicyUpdateRequest,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+) -> Response:
+    policy = await WorkspaceRepo.update_agent_permission_policy(
+        workspace_id=workspace_id,
+        owner_user_id=user_id,
+        mode=payload.mode,
+        expected_revision=payload.expected_revision,
+    )
+    return make_api_response(
+        data=AgentPermissionPolicyResponse.model_validate(policy)
+    )
 
 
 @workspace_router.delete(

@@ -61,6 +61,8 @@ solely from HTTP 200. Stable user IDs remain in business/audit records.
 - `POST /api/v1/workspaces`
 - `GET /api/v1/workspaces/{workspace_id}`
 - `DELETE /api/v1/workspaces/{workspace_id}`
+- `GET /api/v1/workspaces/{workspace_id}/agent-permission-policy`
+- `PUT /api/v1/workspaces/{workspace_id}/agent-permission-policy`
 - `GET /api/v1/workspaces/{workspace_id}/documents`
 - `POST /api/v1/workspaces/{workspace_id}/documents`
 - `POST /api/v1/workspaces/{workspace_id}/documents/{document_id}/preparation`
@@ -244,10 +246,18 @@ is keyed by the authenticated user and the final assistant message.
 [Task API](conversation-agent/task-api.md) ·
 [Answer Feedback API](conversation-agent/feedback-api.md)
 
-The Agent Registry controls the available tools. Workspace and Conversation
-permission-setting endpoints have been retired. Answer ratings are saved in
-`chat_message_feedback`. The former analysis, case, dataset, and export
-surfaces were retired with the legacy Chat storage.
+The Agent Registry controls the available tools. The Workspace Agent permission
+policy endpoints return and update the owner-scoped default mode (`auto`,
+`confirm`, or `read_only`) with an optimistic `revision`. An update must carry
+the revision last read by the owner. A stale revision returns business code
+`200204` with `data.code=workspace_permission_policy_conflict`; a different
+owner receives the existing hidden-resource response. The policy is persisted
+on the Workspace and will be snapshotted onto new Agent Tasks in the next
+runtime version.
+
+Conversation-level permission-setting endpoints remain retired. Answer ratings
+are saved in `chat_message_feedback`. The former analysis, case, dataset, and
+export surfaces were retired with the legacy Chat storage.
 [Chat retirement](../runbooks/chat-retirement.md)
 
 ### Research Work Items

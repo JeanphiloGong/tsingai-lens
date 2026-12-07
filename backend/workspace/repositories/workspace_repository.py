@@ -6,10 +6,11 @@ from contextlib import nullcontext
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from workspace.domain.workspace import Workspace as WorkspaceAggregate
 from document.domain.document import Document as DocumentAggregate
+from exceptions import ResourceConflictException, ResourceNotFoundException
 from infra.persistence.database import AsyncSessionLocal
 from infra.persistence.postgres.models.workspace import (
     WorkspaceORM,
@@ -62,6 +63,30 @@ class WorkspaceSummary:
     created_at: str
     updated_at: str
     documents: tuple[WorkspaceDocumentSummary, ...]
+
+
+PermissionMode = Literal["auto", "confirm", "read_only"]
+
+
+@dataclass(frozen=True)
+class AgentPermissionPolicy:
+    workspace_id: str
+    mode: PermissionMode
+    revision: int
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+class WorkspacePolicyConflict(ResourceConflictException, ValueError):
+    def __init__(self, current_revision: int) -> None:
+        super().__init__(
+            "Workspace Agent permission policy is stale.",
+            data={
+                "code": "workspace_permission_policy_conflict",
+                "current_revision": current_revision,
+            },
+        )
+        self.current_revision = current_revision
 
 
 class DocumentContentAlreadyExists(ValueError):
@@ -163,6 +188,71 @@ class WorkspaceRepository:
                 created_at=_iso(row.created_at),
                 updated_at=_iso(row.updated_at),
                 documents=await load_workspace_documents(db, workspace_id),
+            )
+
+    async def read_agent_permission_policy(
+        self,
+        *,
+        workspace_id: str,
+        owner_user_id: str,
+    ) -> AgentPermissionPolicy:
+        async with AsyncSessionLocal() as db:
+            row = await db.scalar(
+                select(WorkspaceORM).where(
+                    WorkspaceORM.workspace_id == workspace_id,
+                    WorkspaceORM.owner_user_id == owner_user_id,
+                )
+            )
+        if row is None:
+            raise ResourceNotFoundException(
+                "Workspace not found.",
+                data={"code": "workspace_not_found", "workspace_id": workspace_id},
+            )
+        return AgentPermissionPolicy(
+            workspace_id=row.workspace_id,
+            mode=row.agent_permission_mode,
+            revision=row.agent_permission_revision,
+            updated_by=row.agent_permission_updated_by,
+            updated_at=row.agent_permission_updated_at,
+        )
+
+    async def update_agent_permission_policy(
+        self,
+        *,
+        workspace_id: str,
+        owner_user_id: str,
+        mode: PermissionMode,
+        expected_revision: int,
+    ) -> AgentPermissionPolicy:
+        async with AsyncSessionLocal() as db, db.begin():
+            row = await db.scalar(
+                select(WorkspaceORM)
+                .where(
+                    WorkspaceORM.workspace_id == workspace_id,
+                    WorkspaceORM.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise ResourceNotFoundException(
+                    "Workspace not found.",
+                    data={
+                        "code": "workspace_not_found",
+                        "workspace_id": workspace_id,
+                    },
+                )
+            if row.agent_permission_revision != expected_revision:
+                raise WorkspacePolicyConflict(row.agent_permission_revision)
+            row.agent_permission_mode = mode
+            row.agent_permission_revision += 1
+            row.agent_permission_updated_by = owner_user_id
+            row.agent_permission_updated_at = datetime.now(timezone.utc)
+            return AgentPermissionPolicy(
+                workspace_id=row.workspace_id,
+                mode=row.agent_permission_mode,
+                revision=row.agent_permission_revision,
+                updated_by=row.agent_permission_updated_by,
+                updated_at=row.agent_permission_updated_at,
             )
 
     async def workspace_belongs_to_user(
@@ -398,7 +488,12 @@ def _iso(value: datetime) -> str:
     return _datetime(value).isoformat()
 
 
-__all__ = ["WorkspaceRepository"]
+__all__ = [
+    "AgentPermissionPolicy",
+    "PermissionMode",
+    "WorkspacePolicyConflict",
+    "WorkspaceRepository",
+]
 
 
 WorkspaceRepo = WorkspaceRepository()

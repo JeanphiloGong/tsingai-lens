@@ -30,7 +30,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import URL
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "20261214_0127"
+HEAD_REVISION = "20261215_0128"
 IDENTITY_REVISION = "20261104_0099"
 # Keep historical rollback cases before the irreversible PostgreSQL identity cutover.
 PRE_IDENTITY_REVISION = "20261102_0098"
@@ -1859,3 +1859,51 @@ def test_operation_risk_retirement_preserves_checkpoint_payload(
         }
         with pytest.raises(RuntimeError, match="restore the pre-migration database backup"):
             command.downgrade(config, "20261213_0125")
+
+
+@pytest.mark.parametrize("postgres_sync_engine", ["20261214_0127"], indirect=True)
+def test_operation_permission_evidence_migration_preserves_existing_operations(
+    postgres_sync_engine,
+) -> None:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    with postgres_sync_engine.begin() as db:
+        config.attributes["connection"] = db
+        db.exec_driver_sql("""
+            INSERT INTO workspaces
+                (workspace_id, owner_user_id, name, status, created_at, updated_at)
+            VALUES ('permission-evidence-workspace', 'owner', 'Permission evidence', 'idle', now(), now())
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO chat_conversations
+                (conversation_id, workspace_id, user_id, created_at, updated_at)
+            VALUES ('permission-evidence-conversation', 'permission-evidence-workspace', 'owner', now(), now())
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO agent_tasks
+                (task_id, session_id, trigger_kind, status, permission_mode,
+                 permission_revision, checkpoint_revision, checkpoint, started_at, updated_at)
+            VALUES ('permission-evidence-task', 'permission-evidence-conversation', 'system',
+                    'running', 'confirm', 6, 0, '{}', now(), now())
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO agent_operations
+                (operation_id, task_id, name, arguments, arguments_digest,
+                 status, created_at, updated_at)
+            VALUES ('permission-evidence-operation', 'permission-evidence-task', 'write_result', '{}',
+                    repeat('a', 64), 'approval_required', now(), now())
+        """)
+
+        command.upgrade(config, HEAD_REVISION)
+        columns = {column["name"] for column in inspect(db).get_columns("agent_operations")}
+        assert {"effective_permission_mode", "authorization_revision"}.issubset(columns)
+        assert db.exec_driver_sql(
+            """
+            SELECT effective_permission_mode, authorization_revision
+            FROM agent_operations
+            WHERE operation_id = 'permission-evidence-operation'
+            """
+        ).one() == (None, None)
+
+        command.downgrade(config, "20261214_0127")
+        columns = {column["name"] for column in inspect(db).get_columns("agent_operations")}
+        assert {"effective_permission_mode", "authorization_revision"}.isdisjoint(columns)

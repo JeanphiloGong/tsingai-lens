@@ -45,10 +45,12 @@ def digest_arguments(arguments: dict[str, object]) -> str:
 @dataclass(frozen=True)
 class AgentTask:
     task_id: str
-    conversation_id: str
+    conversation_id: str | None
     trigger_message_id: str | None
     status: TaskStatus
     checkpoint_revision: int = 0
+    permission_mode: str = "auto"
+    permission_revision: int = 1
 
     def transition(self, status: TaskStatus) -> AgentTask:
         allowed: dict[TaskStatus, set[TaskStatus]] = {
@@ -85,6 +87,8 @@ class Operation:
     status: OperationStatus
     arguments: dict[str, object] = field(default_factory=dict)
     decision_basis: str = "registry"
+    effective_permission_mode: str | None = None
+    authorization_revision: int | None = None
     tool_call_id: str | None = None
     decision_arguments_digest: str | None = None
     result: dict[str, object] | None = None
@@ -100,6 +104,7 @@ class Operation:
         return replace(
             self,
             status="approved" if decision == "approved" else "rejected",
+            decision_basis="explicit",
             decision_arguments_digest=arguments_digest,
         )
 

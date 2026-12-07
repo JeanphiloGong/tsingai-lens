@@ -307,3 +307,184 @@ async def test_runner_does_not_persist_empty_assistant_message_for_tool_turn():
     assert [
         message["content"] for message in result.messages if message["role"] == "assistant"
     ] == ["The Source was inspected."]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["auto", "confirm", "read_only"])
+async def test_runner_executes_read_tools_in_every_permission_mode(mode: str):
+    calls = 0
+
+    class EmptyArguments(BaseModel):
+        pass
+
+    async def read_tool(
+        _context: ToolExecutionContext, _arguments: BaseModel
+    ) -> ChatToolResult:
+        nonlocal calls
+        calls += 1
+        return ChatToolResult(
+            tool_call_id="call-read",
+            status=ToolResultStatus.SUCCEEDED,
+        )
+
+    responses = 0
+
+    async def respond(_operations):
+        nonlocal responses
+        responses += 1
+        if responses == 1:
+            return ModelTurn(tool_calls=(ModelToolCall("read_tool", {}),))
+        return ModelTurn(content="Read complete.")
+
+    result = await DurableRunner(
+        registry=CapabilityRegistry(
+            (
+                ToolSpec(
+                    name="read_tool",
+                    description="Read data.",
+                    input_model=EmptyArguments,
+                    handler=read_tool,
+                ),
+            )
+        ),
+        checkpoint=lambda _state: _noop_checkpoint(),
+        respond=respond,
+    ).run(
+        RunnerState(
+            task=AgentTask("task-read", "conv-1", "msg-1", "running", 0, mode, 4),
+            operations=(),
+            steps=(),
+            messages=(),
+        ),
+        user_id="user-1",
+        workspace_id="workspace-1",
+    )
+
+    assert calls == 1
+    assert result.task.status == "completed"
+    assert result.operations[0].decision_basis == "scope_grant"
+    assert result.operations[0].effective_permission_mode == mode
+    assert result.operations[0].authorization_revision == 4
+
+
+async def _noop_checkpoint() -> None:
+    return None
+
+
+@pytest.mark.anyio
+async def test_runner_auto_executes_a_write_tool():
+    calls = 0
+
+    class EmptyArguments(BaseModel):
+        pass
+
+    async def write_tool(
+        _context: ToolExecutionContext, _arguments: BaseModel
+    ) -> ChatToolResult:
+        nonlocal calls
+        calls += 1
+        return ChatToolResult(
+            tool_call_id="call-write",
+            status=ToolResultStatus.SUCCEEDED,
+        )
+
+    responses = 0
+
+    async def respond(_operations):
+        nonlocal responses
+        responses += 1
+        if responses == 1:
+            return ModelTurn(tool_calls=(ModelToolCall("write_tool", {}),))
+        return ModelTurn(content="Write complete.")
+
+    result = await DurableRunner(
+        registry=CapabilityRegistry(
+            (
+                ToolSpec(
+                    name="write_tool",
+                    description="Write data.",
+                    input_model=EmptyArguments,
+                    handler=write_tool,
+                    requires_approval=True,
+                ),
+            )
+        ),
+        checkpoint=lambda _state: _noop_checkpoint(),
+        respond=respond,
+    ).run(
+        RunnerState(
+            task=AgentTask("task-auto", "conv-1", "msg-1", "running", 0, "auto", 7),
+            operations=(),
+            steps=(),
+            messages=(),
+        ),
+        user_id="user-1",
+        workspace_id="workspace-1",
+    )
+
+    assert calls == 1
+    assert result.task.status == "completed"
+    assert result.operations[0].status == "succeeded"
+    assert result.operations[0].effective_permission_mode == "auto"
+    assert result.operations[0].authorization_revision == 7
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["confirm", "read_only"])
+async def test_runner_stops_or_rejects_a_write_tool_before_handler(mode: str):
+    calls = 0
+    responses = 0
+
+    class EmptyArguments(BaseModel):
+        pass
+
+    async def write_tool(
+        _context: ToolExecutionContext, _arguments: BaseModel
+    ) -> ChatToolResult:
+        nonlocal calls
+        calls += 1
+        raise AssertionError("permission policy reached a write handler")
+
+    async def respond(_operations):
+        nonlocal responses
+        responses += 1
+        if responses > 1:
+            return ModelTurn(content="The write was blocked.")
+        return ModelTurn(tool_calls=(ModelToolCall("write_tool", {}),))
+
+    result = await DurableRunner(
+        registry=CapabilityRegistry(
+            (
+                ToolSpec(
+                    name="write_tool",
+                    description="Write data.",
+                    input_model=EmptyArguments,
+                    handler=write_tool,
+                    requires_approval=True,
+                ),
+            )
+        ),
+        checkpoint=lambda _state: _noop_checkpoint(),
+        respond=respond,
+    ).run(
+        RunnerState(
+            task=AgentTask(f"task-{mode}", "conv-1", "msg-1", "running", 0, mode, 3),
+            operations=(),
+            steps=(),
+            messages=(),
+        ),
+        user_id="user-1",
+        workspace_id="workspace-1",
+    )
+
+    assert calls == 0
+    operation = result.operations[0]
+    assert operation.effective_permission_mode == mode
+    assert operation.authorization_revision == 3
+    if mode == "confirm":
+        assert result.task.status == "approval_required"
+        assert operation.status == "approval_required"
+    else:
+        assert result.task.status == "completed"
+        assert operation.status == "rejected"
+        assert operation.error_code == "permission_denied"

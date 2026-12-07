@@ -312,6 +312,8 @@ class AgentTaskExecution:
                 context.trigger_message_id,
                 context.status,
                 context.checkpoint_revision,
+                context.permission_mode,
+                context.permission_revision,
             )
             checkpoint = context.checkpoint
             operations = tuple(

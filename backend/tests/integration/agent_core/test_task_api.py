@@ -100,6 +100,8 @@ async def test_task_api_approval_resume_and_sse(
                 name="write_result",
                 arguments={"value": "pending"},
                 arguments_digest="a" * 64,
+                effective_permission_mode="auto",
+                authorization_revision=1,
                 status="approval_required",
                 created_at=now,
                 updated_at=now,
@@ -140,6 +142,8 @@ async def test_task_api_approval_resume_and_sse(
         assert detail.json()["data"]["permission_revision"] == 1
         assert detail.json()["data"]["active_operation_id"] == "agent-v4-operation"
         assert detail.json()["data"]["active_operation"]["arguments_digest"] == "a" * 64
+        assert detail.json()["data"]["active_operation"]["effective_permission_mode"] == "auto"
+        assert detail.json()["data"]["active_operation"]["authorization_revision"] == 1
 
         listed = await client.get(
             f"{BASE}/agent-v4-conversation/tasks",
@@ -179,6 +183,10 @@ async def test_task_api_approval_resume_and_sse(
         assert updated.json()["data"]["active_operation_id"] is None
 
         async with postgres_session_factory.begin() as db:
+            operation = await db.get(AgentOperationORM, "agent-v4-operation")
+            assert operation.decision_basis == "explicit"
+            assert operation.effective_permission_mode == "auto"
+            assert operation.authorization_revision == 1
             db.add(
                 AgentTaskMessageORM(
                     entry_id="agent-v4-transcript-entry",

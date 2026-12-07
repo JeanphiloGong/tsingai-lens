@@ -19,6 +19,7 @@ from agent_core.domain.models import (
 from agent_core.runtime.model import ModelTurn
 from agent_core.runtime.events import operation_activity
 from agent_core.domain.chat import ChatToolResult, ToolResultStatus
+from agent_core.runtime.permission_policy import PermissionDecision, resolve_permission
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,14 @@ class DurableRunner:
                 operation_id = f"op_{uuid4().hex}"
                 arguments = dict(call.arguments)
                 spec = self.registry.get(call.name)
-                requires_approval = spec is not None and spec.requires_approval
+                decision = (
+                    PermissionDecision("deny", "registry", "unknown_tool")
+                    if spec is None
+                    else resolve_permission(
+                        state.task.permission_mode,
+                        requires_approval=spec.requires_approval,
+                    )
+                )
                 call_id = f"call_{uuid4().hex}"
                 transcript_entries: list[AgentTaskMessage] = []
                 if index == 0 and turn.content.strip():
@@ -160,18 +168,57 @@ class DurableRunner:
                         tool_name=call.name,
                     )
                 )
+                if decision.decision == "deny":
+                    state = await self._save(
+                        state,
+                        operation=Operation(
+                            operation_id,
+                            state.task.task_id,
+                            call.name,
+                            digest_arguments(arguments),
+                            "rejected",
+                            arguments=arguments,
+                            decision_basis=decision.basis,
+                            effective_permission_mode=state.task.permission_mode,
+                            authorization_revision=state.task.permission_revision,
+                            tool_call_id=call_id,
+                            error_code=decision.error_code,
+                            error_message=(
+                                "The Task permission policy denied this tool."
+                                if decision.error_code == "permission_denied"
+                                else "Tool is not registered."
+                            ),
+                        ),
+                        transcript=tuple(transcript_entries),
+                    )
+                    continue
+
                 state = await self._save(
                     state,
-                    status="approval_required" if requires_approval else state.task.status,
+                    status=(
+                        "approval_required"
+                        if decision.decision == "approve"
+                        else state.task.status
+                    ),
                     operation=Operation(
-                        operation_id, state.task.task_id, call.name, digest_arguments(arguments),
-                        "approval_required" if requires_approval else "requested",
+                        operation_id,
+                        state.task.task_id,
+                        call.name,
+                        digest_arguments(arguments),
+                        (
+                            "approval_required"
+                            if decision.decision == "approve"
+                            else "requested"
+                        ),
                         arguments=arguments,
+                        decision_basis=decision.basis,
+                        effective_permission_mode=state.task.permission_mode,
+                        authorization_revision=state.task.permission_revision,
                         tool_call_id=call_id,
                     ),
                     transcript=tuple(transcript_entries),
                 )
-                if requires_approval:
+                if decision.decision == "approve":
                     return state
 
     @staticmethod

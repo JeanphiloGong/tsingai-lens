@@ -21,6 +21,7 @@ def test_operation_binds_approval_to_exact_arguments():
     operation = Operation("op-1", "task-1", "read_source", digest, "approval_required")
     approved = operation.decide("approved", digest)
     assert approved.retry_identity() == "op-1"
+    assert approved.decision_basis == "explicit"
     with pytest.raises(ValueError, match="digest mismatch"):
         operation.decide("approved", "0" * 64)
 

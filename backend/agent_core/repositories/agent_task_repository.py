@@ -673,6 +673,8 @@ class AgentTaskRepository:
                         "arguments": operation_id.arguments,
                         "arguments_digest": operation_id.arguments_digest,
                         "decision_basis": operation_id.decision_basis,
+                        "effective_permission_mode": operation_id.effective_permission_mode,
+                        "authorization_revision": operation_id.authorization_revision,
                         "tool_call_id": operation_id.tool_call_id,
                         "assistant_message_id": operation_id.assistant_message_id,
                         "status": operation_id.status,
@@ -825,6 +827,7 @@ class AgentTaskRepository:
                 raise OperationDecisionConflict("invalid operation decision")
             now = _now()
             operation.status = decision
+            operation.decision_basis = "explicit"
             operation.decision_user_id = user_id
             operation.decision_arguments_digest = arguments_digest
             operation.decided_at = now
@@ -840,6 +843,8 @@ class AgentTaskRepository:
                 "arguments": operation.arguments,
                 "arguments_digest": operation.arguments_digest,
                 "decision_basis": operation.decision_basis,
+                "effective_permission_mode": operation.effective_permission_mode,
+                "authorization_revision": operation.authorization_revision,
                 "status": decision,
                 "decision_arguments_digest": arguments_digest,
                 "result": operation.result,
@@ -1194,6 +1199,8 @@ class AgentTaskRepository:
                     arguments=operation.get("arguments", {}),
                     arguments_digest=operation["arguments_digest"],
                     decision_basis=operation.get("decision_basis", "registry"),
+                    effective_permission_mode=operation.get("effective_permission_mode"),
+                    authorization_revision=operation.get("authorization_revision"),
                     status=operation["status"],
                     idempotency_key=operation.get("idempotency_key"),
                     result=operation.get("result"),
@@ -1217,6 +1224,10 @@ class AgentTaskRepository:
             raise ValueError("operation arguments digest mismatch")
         row.status = operation["status"]
         row.decision_basis = operation.get("decision_basis", row.decision_basis)
+        if operation.get("effective_permission_mode") is not None:
+            row.effective_permission_mode = operation["effective_permission_mode"]
+        if operation.get("authorization_revision") is not None:
+            row.authorization_revision = operation["authorization_revision"]
         row.result = operation.get("result")
         row.error_code = operation.get("error_code")
         row.error_message = operation.get("error_message")

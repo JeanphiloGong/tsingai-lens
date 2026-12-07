@@ -33,6 +33,9 @@ consumers.
     "name":"write_result",
     "arguments":{},
     "arguments_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "decision_basis":"scope_grant",
+    "effective_permission_mode":"confirm",
+    "authorization_revision":3,
     "status":"approval_required"
   },
   "started_at":"2026-11-19T02:16:00Z",

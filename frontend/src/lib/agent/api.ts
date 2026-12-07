@@ -29,6 +29,7 @@ export type Operation = {
 	operation_id: string;
 	task_id: string;
 	decision_basis?: 'explicit' | 'scope_grant' | 'registry';
+	effective_permission_mode?: 'auto' | 'confirm' | 'read_only' | null;
 	authorization_revision?: number | null;
 	tool_call_id: string;
 	assistant_message_id: string | null;

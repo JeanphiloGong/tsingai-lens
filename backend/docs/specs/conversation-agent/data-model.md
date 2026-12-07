@@ -203,6 +203,9 @@ the model's intent, approval, execution, idempotency, recovery, and result state
 | `name` | varchar(128) | no | Capability or Operation name |
 | `arguments` | jsonb | no | Accepted exact arguments |
 | `arguments_digest` | varchar(64) | no | Digest binding approval and execution |
+| `decision_basis` | varchar(32) | no | Authorization evidence source, such as `scope_grant`, `explicit`, or `registry` |
+| `effective_permission_mode` | varchar(16) | yes | Workspace mode captured when the Operation was created |
+| `authorization_revision` | bigint | yes | Workspace permission revision captured when the Operation was created |
 | `status` | varchar(32) | no | `requested`, `approval_required`, `approved`, `running`, `succeeded`, `failed`, `rejected`, or `needs_reconciliation` |
 | `idempotency_key` | varchar(128) | yes | Stable key for external side effects |
 | `result` | jsonb | yes | Structured Operation result |

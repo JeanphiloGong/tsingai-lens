@@ -152,6 +152,15 @@ class AgentOperationORM(Base):
             name="chat_operation_decision_digest_valid",
         ),
         CheckConstraint(
+            "effective_permission_mode IS NULL OR effective_permission_mode IN "
+            "('auto', 'confirm', 'read_only')",
+            name="agent_operation_permission_mode_valid",
+        ),
+        CheckConstraint(
+            "authorization_revision IS NULL OR authorization_revision >= 1",
+            name="agent_operation_authorization_revision_valid",
+        ),
+        CheckConstraint(
             "updated_at >= created_at",
             name="chat_operation_timestamps_valid",
         ),
@@ -172,6 +181,12 @@ class AgentOperationORM(Base):
     arguments_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     decision_basis: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default="registry"
+    )
+    effective_permission_mode: Mapped[str | None] = mapped_column(
+        String(16), nullable=True
+    )
+    authorization_revision: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)

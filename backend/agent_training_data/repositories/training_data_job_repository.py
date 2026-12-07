@@ -2,16 +2,62 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from infra.persistence.postgres.models.training_data import TrainingDataJobORM
+from infra.persistence.postgres.models.training_data import (
+    TrainingDataCandidateORM,
+    TrainingDataJobORM,
+)
+
+
+@dataclass(frozen=True)
+class TrainingDataSummary:
+    waiting_count: int
+    processed_count: int
+    failed_count: int
+    exportable_count: int
 
 
 class TrainingDataJobRepository:
+    async def read_summary(self, db: AsyncSession) -> TrainingDataSummary:
+        waiting = await db.scalar(
+            select(func.count()).select_from(TrainingDataJobORM).where(
+                TrainingDataJobORM.status.in_(("queued", "running"))
+            )
+        )
+        failed_jobs = await db.scalar(
+            select(func.count()).select_from(TrainingDataJobORM).where(
+                TrainingDataJobORM.status == "dead_letter"
+            )
+        )
+        processed = await db.scalar(
+            select(func.count()).select_from(TrainingDataCandidateORM).where(
+                TrainingDataCandidateORM.status.in_(("ready", "excluded"))
+            )
+        )
+        failed_candidates = await db.scalar(
+            select(func.count()).select_from(TrainingDataCandidateORM).where(
+                TrainingDataCandidateORM.status == "failed"
+            )
+        )
+        exportable = await db.scalar(
+            select(func.count()).select_from(TrainingDataCandidateORM).where(
+                TrainingDataCandidateORM.status == "ready",
+                TrainingDataCandidateORM.decision["status"].as_string() == "eligible",
+            )
+        )
+        return TrainingDataSummary(
+            waiting_count=int(waiting or 0),
+            processed_count=int(processed or 0),
+            failed_count=int(failed_jobs or 0) + int(failed_candidates or 0),
+            exportable_count=int(exportable or 0),
+        )
+
     async def enqueue_task_completion(
         self,
         db: AsyncSession,
@@ -213,4 +259,8 @@ class TrainingDataJobRepository:
 
 training_data_job_repository = TrainingDataJobRepository()
 
-__all__ = ["TrainingDataJobRepository", "training_data_job_repository"]
+__all__ = [
+    "TrainingDataJobRepository",
+    "TrainingDataSummary",
+    "training_data_job_repository",
+]

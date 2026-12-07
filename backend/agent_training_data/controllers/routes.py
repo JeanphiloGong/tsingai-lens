@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 
+from agent_training_data.application import workbench_service
 from agent_training_data.sft.export_service import build_bundle_for_export, create_export
 from agent_training_data.controllers.authorization import TrainingDataExporter, TrainingDataReader
 from exceptions import RequestInvalidException
@@ -14,9 +15,6 @@ from infra.persistence.database import AsyncSessionLocal
 from infra.persistence.file import object_store
 from pydantic import BaseModel, ConfigDict
 from agent_training_data.repositories.sft_export_repository import sft_export_repository
-from agent_training_data.repositories.training_data_candidate_repository import (
-    training_data_candidate_repository,
-)
 from http_api.response import ApiResponse, make_api_response
 
 
@@ -34,9 +32,17 @@ class SftCandidateResponse(BaseModel):
     split: str
 
 
+class SftSummaryResponse(BaseModel):
+    waiting_count: int
+    processed_count: int
+    failed_count: int
+    exportable_count: int
+
+
 class SftCandidateListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    summary: SftSummaryResponse
     items: list[SftCandidateResponse]
     total_count: int
     offset: int
@@ -49,7 +55,6 @@ class SftExportRequest(BaseModel):
     completed_from: datetime | None = None
     completed_to: datetime | None = None
     task_families: list[str] = []
-    dataset_version: str
 
 
 class SftExportResponse(BaseModel):
@@ -60,9 +65,11 @@ class SftExportResponse(BaseModel):
     digest: str | None
     download_expires_at: datetime | None
     error: str | None
+    dataset_contract: str
 
 
 router = APIRouter(tags=["sft-training-data"])
+CURRENT_DATASET_CONTRACT = "sft-v1"
 
 
 def _split(task_id: str) -> str:
@@ -71,10 +78,6 @@ def _split(task_id: str) -> str:
 
 
 def _validate_export_filters(request: SftExportRequest) -> None:
-    if request.dataset_version != "sft-v1":
-        raise RequestInvalidException(
-            "unsupported dataset version", data={"code": "unsupported_dataset_version"}
-        )
     if (
         request.completed_from is not None
         and request.completed_to is not None
@@ -89,7 +92,6 @@ def _validate_export_filters(request: SftExportRequest) -> None:
 )
 async def list_sft_candidates(
     _user: TrainingDataReader,
-    dataset_version: str = Query(...),
     completed_from: datetime | None = Query(default=None),
     completed_to: datetime | None = Query(default=None),
     task_families: list[str] = Query(default=[]),
@@ -97,26 +99,26 @@ async def list_sft_candidates(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ):
-    if dataset_version != "sft-v1":
-        raise RequestInvalidException(
-            "unsupported dataset version", data={"code": "unsupported_dataset_version"}
-        )
     if completed_from is not None and completed_to is not None and completed_from >= completed_to:
         raise RequestInvalidException("invalid time range", data={"code": "invalid_time_range"})
     if status not in {None, "ready", "excluded", "failed"}:
         raise RequestInvalidException("invalid status", data={"code": "invalid_status"})
-    async with AsyncSessionLocal() as db:
-        page = await training_data_candidate_repository.list_all(
-            db,
-            completed_from=completed_from,
-            completed_to=completed_to,
-            task_families=tuple(task_families),
-            status=status,
-            offset=offset,
-            limit=limit,
-        )
+    result = await workbench_service.list_workbench_page(
+        completed_from=completed_from,
+        completed_to=completed_to,
+        task_families=tuple(task_families),
+        status=status,
+        offset=offset,
+        limit=limit,
+    )
     return make_api_response(
         data=SftCandidateListResponse(
+            summary=SftSummaryResponse(
+                waiting_count=result.summary.waiting_count,
+                processed_count=result.summary.processed_count,
+                failed_count=result.summary.failed_count,
+                exportable_count=result.summary.exportable_count,
+            ),
             items=[
                 SftCandidateResponse(
                     candidate_id=row.candidate_id,
@@ -129,9 +131,9 @@ async def list_sft_candidates(
                     decision=row.decision,
                     split=_split(row.task_id),
                 )
-                for row in page.items
+                for row in result.page.items
             ],
-            total_count=page.total_count,
+            total_count=result.page.total_count,
             offset=offset,
             limit=limit,
         )
@@ -152,7 +154,7 @@ async def create_sft_export(
             completed_from=request.completed_from,
             completed_to=request.completed_to,
             task_families=tuple(request.task_families),
-            dataset_version=request.dataset_version,
+            dataset_version=CURRENT_DATASET_CONTRACT,
             now=now,
         )
         export = await sft_export_repository.read(db, export_id=export_id)
@@ -165,6 +167,7 @@ async def create_sft_export(
             digest=export.digest,
             download_expires_at=export.download_expires_at,
             error=export.error,
+            dataset_contract=export.dataset_contract,
         )
     )
 
@@ -184,6 +187,7 @@ async def read_sft_export(export_id: str, _user: TrainingDataExporter):
             digest=export.digest,
             download_expires_at=export.download_expires_at,
             error=export.error,
+            dataset_contract=export.dataset_contract,
         )
     )
 
@@ -200,7 +204,9 @@ async def download_sft_export(export_id: str, _user: TrainingDataExporter):
             payload = object_store.Store.read(export.artifact_key, export.digest)
         else:
             payload = await build_bundle_for_export(
-                db, candidate_ids=tuple(export.candidate_ids)
+                db,
+                candidate_ids=tuple(export.candidate_ids),
+                dataset_version=export.dataset_contract,
             )
     return StreamingResponse(
         iter((payload,)),

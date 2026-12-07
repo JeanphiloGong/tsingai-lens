@@ -81,12 +81,13 @@ async def create_export(
         export_id=export_id,
         filters=filters,
         candidate_ids=[candidate.candidate_id for candidate in candidates],
+        dataset_contract=dataset_version,
         mode=mode,
         now=now,
     )
     artifact_key = None
     if mode == "object":
-        artifact_key = f"exports/{export_id}/sft-v1.zip"
+        artifact_key = f"exports/{export_id}/{dataset_version}.zip"
         digest = sha256(payload).hexdigest()
         object_store.Store.write(artifact_key, payload, digest)
     else:
@@ -102,9 +103,14 @@ async def create_export(
     return export_id
 
 
-async def build_bundle_for_export(db, *, candidate_ids: tuple[str, ...]) -> bytes:
+async def build_bundle_for_export(
+    db,
+    *,
+    candidate_ids: tuple[str, ...],
+    dataset_version: str = "sft-v1",
+) -> bytes:
     candidates = await training_data_candidate_repository.read_by_ids(
         db, candidate_ids=candidate_ids
     )
-    rows = [_row(candidate, dataset_version="sft-v1") for candidate in candidates]
+    rows = [_row(candidate, dataset_version=dataset_version) for candidate in candidates]
     return _bundle(rows)

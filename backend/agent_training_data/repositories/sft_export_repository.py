@@ -16,6 +16,7 @@ class SftExportRepository:
         export_id: str,
         filters: dict,
         candidate_ids: list[str],
+        dataset_contract: str,
         mode: str,
         now: datetime,
     ) -> SftExportRunORM:
@@ -23,6 +24,7 @@ class SftExportRepository:
             export_id=export_id,
             filters=filters,
             candidate_ids=candidate_ids,
+            dataset_contract=dataset_contract,
             mode=mode,
             status="running",
             row_count=0,

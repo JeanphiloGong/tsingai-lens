@@ -107,6 +107,9 @@ class SftExportRunORM(Base):
     export_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     filters: Mapped[dict] = mapped_column(_JSON_DOCUMENT, nullable=False)
     candidate_ids: Mapped[list[str]] = mapped_column(_JSON_DOCUMENT, nullable=False)
+    dataset_contract: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="sft-v1"
+    )
     mode: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     artifact_key: Mapped[str | None] = mapped_column(String(512), nullable=True)

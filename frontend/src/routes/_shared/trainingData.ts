@@ -13,6 +13,7 @@ export type SftCandidate = {
 };
 
 export type SftCandidatePage = {
+	summary: SftSummary;
 	items: SftCandidate[];
 	total_count: number;
 	offset: number;
@@ -20,7 +21,6 @@ export type SftCandidatePage = {
 };
 
 export type SftCandidateFilters = {
-	dataset_version?: string;
 	completed_from?: string;
 	completed_to?: string;
 	task_families?: string[];
@@ -37,13 +37,20 @@ export type SftExport = {
 	digest: string | null;
 	download_expires_at: string | null;
 	error: string | null;
+	dataset_contract: string;
+};
+
+export type SftSummary = {
+	waiting_count: number;
+	processed_count: number;
+	failed_count: number;
+	exportable_count: number;
 };
 
 export async function listSftCandidates(
 	filters: SftCandidateFilters = {}
 ): Promise<SftCandidatePage> {
 	const params = new URLSearchParams({
-		dataset_version: filters.dataset_version ?? 'sft-v1',
 		offset: String(filters.offset ?? 0),
 		limit: String(filters.limit ?? 25)
 	});
@@ -60,8 +67,7 @@ export async function createSftExport(filters: SftCandidateFilters = {}): Promis
 		body: JSON.stringify({
 			completed_from: filters.completed_from,
 			completed_to: filters.completed_to,
-			task_families: filters.task_families ?? [],
-			dataset_version: filters.dataset_version ?? 'sft-v1'
+			task_families: filters.task_families ?? []
 		})
 	}) as Promise<SftExport>;
 }

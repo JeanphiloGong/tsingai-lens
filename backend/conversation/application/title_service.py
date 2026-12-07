@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from agent_core.application.model import ChatModel
+from agent_core.runtime.model import ChatModel
 from conversation.prompts import CONVERSATION_TITLE_SYSTEM_PROMPT
 from conversation.repositories.conversation_repository import ConversationRepository
 

@@ -1,6 +1,6 @@
 """Conversation Agent composition root."""
 
-from agent_core.application.agent_task_execution import AgentTaskExecution
+from agent_core.runtime.task_execution import AgentTaskExecution
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 
 from conversation.agent.profile import CONVERSATION_AGENT_PROFILE

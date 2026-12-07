@@ -1,6 +1,6 @@
 """Research Agent prompt profile."""
 
-from agent_core.application.profile import AgentProfile
+from agent_core.runtime.profile import AgentProfile
 from research.agent.prompts.research import (
     RESEARCH_AGENT_PROMPT_VERSION,
     RESEARCH_AGENT_SYSTEM_PROMPT,

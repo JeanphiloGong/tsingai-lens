@@ -16,8 +16,8 @@ from agent_core.domain.models import (
     TaskStep,
     digest_arguments,
 )
-from agent_core.application.model import ModelTurn
-from agent_core.application.execution_events import operation_activity
+from agent_core.runtime.model import ModelTurn
+from agent_core.runtime.events import operation_activity
 from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 
 

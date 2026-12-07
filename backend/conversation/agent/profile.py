@@ -1,6 +1,6 @@
 """Conversation Agent prompt profile."""
 
-from agent_core.application.profile import AgentProfile
+from agent_core.runtime.profile import AgentProfile
 from agent_core.prompts.citations import ANSWER_CITATION_INSTRUCTIONS
 
 

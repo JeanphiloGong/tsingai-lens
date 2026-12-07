@@ -1,4 +1,4 @@
-from agent_core.application.execution_events import operation_activity
+from agent_core.runtime.events import operation_activity
 from agent_core.domain.models import Operation
 
 

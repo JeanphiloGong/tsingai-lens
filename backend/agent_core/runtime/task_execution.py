@@ -13,7 +13,7 @@ import json
 import anyio
 from uuid import uuid4
 
-from agent_core.application.runner import DurableRunner, RunnerState
+from agent_core.runtime.runner import DurableRunner, RunnerState
 from agent_core.tools.registry import CapabilityRegistry
 from agent_core.domain.models import AgentTask, AgentTaskMessage, Operation, TaskStep
 from agent_core.repositories.agent_task_repository import (
@@ -33,10 +33,10 @@ from agent_core.skills.runtime import (
     restore_active_skill_texts,
     skill_catalog_text,
 )
-from agent_core.application.answer_citations import bind_answer_citations
-from agent_core.application.execution_events import EventSink, operation_activity
-from agent_core.application.model import ModelResponseError, ModelTurn
-from agent_core.application.profile import AgentProfile, DEFAULT_AGENT_PROFILE
+from agent_core.runtime.citations import bind_answer_citations
+from agent_core.runtime.events import EventSink, operation_activity
+from agent_core.runtime.model import ModelResponseError, ModelTurn
+from agent_core.runtime.profile import AgentProfile, DEFAULT_AGENT_PROFILE
 from agent_core.skills.registry import skill_catalog as default_skill_catalog
 from agent_core.skills.registry import skill_loader as default_skill_loader
 from agent_core.domain.chat import ChatMessage, ChatMessageRole

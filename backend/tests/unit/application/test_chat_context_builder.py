@@ -10,7 +10,7 @@ from agent_core.domain.chat import ChatToolRequest
 from agent_core.domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext, ChatToolResult
 
 from agent_core.context.builder import ChatContextBuilder
-from agent_core.application.model import ModelResponseError
+from agent_core.runtime.model import ModelResponseError
 
 
 @pytest.fixture

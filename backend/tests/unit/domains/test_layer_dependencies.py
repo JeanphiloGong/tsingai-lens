@@ -37,7 +37,7 @@ def test_agent_can_start_in_a_fresh_interpreter() -> None:
         [
             sys.executable,
             "-c",
-            "import agent_core.application.agent_task_execution",
+            "import agent_core.runtime.task_execution",
         ],
         cwd=Path(__file__).resolve().parents[3],
         capture_output=True,

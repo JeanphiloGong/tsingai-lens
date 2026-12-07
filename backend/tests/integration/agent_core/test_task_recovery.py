@@ -6,10 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext, ToolSpec
-from agent_core.application.agent_task_execution import AgentTaskExecution
+from agent_core.runtime.task_execution import AgentTaskExecution
 from agent_core.domain.models import Operation
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
-from agent_core.application.model import ModelTurn
+from agent_core.runtime.model import ModelTurn
 from agent_core.domain.chat import ChatToolResult, ToolResultStatus
 from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
 from infra.persistence.postgres.models.workspace import WorkspaceORM

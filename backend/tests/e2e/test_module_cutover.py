@@ -87,7 +87,7 @@ async def test_module_cutover_uses_one_task_and_final_tables(
             assert {item["function"]["name"] for item in tools} == {"read_source", "review_source"}
             if messages[-1]["role"] == "tool" and fail_once:
                 fail_once = False
-                from agent_core.application.model import ModelResponseError
+                from agent_core.runtime.model import ModelResponseError
                 raise ModelResponseError("Connection lost.", reason="transport_error")
             if messages[-1]["role"] == "tool":
                 assert '"hold_minutes": 30' in messages[-1]["content"]

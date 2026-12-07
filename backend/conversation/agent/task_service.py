@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 import logging
 
-from agent_core.application.agent_task_execution import AgentTaskExecution
+from agent_core.runtime.task_execution import AgentTaskExecution
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
 
 

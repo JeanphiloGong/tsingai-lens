@@ -2,8 +2,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from agent_core.application.agent_task_execution import AgentTaskExecution
-from agent_core.application.model import ModelResponseError, ModelTurn
+from agent_core.runtime.task_execution import AgentTaskExecution
+from agent_core.runtime.model import ModelResponseError, ModelTurn
 from agent_core.repositories.agent_task_repository import TaskExecutionContext
 from agent_core.tools.registry import CapabilityRegistry
 
@@ -79,7 +79,7 @@ async def test_model_transport_retry_reuses_one_turn_without_partial_text(monkey
         delays.append(delay)
 
     monkeypatch.setattr(AgentTaskExecution, "respond", respond)
-    monkeypatch.setattr("agent_core.application.agent_task_execution.asyncio.sleep", sleep)
+    monkeypatch.setattr("agent_core.runtime.task_execution.asyncio.sleep", sleep)
 
     assert await execution.run_task(task_id="task-1", user_id="user-1") == "completed"
     assert attempts == 3

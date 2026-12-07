@@ -1,4 +1,4 @@
-from agent_core.application.answer_citations import bind_answer_citations
+from agent_core.runtime.citations import bind_answer_citations
 from agent_core.domain.models import Operation
 
 

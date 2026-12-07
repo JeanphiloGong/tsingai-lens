@@ -17,7 +17,7 @@ from research.agent.prompts.research import (
     RESEARCH_AGENT_PROMPT_VERSION,
     RESEARCH_AGENT_SYSTEM_PROMPT,
 )
-from agent_core.application.model import ModelResponseError, ModelTurn, ModelUsage
+from agent_core.runtime.model import ModelResponseError, ModelTurn, ModelUsage
 from agent_core.domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext
 from infra.llm.chat_model import OpenAIChatModel
 

@@ -46,6 +46,13 @@ fingerprints in the preparation runner. Parsing has no cache.
 - `table_rows`: row-level extraction and traceback anchors.
 - `table_cells`: cell coordinates, header paths, units, spans, and stable IDs.
 
+PDF text collection removes Docling `page_header` and `page_footer` items before
+text units and blocks are created, while caption references and unlabelled
+numeric content remain available. A table-overlapping text item that contains a
+recognizable section heading followed by body text is split into heading and
+body items before Source mapping. Items without sufficient page, bbox, table,
+or heading evidence remain unchanged.
+
 Complete normalized Markdown is preferred for model and reader context. An
 explicit `header_row_count: 0` preserves every matrix row as data under the
 parser's column headers; only a missing count defaults to one header row. An

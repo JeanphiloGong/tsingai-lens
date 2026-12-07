@@ -473,6 +473,8 @@ class AgentTaskRepository:
                 "stage": association.stage,
                 "action": association.action,
                 "status": task.status,
+                "permission_mode": task.permission_mode,
+                "permission_revision": task.permission_revision,
                 "error_code": task.checkpoint.get("error_code"),
                 "checkpoint_revision": task.checkpoint_revision,
                 "operations": task.checkpoint.get("operations", []),

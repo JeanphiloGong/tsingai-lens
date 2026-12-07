@@ -204,6 +204,11 @@ async def test_task_api_approval_resume_and_sse(
         assert events.headers["content-type"].startswith("text/event-stream")
         assert "event: task.snapshot\n" in events.text
         assert '"checkpoint_revision": 1' in events.text
+        assert '"permission_mode": "auto"' in events.text
+        assert '"permission_revision": 1' in events.text
+        assert '"decision_basis": "explicit"' in events.text
+        assert '"effective_permission_mode": "auto"' in events.text
+        assert '"authorization_revision": 1' in events.text
         assert "event: transcript.appended\n" not in events.text
         transcript = await client.get(f"{task_path}/transcript?after_revision=0")
         assert transcript.status_code == 200

@@ -30,7 +30,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import URL
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "20261215_0128"
+HEAD_REVISION = "20261216_0129"
 IDENTITY_REVISION = "20261104_0099"
 # Keep historical rollback cases before the irreversible PostgreSQL identity cutover.
 PRE_IDENTITY_REVISION = "20261102_0098"
@@ -1833,7 +1833,7 @@ def test_operation_risk_retirement_preserves_checkpoint_payload(
             VALUES ('operation-one', 'risk-retirement-task', 'read_source', '{}',
                     repeat('a', 64), 'read', 'succeeded', now(), now())
         """)
-        command.upgrade(config, HEAD_REVISION)
+        command.upgrade(config, "20261215_0128")
 
         columns = {column["name"] for column in inspect(db).get_columns("agent_operations")}
         assert "risk" not in columns
@@ -1893,7 +1893,7 @@ def test_operation_permission_evidence_migration_preserves_existing_operations(
                     repeat('a', 64), 'approval_required', now(), now())
         """)
 
-        command.upgrade(config, HEAD_REVISION)
+        command.upgrade(config, "20261215_0128")
         columns = {column["name"] for column in inspect(db).get_columns("agent_operations")}
         assert {"effective_permission_mode", "authorization_revision"}.issubset(columns)
         assert db.exec_driver_sql(
@@ -1907,3 +1907,70 @@ def test_operation_permission_evidence_migration_preserves_existing_operations(
         command.downgrade(config, "20261214_0127")
         columns = {column["name"] for column in inspect(db).get_columns("agent_operations")}
         assert {"effective_permission_mode", "authorization_revision"}.isdisjoint(columns)
+
+
+@pytest.mark.parametrize("postgres_sync_engine", ["20261215_0128"], indirect=True)
+def test_permission_policy_backfill_preserves_pending_operation_decisions(
+    postgres_sync_engine,
+) -> None:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    with postgres_sync_engine.begin() as db:
+        config.attributes["connection"] = db
+        db.exec_driver_sql("""
+            INSERT INTO workspaces
+                (workspace_id, owner_user_id, name, status, created_at, updated_at,
+                 agent_permission_mode, agent_permission_revision)
+            VALUES ('backfill-workspace', 'owner', 'Backfill', 'idle', now(), now(), 'confirm', 7)
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO chat_conversations
+                (conversation_id, workspace_id, user_id, created_at, updated_at)
+            VALUES ('backfill-conversation', 'backfill-workspace', 'owner', now(), now())
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO agent_tasks
+                (task_id, session_id, trigger_kind, status, permission_mode,
+                 permission_revision, checkpoint_revision, checkpoint, started_at, updated_at)
+            VALUES ('backfill-task', 'backfill-conversation', 'system',
+                    'approval_required', 'confirm', 7, 3, '{}', now(), now())
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO agent_operations
+                (operation_id, task_id, name, arguments, arguments_digest,
+                 effective_permission_mode, authorization_revision, status,
+                 decision_arguments_digest, created_at, updated_at)
+            VALUES ('backfill-operation', 'backfill-task', 'write_result', '{"value":"pending"}',
+                    repeat('a', 64), NULL, NULL, 'approval_required', NULL, now(), now()),
+                   ('backfill-existing-operation', 'backfill-task', 'read_source', '{}',
+                    repeat('b', 64), 'auto', 2, 'succeeded', NULL, now(), now()),
+                   ('backfill-partial-operation', 'backfill-task', 'write_result', '{}',
+                    repeat('c', 64), 'read_only', NULL, 'rejected', repeat('c', 64), now(), now())
+        """)
+
+        command.upgrade(config, HEAD_REVISION)
+
+        assert db.exec_driver_sql(
+            """
+            SELECT effective_permission_mode, authorization_revision, status,
+                   arguments_digest, decision_arguments_digest
+            FROM agent_operations
+            WHERE operation_id IN (
+                'backfill-operation',
+                'backfill-existing-operation',
+                'backfill-partial-operation'
+            )
+            ORDER BY operation_id
+            """
+        ).all() == [
+            ("auto", 2, "succeeded", "b" * 64, None),
+            ("confirm", 7, "approval_required", "a" * 64, None),
+            ("read_only", 7, "rejected", "c" * 64, "c" * 64),
+        ]
+        assert db.exec_driver_sql(
+            "SELECT status, permission_mode, permission_revision FROM agent_tasks "
+            "WHERE task_id = 'backfill-task'"
+        ).one() == ("approval_required", "confirm", 7)
+
+        with pytest.raises(RuntimeError, match="Restore the pre-backfill PostgreSQL backup"):
+            with db.begin_nested():
+                command.downgrade(config, "20261215_0128")

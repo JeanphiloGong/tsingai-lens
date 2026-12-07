@@ -177,6 +177,9 @@ class AgentTaskExecution:
                 "operation_id": operation.operation_id,
                 "name": operation.name,
                 "status": operation.status,
+                "decision_basis": operation.decision_basis,
+                "effective_permission_mode": operation.effective_permission_mode,
+                "authorization_revision": operation.authorization_revision,
                 **(operation_activity(operation) if operation.result else {}),
             })
         if snapshot["checkpoint_revision"] > after_revision:
@@ -186,6 +189,8 @@ class AgentTaskExecution:
                 "checkpoint_revision": snapshot["checkpoint_revision"],
                 "status": snapshot["status"],
                 "final_message_id": snapshot["final_message_id"],
+                "permission_mode": snapshot["permission_mode"],
+                "permission_revision": snapshot["permission_revision"],
                 "operations": activities,
             }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
@@ -240,6 +245,9 @@ class AgentTaskExecution:
                 "operation_id": operation.operation_id,
                 "name": operation.name,
                 "status": operation.status,
+                "decision_basis": operation.decision_basis,
+                "effective_permission_mode": operation.effective_permission_mode,
+                "authorization_revision": operation.authorization_revision,
                 **(operation_activity(operation) if operation.result else {}),
             })
         if snapshot["checkpoint_revision"] > after_revision:
@@ -250,6 +258,8 @@ class AgentTaskExecution:
                 "sequence": 0,
                 "checkpoint_revision": snapshot["checkpoint_revision"],
                 "status": snapshot["status"],
+                "permission_mode": snapshot["permission_mode"],
+                "permission_revision": snapshot["permission_revision"],
                 "operations": activities,
             }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
@@ -516,12 +526,18 @@ class AgentTaskExecution:
                 if operation is not None:
                     previous_operation = previous_operations.get(operation.operation_id)
                     activity = operation_activity(operation)
+                    evidence = {
+                        "decision_basis": operation.decision_basis,
+                        "effective_permission_mode": operation.effective_permission_mode,
+                        "authorization_revision": operation.authorization_revision,
+                    }
                     if previous_operation is None:
                         await publish(
                             "operation.requested",
                             operation_id=operation.operation_id,
                             name=operation.name,
                             context=activity["context"],
+                            **evidence,
                         )
                     elif previous_operation.status != operation.status:
                         if operation.status == "running":
@@ -529,6 +545,7 @@ class AgentTaskExecution:
                                 "operation.started",
                                 operation_id=operation.operation_id,
                                 context=activity["context"],
+                                **evidence,
                             )
                         elif operation.status == "failed":
                             await publish(
@@ -536,6 +553,7 @@ class AgentTaskExecution:
                                 operation_id=operation.operation_id,
                                 error_code=operation.error_code or "operation_failed",
                                 summary=activity["summary"],
+                                **evidence,
                             )
                         elif operation.status == "succeeded":
                             await publish(
@@ -543,6 +561,7 @@ class AgentTaskExecution:
                                 operation_id=operation.operation_id,
                                 status=operation.status,
                                 **activity,
+                                **evidence,
                             )
                 if message is not None and message.get("role") == "assistant":
                     content = str(message.get("content") or "")

@@ -115,13 +115,13 @@ Example events:
 
 ```text
 event: task.snapshot
-data: {"task_id":"task_07","revision":4,"status":"running"}
+data: {"task_id":"task_07","checkpoint_revision":4,"status":"running","permission_mode":"confirm","permission_revision":3,"operations":[{"operation_id":"op_03","name":"write_result","status":"approval_required","decision_basis":"scope_grant","effective_permission_mode":"confirm","authorization_revision":3}]}
 
 event: message.delta
 data: {"task_id":"task_07","message_id":"msg_09","content":"Reading the file"}
 
 event: operation.completed
-data: {"task_id":"task_07","operation_id":"op_03","status":"succeeded"}
+data: {"task_id":"task_07","operation_id":"op_03","status":"succeeded","decision_basis":"scope_grant","effective_permission_mode":"confirm","authorization_revision":3}
 
 event: transcript.appended
 data: {"task_id":"task_07","sequence":3,"checkpoint_revision":5,"entry":{"kind":"tool_result","operation_id":"op_03","summary":"Read Methods","artifacts":[]}}
@@ -134,7 +134,10 @@ The client starts a Transcript GET when the SSE reader is ready and merges its
 result with `transcript.appended` events by `entry_id`. The GET and SSE calls may
 cross in flight, so the client keeps the union and orders entries by their Task
 `sequence`. Events are routed by `task_id`. `checkpoint_revision` is the
-reconnect cursor and is not a display field.
+reconnect cursor and is not a display field. `permission_revision` identifies
+the Workspace policy snapshot and is not a transport sequence number. The
+snapshot and Operation entries expose the same authorization evidence used by
+the server.
 
 ## 3. Stop a Task
 

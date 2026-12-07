@@ -170,5 +170,9 @@ async def test_research_task_recovery_reuses_operation(
     assert events[0]["sequence"] == 0
     assert events[0]["status"] == "completed"
     assert events[0]["checkpoint_revision"] > 0
+    assert events[0]["permission_mode"] == "auto"
+    assert events[0]["permission_revision"] == 1
     assert len(events[0]["operations"]) == 1
+    assert events[0]["operations"][0]["effective_permission_mode"] is None
+    assert events[0]["operations"][0]["authorization_revision"] is None
     assert len(events) == 1

@@ -255,6 +255,8 @@ owner receives the existing hidden-resource response. Each new Conversation or
 Research Task records the Workspace mode and revision at acceptance. Resuming a
 Task loads its stored snapshot. Migration `20261213_0125` initializes older Tasks
 from their Workspace policy at migration time and preserves their approval status.
+Migration `20261216_0129` backfills missing Operation policy evidence without
+changing pending approval status or argument digests.
 
 Conversation-level permission-setting endpoints remain retired. Answer ratings
 are saved in `chat_message_feedback`. The former analysis, case, dataset, and

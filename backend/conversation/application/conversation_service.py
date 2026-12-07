@@ -208,5 +208,15 @@ class ConversationService:
             await self.repository.select_new_task(db, conversation_id, task_id)
         return AcceptedTask(task_id=task_id, trigger_message_id=edited_id, status="accepted")
 
+conversation_service = ConversationService(
+    repository=ConversationRepository(),
+    task_repository=AgentTaskRepository(),
+)
 
-__all__ = ["AcceptedTask", "ConversationService", "ConversationWriteConflict"]
+
+__all__ = [
+    "AcceptedTask",
+    "ConversationService",
+    "ConversationWriteConflict",
+    "conversation_service",
+]

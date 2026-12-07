@@ -27,10 +27,7 @@ from conversation.controllers.schemas import (
     TreeNodeResponse,
     source_contexts_from_request,
 )
-from conversation.application.send_message import (
-    conversation_service,
-    send_conversation_message,
-)
+from conversation.application.conversation_service import conversation_service
 from conversation.repositories.conversation_repository import (
     ConversationPathConflict,
     ConversationWriteConflict,
@@ -201,7 +198,7 @@ async def send_message(
         "conversation message requested",
         extra={"request_id": str(payload.request_id) if payload.request_id else None},
     )
-    accepted = await send_conversation_message(
+    accepted = await conversation_service.accept_message(
         conversation_id=conversation_id,
         user_id=user_id,
         parent_message_id=payload.parent_message_id,

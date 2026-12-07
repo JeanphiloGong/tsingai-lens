@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from research.agent.runtime import research_task_execution
 from http_api.authentication import get_current_user_id
-from conversation.application.send_message import conversation_service
+from conversation.application.conversation_service import conversation_service
 from exceptions import RequestInvalidException
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
 from research.application.paper_experiment_service import PaperExperimentService

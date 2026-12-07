@@ -48,6 +48,8 @@
 		stopTask,
 		type ChatProgress,
 		type TaskSnapshot,
+		type TaskPolicySnapshot,
+		type TaskTranscriptState,
 		type TaskState,
 		type TaskExecutionEvent,
 		type TaskTranscriptEntry,
@@ -177,7 +179,8 @@
 	let progressHistory: ChatProgress[] = [];
 	let streamingText = '';
 	let taskLinks = new Map<string, TaskMessageLink>();
-	let transcriptsByTask = new Map<string, TaskTranscriptResponse>();
+	type StoredTaskTranscript = TaskTranscriptState & Partial<TaskPolicySnapshot>;
+	let transcriptsByTask = new Map<string, StoredTaskTranscript>();
 	let liveTaskId: string | null = null;
 	let responseSnapshot: TaskSnapshot | null = null;
 	let modelConnections: ModelConnectionChoice[] = [];
@@ -890,7 +893,8 @@
 	function acceptTranscriptEntries(
 		taskId: string,
 		entries: TaskTranscriptEntry[],
-		readRevision = 0
+		readRevision = 0,
+		policy?: TaskPolicySnapshot
 	) {
 		const previous = transcriptsByTask.get(taskId);
 		const byId = new SvelteMap((previous?.items ?? []).map((entry) => [entry.entry_id, entry]));
@@ -900,6 +904,10 @@
 		const ordered = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
 		transcriptsByTask = new SvelteMap(transcriptsByTask).set(taskId, {
 			task_id: taskId,
+			...(policy ?? {
+				permission_mode: previous?.permission_mode,
+				permission_revision: previous?.permission_revision
+			}),
 			items: ordered,
 			checkpoint_revision: Math.max(
 				previous?.checkpoint_revision ?? 0,
@@ -949,7 +957,17 @@
 		const generation = sessionGeneration;
 		const response = await fetchTaskTranscript(conversationId, taskId, afterRevision, signal);
 		if (signal?.aborted || generation !== sessionGeneration) return;
-		acceptTranscriptEntries(taskId, response.items, response.checkpoint_revision);
+		const task = taskLinks.get(taskId);
+		if (task && !task.policy && response.permission_mode) {
+			rememberTask({
+				...task,
+				policy: {
+					permission_mode: response.permission_mode,
+					permission_revision: response.permission_revision
+				}
+			});
+		}
+		acceptTranscriptEntries(taskId, response.items, response.checkpoint_revision, response);
 	}
 
 	function refreshTranscriptInBackground(
@@ -1775,7 +1793,7 @@
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			acceptTrajectory(trajectory);
-			await refreshTranscript(call.task_id, sessionController?.signal);
+			await refreshTranscript(call.task_id, sessionController?.signal, 0);
 			upsertHistory(activeSession);
 			if (decision === 'rejected') notice = $t(rejectionNoticeKey(call.name));
 			scheduleRecovery();

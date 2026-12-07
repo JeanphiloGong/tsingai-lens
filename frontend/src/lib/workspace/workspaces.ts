@@ -143,3 +143,34 @@ export async function deleteWorkspace(workspaceId: string) {
 	);
 	return record;
 }
+
+export type AgentPermissionMode = 'auto' | 'confirm' | 'read_only';
+
+export type AgentPermissionPolicy = {
+	workspace_id: string;
+	mode: AgentPermissionMode;
+	revision: number;
+	updated_by: string | null;
+	updated_at: string | null;
+};
+
+function policyPath(workspaceId: string) {
+	return `/workspaces/${encodeURIComponent(workspaceId)}/agent-permission-policy`;
+}
+
+export async function fetchAgentPermissionPolicy(workspaceId: string, signal?: AbortSignal) {
+	return (await requestJson(policyPath(workspaceId), { signal })) as AgentPermissionPolicy;
+}
+
+export async function updateAgentPermissionPolicy(
+	workspaceId: string,
+	mode: AgentPermissionMode,
+	expectedRevision: number,
+	signal?: AbortSignal
+) {
+	return (await requestJson(policyPath(workspaceId), {
+		method: 'PUT',
+		body: JSON.stringify({ mode, expected_revision: expectedRevision }),
+		signal
+	})) as AgentPermissionPolicy;
+}

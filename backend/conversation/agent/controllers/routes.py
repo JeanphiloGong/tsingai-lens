@@ -134,6 +134,8 @@ async def task_transcript(
     )
     return ApiResponse(
         data=TaskTranscriptResponse(
+            permission_mode=task["permission_mode"],
+            permission_revision=task["permission_revision"],
             task_id=task_id,
             checkpoint_revision=int(task["checkpoint_revision"]),
             items=[TaskTranscriptEntry.model_validate(entry) for entry in entries],

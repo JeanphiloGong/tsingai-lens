@@ -23,7 +23,7 @@ consumers.
   "trigger_message_id":"msg_07",
   "final_message_id":null,
   "status":"approval_required",
-  "permission_mode":"auto",
+  "permission_mode":"confirm",
   "permission_revision":3,
   "checkpoint_revision":4,
   "active_operation_id":"op_03",
@@ -53,11 +53,17 @@ and `offset` query parameters. A recovery page can request only `running`,
 
 Read the safe, committed execution projection for one Task. The endpoint accepts
 `after_revision` and returns entries whose `checkpoint_revision` is greater than that
-value, ordered by the Task-local `sequence`.
+value, ordered by the Task-local `sequence`. The response includes the policy snapshot
+from Task acceptance, even when the entry list is empty. Operation entries carry
+their saved decision basis, effective mode and authorization revision. Historical
+Operations can have null mode and revision. Live `transcript.appended` entries
+carry the same Operation evidence.
 
 ```json
 {
   "task_id":"task_07",
+  "permission_mode":"confirm",
+  "permission_revision":3,
   "checkpoint_revision":5,
   "items":[
     {
@@ -70,6 +76,9 @@ value, ordered by the Task-local `sequence`.
       "operation_id":"op_03",
       "tool_call_id":"call_03",
       "tool_name":"read_source",
+      "decision_basis":"scope_grant",
+      "effective_permission_mode":"confirm",
+      "authorization_revision":3,
       "text":null,
       "summary":null,
       "safe_input":null,

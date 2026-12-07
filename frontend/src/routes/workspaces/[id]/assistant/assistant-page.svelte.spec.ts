@@ -353,6 +353,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			if (path.endsWith('/transcript'))
 				return jsonResponse({
 					task_id: 'task_live',
+					permission_mode: 'auto',
+					permission_revision: 5,
 					checkpoint_revision: 0,
 					items: []
 				});
@@ -391,6 +393,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				sequence: 1,
 				checkpoint_revision: 1,
 				kind: 'tool_use',
+				decision_basis: 'scope_grant',
+				effective_permission_mode: 'auto',
+				authorization_revision: 5,
 				operation_id: 'op_private',
 				tool_call_id: 'call_read',
 				tool_name: 'read_source'
@@ -398,6 +403,10 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		});
 		const row = browserPage.getByTestId('task-transcript-task_live');
 		await expect.element(row).toBeVisible();
+		await expect
+			.element(browserPage.getByText('Task policy · Automatic · Revision 5'))
+			.toBeVisible();
+		await expect.element(row).toHaveTextContent('Workspace policy');
 		await expect.element(row).not.toHaveTextContent('Execution activity');
 		const node = row.element();
 		const assistant = browserPage.getByTestId('assistant-message').element();
@@ -745,6 +754,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 		const question = message('question', 'user', 'Compare the tensile tests.');
 		const snapshot: TaskSnapshot = {
+			permission_mode: 'confirm',
+			permission_revision: 3,
 			task_id: 'response-one',
 			checkpoint_revision: 1,
 			started_at: createdAt,
@@ -1097,6 +1108,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		installApi();
 		const fallback = fetchMock.getMockImplementation()!;
 		const snapshot: TaskSnapshot = {
+			permission_mode: 'confirm',
+			permission_revision: 3,
 			task_id: 'active-answer',
 			checkpoint_revision: 1,
 			started_at: createdAt,
@@ -1232,6 +1245,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			const question = message('question-1', 'user', 'Compare matched LPBF tensile conditions');
 			const partial = 'Match test temperature, specimen orientation, and heat treatment.';
 			const snapshot: TaskSnapshot = {
+				permission_mode: 'confirm',
+				permission_revision: 3,
 				task_id: 'response-1',
 				checkpoint_revision: 1,
 				started_at: createdAt,
@@ -3554,6 +3569,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					pending_approval: null,
 					feedback: [],
 					response: {
+						permission_mode: 'confirm',
+						permission_revision: 3,
 						task_id: 'saved-response',
 						checkpoint_revision: 2,
 						started_at: createdAt,
@@ -3594,6 +3611,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 							feedback: [],
 							pending_approval: null,
 							response: {
+								permission_mode: 'confirm',
+								permission_revision: 3,
 								task_id: 'failed-response',
 								checkpoint_revision: 1,
 								status: 'failed',
@@ -3727,6 +3746,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						];
 						const partial = 'The test temperatures have not yet been checked.';
 						const response: TaskSnapshot = {
+							permission_mode: 'confirm',
+							permission_revision: 3,
 							task_id: 'failed-response',
 							checkpoint_revision: 3,
 							started_at: createdAt,
@@ -3907,6 +3928,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					pending_approval: pending,
 					feedback: [],
 					response: {
+						permission_mode: 'confirm',
+						permission_revision: 3,
 						task_id: 'response-plan',
 						checkpoint_revision: 5,
 						started_at: createdAt,

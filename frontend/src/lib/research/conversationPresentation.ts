@@ -398,6 +398,7 @@ function activityStatus(operations: ToolActivityOperation[]) {
 }
 
 type TranscriptToolRow = {
+	evidence: TaskTranscriptEntry;
 	kind: 'tool';
 	id: string;
 	name: string | null;
@@ -443,11 +444,17 @@ export function taskTranscriptRows(entries: TaskTranscriptEntry[]) {
 		}
 		let row = tools.get(entry.operation_id);
 		if (!row) {
-			row = { kind: 'tool', id: entry.operation_id, name: entry.tool_name ?? null };
+			row = {
+				kind: 'tool',
+				id: entry.operation_id,
+				name: entry.tool_name ?? null,
+				evidence: entry
+			};
 			tools.set(row.id, row);
 			rows.push(row);
 		}
 		if (entry.tool_name) row.name = entry.tool_name;
+		if (entry.decision_basis) row.evidence = entry;
 		if (entry.kind !== 'tool_use') row.result = entry;
 	}
 	const latestToolRow = new Map<string, number>();

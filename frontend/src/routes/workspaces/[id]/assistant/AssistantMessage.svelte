@@ -4,7 +4,7 @@
 	import { t } from '../../../_shared/i18n';
 	import type { ConversationMessage } from '$lib/conversation/api';
 	import TaskTranscriptActivity from './TaskTranscriptActivity.svelte';
-	import type { ChatProgress, TaskTranscriptEntry } from '$lib/agent/api';
+	import type { ChatProgress, TaskPolicySnapshot, TaskTranscriptEntry } from '$lib/agent/api';
 	import type { ChatFeedbackInput, ChatFeedbackState } from '$lib/conversation/api';
 	import MessageFeedback from './MessageFeedback.svelte';
 	import ResearchProgress from './ResearchProgress.svelte';
@@ -12,6 +12,7 @@
 	import { formatTime, type CurrentReading } from '$lib/research/conversationPresentation';
 	import AgentAvatar from '../../../_shared/AgentAvatar.svelte';
 	export let message: ConversationMessage;
+	export let taskPolicy: TaskPolicySnapshot | undefined = undefined;
 	export let taskId: string | undefined = undefined;
 	export let entries: TaskTranscriptEntry[] = [];
 	export let live = false;
@@ -36,6 +37,14 @@
 >
 	<AgentAvatar active={streaming || recovering} />
 	<div class="assistant-content">
+		{#if taskPolicy?.permission_mode && taskPolicy.permission_revision != null}
+			<p class="task-policy">
+				{$t('agentPolicy.task', {
+					mode: $t(`agentPolicy.modes.${taskPolicy.permission_mode}`),
+					revision: taskPolicy.permission_revision
+				})}
+			</p>
+		{/if}
 		{#if (streaming || recovering) && progress}
 			<ResearchProgress {progress} {progressHistory} {readings} />
 		{/if}
@@ -72,6 +81,11 @@
 </article>
 
 <style>
+	.task-policy {
+		margin: 0 0 4px;
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
 	.answer-actions {
 		display: flex;
 		align-items: flex-start;

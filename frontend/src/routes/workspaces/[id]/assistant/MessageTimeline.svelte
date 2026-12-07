@@ -16,7 +16,7 @@
 		ChatProgress,
 		AgentTurn,
 		TaskSnapshot,
-		TaskTranscriptResponse,
+		TaskTranscriptState,
 		TaskMessageLink
 	} from '$lib/agent/api';
 	import type {
@@ -35,7 +35,7 @@
 	};
 	export let messages: ConversationMessage[] = [];
 	export let tasks: TaskMessageLink[] = [];
-	export let transcriptsByTask = new Map<string, TaskTranscriptResponse>();
+	export let transcriptsByTask = new Map<string, TaskTranscriptState>();
 	export let liveTaskId: string | null = null;
 	$: readings = getCurrentReadings(messages);
 	export let branches: ChatBranchOptions[] = [];
@@ -410,6 +410,7 @@
 									? () => void onRevise(questionsByAnswer.get(item.message.message_id)!)
 									: undefined}
 								taskId={task?.task_id}
+								taskPolicy={task?.policy}
 								{entries}
 								{live}
 								streaming={live ||

@@ -501,10 +501,17 @@ class AgentTaskExecution:
                     status=next_state.task.status,
                 )
                 for entry in new_entries:
+                    projected_entry = asdict(entry)
+                    if operation is not None and entry.operation_id == operation.operation_id:
+                        projected_entry.update(
+                            effective_permission_mode=operation.effective_permission_mode,
+                            authorization_revision=operation.authorization_revision,
+                            decision_basis=operation.decision_basis,
+                        )
                     await publish(
                         "transcript.appended",
                         checkpoint_revision=revision,
-                        entry=asdict(entry),
+                        entry=projected_entry,
                     )
                 if operation is not None:
                     previous_operation = previous_operations.get(operation.operation_id)

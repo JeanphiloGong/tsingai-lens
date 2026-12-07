@@ -6,6 +6,7 @@ import {
 	type ConversationMessage,
 	type ChatMessageFeedback
 } from '$lib/conversation/api';
+import type { AgentPermissionMode } from '$lib/workspace/workspaces';
 import type { ChatResourceRef } from '$lib/document/source-context';
 
 export type ChatToolResult = {
@@ -25,12 +26,20 @@ export type ChatToolRequest = {
 	position: number;
 };
 
-export type Operation = {
+export type TaskPolicySnapshot = {
+	permission_mode: AgentPermissionMode;
+	permission_revision: number;
+};
+
+export type OperationPolicyEvidence = {
+	decision_basis?: 'explicit' | 'scope_grant' | 'registry' | null;
+	effective_permission_mode?: AgentPermissionMode | null;
+	authorization_revision?: number | null;
+};
+
+export type Operation = OperationPolicyEvidence & {
 	operation_id: string;
 	task_id: string;
-	decision_basis?: 'explicit' | 'scope_grant' | 'registry';
-	effective_permission_mode?: 'auto' | 'confirm' | 'read_only' | null;
-	authorization_revision?: number | null;
 	tool_call_id: string;
 	assistant_message_id: string | null;
 	position: number;
@@ -93,6 +102,7 @@ export type TaskExecutionEvent = {
 };
 
 export type TaskMessageLink = {
+	policy?: TaskPolicySnapshot;
 	task_id: string;
 	trigger_message_id: string | null;
 	final_message_id: string | null;
@@ -118,7 +128,7 @@ export type TaskTranscriptArtifact = {
 	caption: string | null;
 };
 
-export type TaskTranscriptEntry = {
+export type TaskTranscriptEntry = OperationPolicyEvidence & {
 	entry_id: string;
 	task_id: string;
 	sequence: number;
@@ -137,13 +147,15 @@ export type TaskTranscriptEntry = {
 	message_id?: string | null;
 };
 
-export type TaskTranscriptResponse = {
+export type TaskTranscriptState = {
 	task_id: string;
 	checkpoint_revision: number;
 	items: TaskTranscriptEntry[];
 };
 
-export type TaskSnapshot = {
+export type TaskTranscriptResponse = TaskPolicySnapshot & TaskTranscriptState;
+
+export type TaskSnapshot = TaskPolicySnapshot & {
 	model_connection_id?: string | null;
 	model_connection_name?: string | null;
 	task_id: string;
@@ -252,7 +264,7 @@ export function appendChatProgress(history: ChatProgress[], next: ChatProgress) 
 	return [...history, next];
 }
 
-type TaskDetail = {
+type TaskDetail = TaskPolicySnapshot & {
 	task_id: string;
 	trigger_message_id: string | null;
 	checkpoint_revision: number;
@@ -310,6 +322,10 @@ export async function fetchTaskState(
 		task: detail
 			? {
 					task_id: detail.task_id,
+					policy: {
+						permission_mode: detail.permission_mode,
+						permission_revision: detail.permission_revision
+					},
 					trigger_message_id: detail.trigger_message_id,
 					final_message_id: detail.final_message_id
 				}
@@ -326,6 +342,10 @@ export async function listTaskLinks(
 		method: 'GET'
 	})) as TaskListResponse;
 	return response.items.map((task) => ({
+		policy: {
+			permission_mode: task.permission_mode,
+			permission_revision: task.permission_revision
+		},
 		task_id: task.task_id,
 		trigger_message_id: task.trigger_message_id,
 		final_message_id: task.final_message_id
@@ -449,6 +469,8 @@ function taskPath(conversationId: string, taskId: string) {
 
 function taskSnapshot(task: TaskDetail): TaskSnapshot {
 	return {
+		permission_mode: task.permission_mode,
+		permission_revision: task.permission_revision,
 		task_id: task.task_id,
 		checkpoint_revision: task.checkpoint_revision,
 		started_at: task.started_at,

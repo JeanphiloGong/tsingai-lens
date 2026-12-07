@@ -75,6 +75,9 @@ class TaskTranscriptEntry(BaseModel):
     operation_id: str | None = None
     tool_call_id: str | None = None
     tool_name: str | None = None
+    effective_permission_mode: Literal["auto", "confirm", "read_only"] | None = None
+    authorization_revision: int | None = None
+    decision_basis: str | None = None
     text: str | None = None
     summary: str | None = None
     safe_input: dict[str, Any] | None = None
@@ -85,6 +88,8 @@ class TaskTranscriptEntry(BaseModel):
 
 
 class TaskTranscriptResponse(BaseModel):
+    permission_mode: Literal["auto", "confirm", "read_only"]
+    permission_revision: int
     task_id: str
     checkpoint_revision: int
     items: list[TaskTranscriptEntry]

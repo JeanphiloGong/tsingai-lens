@@ -210,7 +210,12 @@ async def test_task_api_approval_resume_and_sse(
         assert [item["entry_id"] for item in transcript.json()["data"]["items"]] == [
             "agent-v4-transcript-entry"
         ]
-        assert transcript.json()["data"]["items"][0]["artifacts"] == []
+        data = transcript.json()["data"]
+        entry = data["items"][0]
+        assert entry["artifacts"] == []
+        assert (data["permission_mode"], data["permission_revision"]) == ("auto", 1)
+        assert (entry["effective_permission_mode"], entry["authorization_revision"]) == ("auto", 1)
+        assert entry["decision_basis"] == "explicit"
         assert (await client.get(f"{task_path}/events?after_revision=1")).text == ""
         hidden_events = await other.get(f"{task_path}/events?after_revision=0")
         assert hidden_events.status_code == 404

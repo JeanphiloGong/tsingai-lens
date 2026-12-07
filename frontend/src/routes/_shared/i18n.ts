@@ -11,6 +11,27 @@ interface Translations {
 
 const translations: Record<Language, Translations> = {
 	en: {
+		agentPolicy: {
+			title: 'Agent permissions',
+			appliesTo: 'Changes apply to new tasks in this workspace.',
+			defaultMode: 'Default mode',
+			modes: { auto: 'Automatic', confirm: 'Confirm writes', read_only: 'Read only' },
+			save: 'Save mode',
+			saving: 'Saving…',
+			loading: 'Loading permissions…',
+			current: 'Current mode · {mode} · Revision {revision}',
+			saved: 'Saved · {mode} · Revision {revision}',
+			conflict:
+				'The policy changed in another session. Review the current mode before saving again.',
+			unavailable: 'You do not have access to these workspace settings.',
+			task: 'Task policy · {mode} · Revision {revision}',
+			operation: '{mode} · Revision {revision}',
+			basis: {
+				scope_grant: 'Workspace policy',
+				explicit: 'User decision',
+				registry: 'Tool registry'
+			}
+		},
 		modelAudit: {
 			title: 'Model change history',
 			all: 'All models',
@@ -3247,6 +3268,22 @@ const translations: Record<Language, Translations> = {
 		}
 	},
 	zh: {
+		agentPolicy: {
+			title: 'Agent 权限',
+			appliesTo: '更改对本工作区的新任务生效。',
+			defaultMode: '默认模式',
+			modes: { auto: '自动执行', confirm: '写入前确认', read_only: '只读' },
+			save: '保存模式',
+			saving: '正在保存…',
+			loading: '正在加载权限…',
+			current: '当前模式 · {mode} · 版本 {revision}',
+			saved: '已保存 · {mode} · 版本 {revision}',
+			conflict: '其他会话已修改策略。请核对当前模式后再保存。',
+			unavailable: '你无权访问该工作区的设置。',
+			task: '任务策略 · {mode} · 版本 {revision}',
+			operation: '{mode} · 版本 {revision}',
+			basis: { scope_grant: '工作区策略', explicit: '用户决定', registry: '工具注册表' }
+		},
 		modelAudit: {
 			title: '模型变更记录',
 			all: '全部模型',

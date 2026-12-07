@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OperationPolicy from './OperationPolicy.svelte';
 	import { Check, X, FileCheck2, ChevronDown } from '@lucide/svelte';
 	import { t } from '../../../_shared/i18n';
 	import type { Operation } from '$lib/agent/api';
@@ -108,6 +109,7 @@
 			<strong>{capabilityName(call.name, $t)}</strong>
 		</div>
 	</header>
+	<OperationPolicy evidence={call} />
 	{#if review.length}
 		<div class="review-content">
 			{#each review as key (key)}

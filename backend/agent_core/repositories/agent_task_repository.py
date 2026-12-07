@@ -1050,8 +1050,18 @@ class AgentTaskRepository:
             if task is None:
                 raise TaskNotFound("task not found")
             rows = (
-                await db.scalars(
-                    select(AgentTaskMessageORM)
+                await db.execute(
+                    select(
+                        AgentTaskMessageORM,
+                        AgentOperationORM.effective_permission_mode,
+                        AgentOperationORM.authorization_revision,
+                        AgentOperationORM.decision_basis,
+                    )
+                    .outerjoin(
+                        AgentOperationORM,
+                        (AgentOperationORM.task_id == AgentTaskMessageORM.task_id)
+                        & (AgentOperationORM.operation_id == AgentTaskMessageORM.operation_id),
+                    )
                     .where(
                         AgentTaskMessageORM.task_id == task_id,
                         AgentTaskMessageORM.checkpoint_revision > after_revision,
@@ -1070,6 +1080,9 @@ class AgentTaskRepository:
                     "operation_id": row.operation_id,
                     "tool_call_id": row.tool_call_id,
                     "tool_name": row.tool_name,
+                    "effective_permission_mode": mode,
+                    "authorization_revision": revision,
+                    "decision_basis": basis,
                     "text": row.text,
                     "summary": row.summary,
                     "safe_input": row.safe_input,
@@ -1078,7 +1091,7 @@ class AgentTaskRepository:
                     "artifacts": row.artifacts or [],
                     "message_id": row.message_id,
                 }
-                for row in rows
+                for row, mode, revision, basis in rows
             )
 
     async def _locked_task(self, db: AsyncSession, task_id: str) -> AgentTaskORM:

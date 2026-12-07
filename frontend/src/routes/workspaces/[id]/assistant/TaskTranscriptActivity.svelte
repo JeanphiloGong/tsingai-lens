@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OperationPolicy from './OperationPolicy.svelte';
 	import {
 		BookOpen,
 		ChevronRight,
@@ -175,6 +176,7 @@
 						{:else}
 							{@render line()}
 						{/if}
+						<OperationPolicy evidence={row.evidence} />
 					{/if}
 				{/each}
 			</div>

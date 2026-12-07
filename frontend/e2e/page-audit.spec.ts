@@ -2929,7 +2929,6 @@ async function mockMessageBranches(
 							name: 'create_objective_candidate',
 							arguments: { question: 'Compare tensile conditions' },
 							arguments_digest: 'a'.repeat(64),
-							risk: 'write',
 							status: 'approval_required'
 						}
 					: null;
@@ -3201,7 +3200,6 @@ function agentTurn(prompt: string, sequence: number) {
 		name: 'create_objective_candidate',
 		arguments: arguments_,
 		arguments_digest: 'digest_exact_1',
-		risk: 'write',
 		status: 'approval_required',
 		started_at: null,
 		finished_at: null,

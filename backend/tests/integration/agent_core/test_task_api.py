@@ -100,7 +100,6 @@ async def test_task_api_approval_resume_and_sse(
                 name="write_result",
                 arguments={"value": "pending"},
                 arguments_digest="a" * 64,
-                risk="write",
                 status="approval_required",
                 created_at=now,
                 updated_at=now,

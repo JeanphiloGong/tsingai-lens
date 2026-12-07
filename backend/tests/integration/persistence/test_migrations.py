@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import URL
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "20261213_0125"
+HEAD_REVISION = "20261214_0127"
 IDENTITY_REVISION = "20261104_0099"
 # Keep historical rollback cases before the irreversible PostgreSQL identity cutover.
 PRE_IDENTITY_REVISION = "20261102_0098"
@@ -1776,3 +1777,85 @@ def test_task_policy_migration_preserves_pending_tasks(postgres_sync_engine) -> 
         assert {"permission_mode", "permission_revision"}.isdisjoint(columns)
         assert db.exec_driver_sql("SELECT count(*) FROM agent_tasks").scalar_one() == 2
         command.upgrade(config, "20261213_0125")
+
+
+@pytest.mark.parametrize("postgres_sync_engine", ["20261213_0125"], indirect=True)
+def test_operation_risk_retirement_preserves_checkpoint_payload(
+    postgres_sync_engine,
+) -> None:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    checkpoint = {
+        "operations": [
+            {
+                "operation_id": "operation-one",
+                "status": "succeeded",
+                "risk": "read",
+                "result": {
+                    "status": "succeeded",
+                    "resource_refs": [{"resource_id": "document-1:results"}],
+                },
+            },
+            {
+                "operation_id": "operation-two",
+                "status": "approval_required",
+                "risk": "write",
+                "arguments": {"value": "pending"},
+            },
+        ],
+        "steps": [{"step_id": "step-one", "operation": "operation-one"}],
+    }
+    with postgres_sync_engine.begin() as db:
+        config.attributes["connection"] = db
+        db.exec_driver_sql("""
+            INSERT INTO workspaces
+                (workspace_id, owner_user_id, name, status, created_at, updated_at)
+            VALUES ('risk-retirement-workspace', 'owner', 'Risk retirement', 'idle', now(), now())
+        """)
+        db.exec_driver_sql("""
+            INSERT INTO chat_conversations
+                (conversation_id, workspace_id, user_id, created_at, updated_at)
+            VALUES ('risk-retirement-conversation', 'risk-retirement-workspace', 'owner', now(), now())
+        """)
+        db.exec_driver_sql(
+            """
+            INSERT INTO agent_tasks
+                (task_id, session_id, trigger_kind, status, permission_mode,
+                 permission_revision, checkpoint_revision, checkpoint, started_at, updated_at)
+            VALUES ('risk-retirement-task', 'risk-retirement-conversation', 'system',
+                    'running', 'auto', 1, 2, CAST(%(checkpoint)s AS jsonb), now(), now())
+            """,
+            {"checkpoint": json.dumps(checkpoint)},
+        )
+        db.exec_driver_sql("""
+            INSERT INTO agent_operations
+                (operation_id, task_id, name, arguments, arguments_digest, risk,
+                 status, created_at, updated_at)
+            VALUES ('operation-one', 'risk-retirement-task', 'read_source', '{}',
+                    repeat('a', 64), 'read', 'succeeded', now(), now())
+        """)
+        command.upgrade(config, HEAD_REVISION)
+
+        columns = {column["name"] for column in inspect(db).get_columns("agent_operations")}
+        assert "risk" not in columns
+        assert db.exec_driver_sql(
+            "SELECT checkpoint FROM agent_tasks WHERE task_id = 'risk-retirement-task'"
+        ).scalar_one() == {
+            "operations": [
+                {
+                    "operation_id": "operation-one",
+                    "status": "succeeded",
+                    "result": {
+                        "status": "succeeded",
+                        "resource_refs": [{"resource_id": "document-1:results"}],
+                    },
+                },
+                {
+                    "operation_id": "operation-two",
+                    "status": "approval_required",
+                    "arguments": {"value": "pending"},
+                },
+            ],
+            "steps": [{"step_id": "step-one", "operation": "operation-one"}],
+        }
+        with pytest.raises(RuntimeError, match="restore the pre-migration database backup"):
+            command.downgrade(config, "20261213_0125")

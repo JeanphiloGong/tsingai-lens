@@ -14,11 +14,8 @@ from agent_core.domain.chat import (
     ChatMessage,
     ChatResourceRef,
     ChatSourceContext,
-    ChatToolCall,
     ChatToolRequest,
     ChatToolResult,
-    ToolCallStatus,
-    ToolRisk,
 )
 
 
@@ -46,111 +43,6 @@ def test_prepared_assistant_text_keeps_its_original_format() -> None:
     )
 
     assert message.content == content
-
-
-def test_approval_arguments_are_isolated_and_tampering_stops_execution() -> None:
-    arguments = {"measurements": ["strength-A", "strength-a", "001"], "certainty": 0.735123}
-    pending = ChatToolCall.requested(
-        tool_call_id="call-A", session_id="chat-A", assistant_message_id="message-A",
-        name="save_result", arguments=arguments, risk=ToolRisk.WRITE,
-    ).require_approval()
-    arguments["measurements"].append("outside-change")
-    approved = pending.approve(
-        user_id="researcher-A", arguments_digest=pending.arguments_digest,
-        decided_at="2026-10-29T00:00:00+00:00",
-    )
-
-    assert approved.arguments["measurements"] == ["strength-A", "strength-a", "001"]
-    assert approved.arguments["certainty"] == 0.735123
-    approved.arguments["measurements"].append("tampered")
-    with pytest.raises(ValueError, match="digest"):
-        approved.start("2026-10-29T00:01:00+00:00")
-
-
-def test_tool_call_digest_is_stable_and_write_waits_for_approval() -> None:
-    first = ChatToolCall.requested(
-        tool_call_id="call-1",
-        session_id="chat-1",
-        assistant_message_id="msg-2",
-        name="create_objective_candidate",
-        arguments={"question": "How does energy input affect ductility?", "rank": 1},
-        risk=ToolRisk.WRITE,
-    )
-    reordered = ChatToolCall.requested(
-        tool_call_id="call-2",
-        session_id="chat-1",
-        assistant_message_id="msg-3",
-        name="create_objective_candidate",
-        arguments={"rank": 1, "question": "How does energy input affect ductility?"},
-        risk=ToolRisk.WRITE,
-    )
-
-    assert first.arguments_digest == reordered.arguments_digest
-    assert first.require_approval().status is ToolCallStatus.APPROVAL_REQUIRED
-
-
-def test_write_tool_approval_binds_user_and_exact_argument_digest() -> None:
-    pending = ChatToolCall.requested(
-        tool_call_id="call-1",
-        session_id="chat-1",
-        assistant_message_id="msg-2",
-        name="create_objective_candidate",
-        arguments={"question": "How does energy input affect ductility?"},
-        risk=ToolRisk.WRITE,
-    ).require_approval()
-
-    approved = pending.approve(
-        user_id="user-1",
-        arguments_digest=pending.arguments_digest,
-        decided_at="2026-08-19T00:01:00+00:00",
-    )
-
-    assert approved.status is ToolCallStatus.APPROVED
-    assert approved.decision_user_id == "user-1"
-    assert approved.decision_arguments_digest == pending.arguments_digest
-    assert approved.start("2026-08-19T00:02:00+00:00").status is ToolCallStatus.RUNNING
-
-    with pytest.raises(ValueError, match="arguments digest"):
-        pending.approve(
-            user_id="user-1",
-            arguments_digest="changed-arguments",
-            decided_at="2026-08-19T00:01:00+00:00",
-        )
-
-
-def test_rejected_write_tool_records_the_deciding_user() -> None:
-    pending = ChatToolCall.requested(
-        tool_call_id="call-1",
-        session_id="chat-1",
-        assistant_message_id="msg-2",
-        name="create_objective_candidate",
-        arguments={"question": "How does energy input affect ductility?"},
-        risk=ToolRisk.WRITE,
-    ).require_approval()
-
-    rejected = pending.reject(
-        user_id="user-1",
-        arguments_digest=pending.arguments_digest,
-        decided_at="2026-08-19T00:01:00+00:00",
-    )
-
-    assert rejected.status is ToolCallStatus.REJECTED
-    assert rejected.error_code == "user_rejected"
-    assert rejected.decision_user_id == "user-1"
-
-
-def test_tool_call_rejects_invalid_state_transition() -> None:
-    requested = ChatToolCall.requested(
-        tool_call_id="call-1",
-        session_id="chat-1",
-        assistant_message_id="msg-2",
-        name="get_workspace_context",
-        arguments={},
-        risk=ToolRisk.READ,
-    )
-
-    with pytest.raises(ValueError, match="requested -> succeeded"):
-        replace(requested, status=ToolCallStatus.SUCCEEDED)
 
 
 def test_tool_result_failure_requires_public_error_code() -> None:

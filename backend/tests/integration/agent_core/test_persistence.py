@@ -103,7 +103,6 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
             "arguments": {"source": "Source.pdf"},
             "arguments_digest": "a" * 64,
             "status": "succeeded",
-            "risk": "read",
         },
         step={
             "step_id": "agent-v2-step",
@@ -256,7 +255,6 @@ async def test_transcript_constraint_rolls_back_operation_and_checkpoint(
                 "arguments": {"source": "Source.pdf"},
                 "arguments_digest": "b" * 64,
                 "status": "requested",
-                "risk": "read",
             },
             step={
                 "step_id": "agent-v1-rollback-step",

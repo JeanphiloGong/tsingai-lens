@@ -220,8 +220,8 @@ RESEARCH_TOOL_ROUTING = """TOOL DECISION PATH
    current request. It performs no research or task classification. Select an
    action that resolves a concrete question in the current research task.
    Respect the researcher's excluded or deferred deliverables; tool availability
-   is not a request to produce them. Backend permission mode, tool risk and
-   canonical Source prerequisites remain authoritative.
+   is not a request to produce them. Backend permission mode and canonical Source
+   prerequisites remain authoritative.
    When correcting an experiment used by a saved conclusion, inspect its fixed
    revision and original Sources, preserve its supported identity and propose
    corrected facts. Saving those facts does not update the old conclusion.

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping
 
-from agent_core.domain.chat.tool_call import ChatToolResult
+from agent_core.domain.chat.tool_result import ChatToolResult
 from agent_core.domain.chat.source_context import ChatSourceContext
 
 
@@ -22,14 +22,6 @@ class ChatToolRequest:
     name: str
     arguments: Mapping[str, Any]
     position: int
-    # Approval metadata is carried through the in-memory trajectory so an
-    # approval continuation can rebuild calls without borrowing another call's
-    # decision. It is intentionally omitted from the public message record.
-    decision_user_id: str | None = None
-    decision_arguments_digest: str | None = None
-    decided_at: str | None = None
-    decision_basis: str = "explicit"
-    authorization_revision: int | None = None
 
 @dataclass(frozen=True)
 class ChatMessage:

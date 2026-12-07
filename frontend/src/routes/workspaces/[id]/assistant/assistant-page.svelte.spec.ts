@@ -168,7 +168,6 @@ function pendingCall(overrides: Partial<Operation> = {}): Operation {
 			outcomes: ['grain morphology']
 		},
 		arguments_digest: 'digest_exact_1',
-		risk: 'write',
 		status: 'approval_required',
 		started_at: null,
 		finished_at: null,

@@ -36,7 +36,6 @@ export type Operation = {
 	name: string;
 	arguments: Record<string, unknown>;
 	arguments_digest: string;
-	risk: 'unknown' | 'read' | 'draft' | 'write';
 	status:
 		| 'requested'
 		| 'approval_required'

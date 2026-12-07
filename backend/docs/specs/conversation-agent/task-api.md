@@ -33,7 +33,6 @@ consumers.
     "name":"write_result",
     "arguments":{},
     "arguments_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "risk":"write",
     "status":"approval_required"
   },
   "started_at":"2026-11-19T02:16:00Z",

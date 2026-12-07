@@ -203,7 +203,6 @@ the model's intent, approval, execution, idempotency, recovery, and result state
 | `name` | varchar(128) | no | Capability or Operation name |
 | `arguments` | jsonb | no | Accepted exact arguments |
 | `arguments_digest` | varchar(64) | no | Digest binding approval and execution |
-| `risk` | varchar(16) | no | `read`, `draft`, `write`, or `unknown` |
 | `status` | varchar(32) | no | `requested`, `approval_required`, `approved`, `running`, `succeeded`, `failed`, `rejected`, or `needs_reconciliation` |
 | `idempotency_key` | varchar(128) | yes | Stable key for external side effects |
 | `result` | jsonb | yes | Structured Operation result |

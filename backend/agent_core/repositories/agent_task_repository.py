@@ -675,7 +675,6 @@ class AgentTaskRepository:
                         "decision_basis": operation_id.decision_basis,
                         "tool_call_id": operation_id.tool_call_id,
                         "assistant_message_id": operation_id.assistant_message_id,
-                        "risk": operation_id.risk,
                         "status": operation_id.status,
                     }
                     if operation_id is not None
@@ -1195,7 +1194,6 @@ class AgentTaskRepository:
                     arguments=operation.get("arguments", {}),
                     arguments_digest=operation["arguments_digest"],
                     decision_basis=operation.get("decision_basis", "registry"),
-                    risk=operation.get("risk", "write" if operation["status"] == "approval_required" else "read"),
                     status=operation["status"],
                     idempotency_key=operation.get("idempotency_key"),
                     result=operation.get("result"),

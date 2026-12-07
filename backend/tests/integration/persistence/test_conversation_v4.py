@@ -132,7 +132,6 @@ async def test_conversation_commands_tree_and_fork(
                     name="write_result",
                     arguments={"value": "pending"},
                     arguments_digest="a" * 64,
-                    risk="write",
                     status="running",
                     created_at=now,
                     updated_at=now,

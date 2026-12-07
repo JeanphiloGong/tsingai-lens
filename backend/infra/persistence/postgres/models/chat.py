@@ -139,10 +139,6 @@ class AgentOperationORM(Base):
         UniqueConstraint("task_id", "operation_id", name="chat_operation_task_operation_unique"),
         UniqueConstraint("task_id", "tool_call_id", name="chat_operation_task_tool_call_unique"),
         CheckConstraint(
-            "risk IN ('read', 'draft', 'write', 'unknown')",
-            name="chat_operation_risk_valid",
-        ),
-        CheckConstraint(
             "status IN ('requested', 'approval_required', 'approved', 'running', "
             "'succeeded', 'failed', 'rejected', 'needs_reconciliation')",
             name="chat_operation_status_valid",
@@ -177,7 +173,6 @@ class AgentOperationORM(Base):
     decision_basis: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default="registry"
     )
-    risk: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     result: Mapped[dict[str, Any] | None] = mapped_column(_JSON_DOCUMENT, nullable=True)

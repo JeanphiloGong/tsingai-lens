@@ -51,6 +51,8 @@ class TaskExecutionContext:
     task_id: str
     conversation_id: str | None
     workspace_id: str
+    permission_mode: str
+    permission_revision: int
     work_item_id: str | None
     work_item_revision: int | None
     stage: str | None
@@ -69,6 +71,8 @@ class ResearchTaskRecord:
     work_item_id: str
     work_item_revision: int
     workspace_id: str
+    permission_mode: str
+    permission_revision: int
     stage: str
     action: str
     status: str
@@ -256,8 +260,24 @@ class AgentTaskRepository:
         task_id: str,
         conversation_id: str,
         trigger_message_id: str,
+        user_id: str,
         model_connection_id: str | None = None,
     ) -> None:
+        statement = (
+            select(WorkspaceORM.agent_permission_mode, WorkspaceORM.agent_permission_revision)
+            .join(ConversationORM, ConversationORM.workspace_id == WorkspaceORM.workspace_id)
+            .where(
+                ConversationORM.conversation_id == conversation_id,
+                ConversationORM.user_id == user_id,
+                WorkspaceORM.owner_user_id == user_id,
+                ConversationORM.deleted_at.is_(None),
+            )
+            .with_for_update(read=True, of=WorkspaceORM)
+        )
+        policy = (await db.execute(statement)).one_or_none()
+        if policy is None:
+            raise TaskNotFound("task conversation not found")
+        permission_mode, permission_revision = policy
         now = _now()
         db.add(
             AgentTaskORM(
@@ -266,6 +286,8 @@ class AgentTaskRepository:
                 trigger_kind="user_message",
                 trigger_message_id=trigger_message_id,
                 status="accepted",
+                permission_mode=permission_mode,
+                permission_revision=permission_revision,
                 checkpoint_revision=0,
                 checkpoint={},
                 model_connection_id=model_connection_id,
@@ -283,17 +305,28 @@ class AgentTaskRepository:
         work_item_revision: int,
         stage: str,
         action: str,
+        user_id: str,
         model_connection_id: str | None = None,
         initial_message: dict[str, Any] | None = None,
         initial_checkpoint: dict[str, Any] | None = None,
     ) -> None:
-        work_item = await db.scalar(
-            select(WorkItemORM)
-            .where(WorkItemORM.work_item_id == work_item_id)
+        statement = (
+            select(
+                WorkItemORM,
+                WorkspaceORM.agent_permission_mode,
+                WorkspaceORM.agent_permission_revision,
+            )
+            .join(WorkspaceORM, WorkspaceORM.workspace_id == WorkItemORM.workspace_id)
+            .where(
+                WorkItemORM.work_item_id == work_item_id,
+                WorkspaceORM.owner_user_id == user_id,
+            )
             .with_for_update()
         )
-        if work_item is None:
+        row = (await db.execute(statement)).one_or_none()
+        if row is None:
             raise TaskNotFound("task work item not found")
+        work_item, permission_mode, permission_revision = row
         if work_item.status != "active" or work_item.revision != work_item_revision:
             raise TaskResumeConflict("research Work Item revision is not executable")
         if work_item.current_stage != stage:
@@ -311,6 +344,8 @@ class AgentTaskRepository:
                 trigger_kind="research_stage",
                 trigger_message_id=None,
                 status="accepted",
+                permission_mode=permission_mode,
+                permission_revision=permission_revision,
                 checkpoint_revision=0,
                 checkpoint=checkpoint,
                 model_connection_id=model_connection_id,
@@ -391,6 +426,8 @@ class AgentTaskRepository:
                 work_item_id=association.work_item_id,
                 work_item_revision=association.work_item_revision,
                 workspace_id=workspace_id,
+                permission_mode=task.permission_mode,
+                permission_revision=task.permission_revision,
                 stage=association.stage,
                 action=association.action,
                 status=task.status,
@@ -462,6 +499,8 @@ class AgentTaskRepository:
                 task_id=record.task_id,
                 conversation_id=None,
                 workspace_id=record.workspace_id,
+                permission_mode=record.permission_mode,
+                permission_revision=record.permission_revision,
                 work_item_id=record.work_item_id,
                 work_item_revision=record.work_item_revision,
                 stage=record.stage,
@@ -521,6 +560,8 @@ class AgentTaskRepository:
                 task_id=task.task_id,
                 conversation_id=task.session_id,
                 workspace_id=workspace_id,
+                permission_mode=task.permission_mode,
+                permission_revision=task.permission_revision,
                 work_item_id=None,
                 work_item_revision=None,
                 stage=None,
@@ -616,6 +657,8 @@ class AgentTaskRepository:
                 "trigger_message_id": task.trigger_message_id,
                 "final_message_id": task.final_message_id,
                 "status": task.status,
+                "permission_mode": task.permission_mode,
+                "permission_revision": task.permission_revision,
                 "error_code": task.checkpoint.get("error_code"),
                 "checkpoint_revision": task.checkpoint_revision,
                 **({"operations": task.checkpoint.get("operations", [])} if include_operations else {}),
@@ -914,6 +957,8 @@ class AgentTaskRepository:
             "trigger_message_id": task.trigger_message_id,
             "final_message_id": task.final_message_id,
             "status": task.status,
+            "permission_mode": task.permission_mode,
+            "permission_revision": task.permission_revision,
             "error_code": task.checkpoint.get("error_code"),
             "checkpoint_revision": task.checkpoint_revision,
             "active_operation_id": active_operation_id,

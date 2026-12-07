@@ -62,6 +62,14 @@ class AgentTaskORM(Base):
         ),
         CheckConstraint("checkpoint_revision >= 0", name="chat_task_checkpoint_revision_valid"),
         CheckConstraint(
+            "permission_mode IN ('auto', 'confirm', 'read_only')",
+            name="agent_task_permission_mode_valid",
+        ),
+        CheckConstraint(
+            "permission_revision >= 1",
+            name="agent_task_permission_revision_valid",
+        ),
+        CheckConstraint(
             "trigger_kind NOT IN ('user_message', 'retry') OR trigger_message_id IS NOT NULL",
             name="chat_task_trigger_message_required",
         ),
@@ -100,6 +108,12 @@ class AgentTaskORM(Base):
     final_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     checkpoint_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
+    permission_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="auto", server_default="auto"
+    )
+    permission_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=1, server_default="1"
+    )
     checkpoint_revision: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0, server_default="0"
     )

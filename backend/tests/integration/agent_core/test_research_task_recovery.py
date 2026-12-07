@@ -80,6 +80,7 @@ async def test_research_task_recovery_reuses_operation(
             work_item_revision=0,
             stage="discovering_objectives",
             action="discover_candidates",
+            user_id=owner["user_id"],
         )
 
     operation = Operation(

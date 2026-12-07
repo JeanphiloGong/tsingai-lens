@@ -251,9 +251,10 @@ policy endpoints return and update the owner-scoped default mode (`auto`,
 `confirm`, or `read_only`) with an optimistic `revision`. An update must carry
 the revision last read by the owner. A stale revision returns business code
 `200204` with `data.code=workspace_permission_policy_conflict`; a different
-owner receives the existing hidden-resource response. The policy is persisted
-on the Workspace and will be snapshotted onto new Agent Tasks in the next
-runtime version.
+owner receives the existing hidden-resource response. Each new Conversation or
+Research Task records the Workspace mode and revision at acceptance. Resuming a
+Task loads its stored snapshot. Migration `20261213_0125` initializes older Tasks
+from their Workspace policy at migration time and preserves their approval status.
 
 Conversation-level permission-setting endpoints remain retired. Answer ratings
 are saved in `chat_message_feedback`. The former analysis, case, dataset, and

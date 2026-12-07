@@ -72,6 +72,7 @@ class ConversationService:
                 task_id=task_id,
                 conversation_id=conversation_id,
                 trigger_message_id=message_id,
+                user_id=user_id,
                 model_connection_id=model_connection_id,
             )
             await self.repository.select_new_task(db, conversation_id, task_id)
@@ -120,6 +121,7 @@ class ConversationService:
                 work_item_revision=timeline.revision,
                 stage=timeline.stage,
                 action="timeline_message",
+                user_id=user_id,
                 initial_message={
                     "message_id": message_id,
                     "conversation_id": timeline.conversation_id,
@@ -149,6 +151,7 @@ class ConversationService:
                 task_id=task_id,
                 conversation_id=conversation_id,
                 trigger_message_id=message_id,
+                user_id=user_id,
                 model_connection_id=model_connection_id,
             )
             await self.repository.select_new_task(db, conversation_id, task_id)
@@ -199,6 +202,7 @@ class ConversationService:
                 task_id=task_id,
                 conversation_id=conversation_id,
                 trigger_message_id=edited_id,
+                user_id=user_id,
                 model_connection_id=model_connection_id,
             )
             await self.repository.select_new_task(db, conversation_id, task_id)

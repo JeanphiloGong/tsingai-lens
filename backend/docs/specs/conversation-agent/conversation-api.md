@@ -372,9 +372,9 @@ Request body:
 | `message` | string | yes | 1-40000 characters, stored after trimming |
 | `source_contexts` | object[] | no | Validated source context, default `[]` |
 | `model_connection_id` | string / null | no | Model connection binding |
-| `permission_mode` | string | no | `read_only`, `confirm`, or `auto`, default `confirm` |
 
-The transaction saves the user Message before creating the `agent_tasks` record.
+The transaction saves the user Message and creates the Task with the current
+Workspace permission mode and policy revision.
 When the Conversation has no title, the same transaction stores the first line of
 the accepted question as its initial navigation title, truncated to 160 characters.
 After the Task commits, the caller explicitly invokes the Agent direct execution

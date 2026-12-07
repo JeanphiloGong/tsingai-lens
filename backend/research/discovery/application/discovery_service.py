@@ -105,6 +105,7 @@ async def start_objective_discovery(
                 work_item_revision=detail.revision,
                 stage="discovering_objectives",
                 action="discover_objectives",
+                user_id=user_id,
                 initial_checkpoint={
                     "research_state": {
                         "stage": "discovering_objectives",

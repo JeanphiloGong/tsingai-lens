@@ -29,7 +29,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import URL
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "20261212_0124"
+HEAD_REVISION = "20261213_0125"
 IDENTITY_REVISION = "20261104_0099"
 # Keep historical rollback cases before the irreversible PostgreSQL identity cutover.
 PRE_IDENTITY_REVISION = "20261102_0098"
@@ -1737,3 +1737,42 @@ def test_external_identity_cutover_preserves_collection_owner_and_requires_resto
         assert MigrationContext.configure(connection).get_current_revision() == IDENTITY_REVISION
         with pytest.raises(RuntimeError, match="restore the pre-cutover database backup"):
             command.downgrade(config, PRE_IDENTITY_REVISION)
+
+
+@pytest.mark.parametrize("postgres_sync_engine", ["20261212_0124"], indirect=True)
+def test_task_policy_migration_preserves_pending_tasks(postgres_sync_engine) -> None:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    with postgres_sync_engine.begin() as db:
+        config.attributes["connection"] = db
+        db.exec_driver_sql("""
+            INSERT INTO workspaces
+                (workspace_id, owner_user_id, name, status, created_at, updated_at,
+                 agent_permission_mode, agent_permission_revision)
+            VALUES ('papers', 'owner', 'Papers', 'idle', now(), now(), 'confirm', 4),
+                   ('lab', 'owner', 'Lab', 'idle', now(), now(), 'read_only', 2);
+            INSERT INTO chat_conversations
+                (conversation_id, workspace_id, user_id, created_at, updated_at)
+            VALUES ('thread', 'papers', 'owner', now(), now());
+            INSERT INTO research_work_items
+                (work_item_id, workspace_id, kind, title, status, current_stage, document_ids)
+            VALUES ('item', 'lab', 'objective_research', 'Annealing', 'active', 'defining_scope', '[]');
+            INSERT INTO agent_tasks
+                (task_id, session_id, work_item_id, work_item_revision, trigger_kind,
+                 status, checkpoint_revision, started_at, updated_at)
+            VALUES ('chat-task', 'thread', NULL, NULL, 'system', 'approval_required', 5, now(), now()),
+                   ('research-task', NULL, 'item', 0, 'research_stage', 'accepted', 0, now(), now())
+        """)
+        command.upgrade(config, "20261213_0125")
+        assert db.exec_driver_sql("""
+            SELECT task_id, permission_mode, permission_revision, status, checkpoint_revision
+            FROM agent_tasks ORDER BY task_id
+        """).all() == [
+            ("chat-task", "confirm", 4, "approval_required", 5),
+            ("research-task", "read_only", 2, "accepted", 0),
+        ]
+
+        command.downgrade(config, "20261212_0124")
+        columns = {c["name"] for c in inspect(db).get_columns("agent_tasks")}
+        assert {"permission_mode", "permission_revision"}.isdisjoint(columns)
+        assert db.exec_driver_sql("SELECT count(*) FROM agent_tasks").scalar_one() == 2
+        command.upgrade(config, "20261213_0125")

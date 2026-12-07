@@ -224,6 +224,7 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
                 work_item_revision=0,
                 stage="discovering_objectives",
                 action="discover_candidates",
+                user_id="owner",
             )
 
         record = await task_repository.load_research_for_execution(
@@ -265,6 +266,7 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
                     work_item_revision=0,
                     stage="discovering_objectives",
                     action="retry_discovery",
+                    user_id="owner",
                 )
 
     asyncio.run(check())
@@ -289,6 +291,7 @@ def test_stage_commit_records_revision_lineage(workspaces) -> None:
                 work_item_revision=0,
                     stage="discovering_objectives",
                 action="discover_candidates",
+                user_id="owner",
             )
             await db.execute(
                 update(AgentTaskORM)

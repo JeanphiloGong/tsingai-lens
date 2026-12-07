@@ -59,6 +59,7 @@ def test_completed_experiment_task_commits_work_item_revision(paper_experiment_w
                 work_item_revision=0,
                 stage="reconstructing_experiments",
                 action="reconstruct_experiments",
+                user_id="owner",
             )
             await db.execute(
                 update(AgentTaskORM)

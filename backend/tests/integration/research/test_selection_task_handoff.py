@@ -227,6 +227,7 @@ async def test_selection_task_materializes_and_replays(
             work_item_revision=0,
             stage="selecting_experiments",
             action="select_objective_experiments",
+            user_id="selection-owner",
             initial_checkpoint={
                 "research_state": {
                     "objective_snapshot": {"analysis_version": 1},

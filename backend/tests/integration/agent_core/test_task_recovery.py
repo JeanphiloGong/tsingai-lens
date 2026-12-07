@@ -83,6 +83,7 @@ async def test_recovery_reuses_committed_operation(
             task_id="agent-v3-task",
             conversation_id="agent-v3-conversation",
             trigger_message_id="agent-v3-question",
+            user_id=owner["user_id"],
         )
 
     operation = Operation(

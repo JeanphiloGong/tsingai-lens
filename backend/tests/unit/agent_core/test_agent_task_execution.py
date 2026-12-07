@@ -31,6 +31,8 @@ class FakeTaskRepository:
             task_id=task_id,
             conversation_id="conversation-1",
             workspace_id="workspace-1",
+            permission_mode="auto",
+            permission_revision=1,
             work_item_id=None,
             work_item_revision=None,
             stage=None,

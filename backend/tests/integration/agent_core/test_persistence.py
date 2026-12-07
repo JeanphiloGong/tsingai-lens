@@ -61,6 +61,7 @@ async def test_task_checkpoint_and_bundle_persist_atomically(
             task_id="agent-v2-task",
             conversation_id="agent-v2-conversation",
             trigger_message_id="agent-v2-question",
+            user_id=owner["user_id"],
         )
 
     context = await repository.load_for_execution(
@@ -241,6 +242,7 @@ async def test_transcript_constraint_rolls_back_operation_and_checkpoint(
             task_id="agent-v1-rollback-task",
             conversation_id="agent-v1-rollback-conversation",
             trigger_message_id="agent-v1-rollback-question",
+            user_id=owner["user_id"],
         )
 
     with pytest.raises(IntegrityError):

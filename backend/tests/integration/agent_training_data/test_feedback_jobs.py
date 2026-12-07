@@ -58,6 +58,7 @@ async def test_feedback_changes_enqueue_ordered_jobs(
             task_id="training-feedback-task",
             conversation_id="training-feedback-conversation",
             trigger_message_id="training-feedback-question",
+            user_id=owner["user_id"],
         )
     await repository.write_checkpoint_bundle(
         task_id="training-feedback-task",

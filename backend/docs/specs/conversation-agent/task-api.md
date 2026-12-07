@@ -23,6 +23,8 @@ consumers.
   "trigger_message_id":"msg_07",
   "final_message_id":null,
   "status":"approval_required",
+  "permission_mode":"auto",
+  "permission_revision":3,
   "checkpoint_revision":4,
   "active_operation_id":"op_03",
   "active_operation":{

@@ -32,6 +32,8 @@ class TaskResponse(BaseModel):
     trigger_message_id: str | None
     final_message_id: str | None
     status: TaskStatus
+    permission_mode: Literal["auto", "confirm", "read_only"]
+    permission_revision: int
     checkpoint_revision: int
     error_code: str | None = None
     active_operation_id: str | None

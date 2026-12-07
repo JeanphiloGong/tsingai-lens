@@ -297,6 +297,7 @@ async def test_finding_task_materializes_and_replays(
             work_item_revision=1,
             stage="synthesizing_findings",
             action="synthesize_findings",
+            user_id="finding-owner",
             initial_checkpoint={
                 "research_state": {
                     "objective_snapshot": {"analysis_version": 1},

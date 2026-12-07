@@ -436,6 +436,7 @@ class ResearchTaskExecution:
                 work_item_revision=expected_revision,
                 stage=item.current_stage,
                 action=action,
+                user_id=user_id,
                 initial_message={
                     "message_id": f"msg_{uuid4().hex}",
                     "created_at": datetime.now(UTC).isoformat(),

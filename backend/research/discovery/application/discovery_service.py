@@ -74,6 +74,7 @@ async def start_objective_discovery(
 ) -> WorkItemDetail:
     """Create a workspace-analysis Work Item and start its discovery Task."""
     await workspace_service.get_workspace_for_user(workspace_id, user_id)
+    document_ids = tuple(sorted(document_ids))
     document_inputs = await input_service.resolve_prepared_document_inputs(
         workspace_id,
         document_ids,

@@ -47,6 +47,25 @@ export type SftSummary = {
 	exportable_count: number;
 };
 
+export type SftCandidateDetail = SftCandidate & {
+	processing_state: 'processed' | 'failed';
+	messages: Array<{
+		message_id: string;
+		role: 'user' | 'assistant';
+		content: string;
+		created_at: string;
+	}>;
+	operations: Array<{
+		operation_id: string;
+		name: string;
+		status: string;
+		summary: string | null;
+		safe_output: string | null;
+		artifacts: Array<Record<string, unknown>>;
+	}>;
+	citations: Array<Record<string, unknown>>;
+};
+
 export async function listSftCandidates(
 	filters: SftCandidateFilters = {}
 ): Promise<SftCandidatePage> {
@@ -59,6 +78,12 @@ export async function listSftCandidates(
 	for (const taskFamily of filters.task_families ?? []) params.append('task_families', taskFamily);
 	if (filters.status) params.set('status', filters.status);
 	return requestJson(`/sft/candidates?${params.toString()}`) as Promise<SftCandidatePage>;
+}
+
+export async function readSftCandidate(candidateId: string): Promise<SftCandidateDetail> {
+	return requestJson(
+		`/sft/candidates/${encodeURIComponent(candidateId)}`
+	) as Promise<SftCandidateDetail>;
 }
 
 export async function createSftExport(filters: SftCandidateFilters = {}): Promise<SftExport> {

@@ -1,19 +1,24 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { tick } from 'svelte';
 	import { errorMessage } from '../_shared/api';
 	import {
 		createSftExport,
 		downloadSftExport,
 		listSftCandidates,
+		readSftCandidate,
 		type SftCandidate,
-		type SftCandidateFilters
+		type SftCandidateDetail,
+		type SftCandidateFilters,
+		type SftSummary
 	} from '../_shared/trainingData';
 	import { t } from '../_shared/i18n';
 	import { permissionState } from '../_shared/permissions';
 
 	const PAGE_SIZE = 25;
 	let candidates: SftCandidate[] = [];
+	let summary: SftSummary | null = null;
 	let totalCount = 0;
 	let offset = 0;
 	let loading = false;
@@ -22,11 +27,17 @@
 	let completedTo = '';
 	let taskFamily = '';
 	let status: SftCandidateFilters['status'] | '' = '';
-	let requestToken = 0;
+	let listRequestToken = 0;
+	let detailRequestToken = 0;
 	let exporting = false;
 	let exportError = '';
 	let hasLoaded = false;
 	let accessRedirected = false;
+	let selectedCandidateId: string | null = null;
+	let selectedCandidate: SftCandidateDetail | null = null;
+	let detailLoading = false;
+	let detailError = '';
+	let detailCloseButton: HTMLButtonElement | undefined;
 
 	$: permissionsReady = $permissionState.status !== 'loading';
 	$: canReadDataset =
@@ -66,32 +77,93 @@
 
 	async function loadCandidates() {
 		if (!canReadDataset) return;
-		const token = ++requestToken;
+		const token = ++listRequestToken;
 		loading = true;
 		error = '';
 		try {
 			const result = await listSftCandidates(filters());
-			if (token !== requestToken) return;
+			if (token !== listRequestToken) return;
 			candidates = result.items;
+			summary = result.summary;
 			totalCount = result.total_count;
 			offset = result.offset;
 		} catch (err) {
-			if (token === requestToken) {
+			if (token === listRequestToken) {
 				candidates = [];
+				summary = null;
 				totalCount = 0;
 				error = errorMessage(err);
 			}
 		} finally {
-			if (token === requestToken) loading = false;
+			if (token === listRequestToken) loading = false;
 		}
 	}
 
+	async function openCandidate(candidateId: string) {
+		if (!candidateId.trim()) return;
+		const token = ++detailRequestToken;
+		selectedCandidateId = candidateId;
+		selectedCandidate = null;
+		detailLoading = true;
+		detailError = '';
+		await tick();
+		if (token !== detailRequestToken) return;
+		detailCloseButton?.focus();
+		try {
+			const detail = await readSftCandidate(candidateId);
+			if (token !== detailRequestToken) return;
+			selectedCandidate = detail;
+		} catch (err) {
+			if (token === detailRequestToken) detailError = errorMessage(err);
+		} finally {
+			if (token === detailRequestToken) detailLoading = false;
+		}
+	}
+
+	function closeCandidate() {
+		detailRequestToken += 1;
+		selectedCandidateId = null;
+		selectedCandidate = null;
+		detailLoading = false;
+		detailError = '';
+	}
+
+	function retryCandidate() {
+		if (selectedCandidateId) void openCandidate(selectedCandidateId);
+	}
+
+	function handleCandidateKeydown(event: KeyboardEvent, candidateId: string) {
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+		event.preventDefault();
+		void openCandidate(candidateId);
+	}
+
+	function handleWindowKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && selectedCandidateId) closeCandidate();
+	}
+
+	function artifactText(artifact: Record<string, unknown>, key: string) {
+		const value = artifact[key];
+		return typeof value === 'string' ? value : '';
+	}
+
+	function citationText(citation: Record<string, unknown>, key: string) {
+		const value = citation[key];
+		return typeof value === 'string' ? value : '';
+	}
+
+	function artifactHref(value: string) {
+		return value.startsWith('/api/') ? value : resolve(value as `/workspaces/${string}`);
+	}
+
 	function applyFilters() {
+		closeCandidate();
 		offset = 0;
 		void loadCandidates();
 	}
 
 	function clearFilters() {
+		closeCandidate();
 		completedFrom = '';
 		completedTo = '';
 		taskFamily = '';
@@ -115,12 +187,14 @@
 
 	function previousPage() {
 		if (!hasPrevious || loading) return;
+		closeCandidate();
 		offset = Math.max(0, offset - PAGE_SIZE);
 		void loadCandidates();
 	}
 
 	function nextPage() {
 		if (!hasNext || loading) return;
+		closeCandidate();
 		offset += PAGE_SIZE;
 		void loadCandidates();
 	}
@@ -145,6 +219,8 @@
 </script>
 
 <svelte:head><title>{$t('workspace.dataset.title')}</title></svelte:head>
+
+<svelte:window on:keydown={handleWindowKeydown} />
 
 {#if !permissionsReady}
 	<section class="dataset-access-state" aria-live="polite">
@@ -179,14 +255,22 @@
 			</button>
 		</div>
 	</header>
-	<div class="dataset-summary">
+	<div class="dataset-summary" aria-label={$t('workspace.dataset.summaryLabel')}>
 		<div>
-			<span>{$t('workspace.dataset.totalCandidates')}</span>
-			<strong>{totalCount}</strong>
+			<span>{$t('workspace.dataset.waiting')}</span>
+			<strong>{summary?.waiting_count ?? '—'}</strong>
 		</div>
 		<div>
-			<span>{$t('workspace.dataset.pageSummary')}</span>
-			<strong>{pageStart}–{pageEnd}</strong>
+			<span>{$t('workspace.dataset.processed')}</span>
+			<strong>{summary?.processed_count ?? '—'}</strong>
+		</div>
+		<div>
+			<span>{$t('workspace.dataset.failed')}</span>
+			<strong>{summary?.failed_count ?? '—'}</strong>
+		</div>
+		<div>
+			<span>{$t('workspace.dataset.exportable')}</span>
+			<strong>{summary?.exportable_count ?? '—'}</strong>
 		</div>
 	</div>
 	{#if exportError}<div class="status status--error" role="alert">{exportError}</div>{/if}
@@ -249,7 +333,16 @@
 				</thead>
 				<tbody>
 					{#each candidates as candidate (candidate.candidate_id)}
-						<tr>
+						<tr
+							class="candidate-row"
+							class:selected={selectedCandidateId === candidate.candidate_id}
+							role="button"
+							tabindex="0"
+							aria-expanded={selectedCandidateId === candidate.candidate_id}
+							aria-label={`${candidate.candidate_id} · ${$t('workspace.dataset.openDetails')}`}
+							on:click={() => void openCandidate(candidate.candidate_id)}
+							on:keydown={(event) => handleCandidateKeydown(event, candidate.candidate_id)}
+						>
 							<td
 								><time datetime={candidate.completed_at}>{formatDate(candidate.completed_at)}</time
 								></td
@@ -294,6 +387,146 @@
 		</div>
 	</footer>
 </section>
+{/if}
+
+{#if selectedCandidateId}
+	<button
+		class="drawer-backdrop"
+		type="button"
+		aria-label={$t('workspace.dataset.closeDetails')}
+		on:click={closeCandidate}
+	></button>
+	<dialog
+		open
+		class="candidate-drawer"
+		aria-modal="true"
+		aria-labelledby="candidate-drawer-title"
+		aria-busy={detailLoading}
+	>
+		<header class="drawer-header">
+			<div>
+				<p class="eyebrow">{$t('workspace.dataset.detailsEyebrow')}</p>
+				<h2 id="candidate-drawer-title">
+					{selectedCandidate?.candidate_id ?? selectedCandidateId}
+				</h2>
+			</div>
+			<button
+				class="btn btn--ghost btn--small"
+				type="button"
+				bind:this={detailCloseButton}
+				on:click={closeCandidate}
+			>
+				{$t('workspace.dataset.closeDetails')}
+			</button>
+		</header>
+
+		{#if detailLoading}
+			<div class="drawer-state" role="status">
+				<span class="drawer-spinner" aria-hidden="true"></span>
+				<p>{$t('workspace.dataset.detailsLoading')}</p>
+			</div>
+		{:else if detailError}
+			<div class="drawer-state drawer-state--error" role="alert">
+				<p>{$t('workspace.dataset.detailsError')}</p>
+				<small>{detailError}</small>
+				<button class="btn btn--primary btn--small" type="button" on:click={retryCandidate}>
+					{$t('workspace.dataset.retryDetails')}
+				</button>
+			</div>
+		{:else if selectedCandidate}
+			<div class="drawer-content">
+				<section class="detail-section" aria-labelledby="candidate-messages-title">
+					<div class="detail-section-heading">
+						<h3 id="candidate-messages-title">{$t('workspace.dataset.messages')}</h3>
+						<span>{selectedCandidate.processing_state}</span>
+					</div>
+					{#if selectedCandidate.messages.length}
+						<div class="detail-messages">
+							{#each selectedCandidate.messages as message (message.message_id)}
+								<article class:detail-message--assistant={message.role === 'assistant'} class="detail-message">
+									<div class="detail-message-meta">
+										<strong>{message.role}</strong>
+										<time datetime={message.created_at}>{formatDate(message.created_at)}</time>
+									</div>
+									<p>{message.content}</p>
+								</article>
+							{/each}
+						</div>
+					{:else}
+						<p class="detail-muted">{$t('workspace.dataset.noMessages')}</p>
+					{/if}
+				</section>
+
+				<section class="detail-section" aria-labelledby="candidate-operations-title">
+					<div class="detail-section-heading">
+						<h3 id="candidate-operations-title">{$t('workspace.dataset.operations')}</h3>
+						<span>{selectedCandidate.operations.length}</span>
+					</div>
+					{#if selectedCandidate.operations.length}
+						<div class="detail-operations">
+							{#each selectedCandidate.operations as operation (operation.operation_id)}
+								<details class="detail-operation">
+									<summary>
+										<strong>{operation.name}</strong>
+										<span class:operation-failed={operation.status === 'failed'}>{operation.status}</span>
+									</summary>
+									{#if operation.summary}<p>{operation.summary}</p>{/if}
+									{#if operation.safe_output}<p class="operation-output">{operation.safe_output}</p>{/if}
+									{#if operation.artifacts.length}
+										<ul class="operation-artifacts">
+											{#each operation.artifacts as artifact (String(artifact.artifact_id))}
+												<li>
+													{#if typeof artifact.href === 'string'}
+														<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Backend validates this internal artifact URL. -->
+														<a href={artifactHref(artifact.href)}>
+															{artifactText(artifact, 'title') || artifactText(artifact, 'kind') || $t('workspace.dataset.artifact')}
+														</a>
+													{:else}
+														<span>{artifactText(artifact, 'title') || artifactText(artifact, 'kind') || $t('workspace.dataset.artifact')}</span>
+													{/if}
+												</li>
+											{/each}
+										</ul>
+									{/if}
+								</details>
+							{/each}
+						</div>
+					{:else}
+						<p class="detail-muted">{$t('workspace.dataset.noOperations')}</p>
+					{/if}
+				</section>
+
+				<section class="detail-section" aria-labelledby="candidate-citations-title">
+					<div class="detail-section-heading">
+						<h3 id="candidate-citations-title">{$t('workspace.dataset.citations')}</h3>
+						<span>{selectedCandidate.citations.length}</span>
+					</div>
+					{#if selectedCandidate.citations.length}
+						<ul class="citation-list">
+							{#each selectedCandidate.citations as citation, index (String(citation.source_ref ?? index))}
+								<li>
+									{#if citationText(citation, 'href')}
+																<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Backend validates this internal citation URL. -->
+										<a href={artifactHref(citationText(citation, 'href'))}>
+											{citationText(citation, 'document_title') || citationText(citation, 'source_ref') || `${$t('workspace.dataset.citation')} ${index + 1}`}
+										</a>
+									{:else}
+										<span>{citationText(citation, 'source_ref') || `${$t('workspace.dataset.citation')} ${index + 1}`}</span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{:else}
+						<p class="detail-muted">{$t('workspace.dataset.noCitations')}</p>
+					{/if}
+				</section>
+			</div>
+		{:else}
+			<div class="drawer-state" role="status">
+				<p>{$t('workspace.dataset.noDetails')}</p>
+			</div>
+		{/if}
+	</dialog>
 {/if}
 
 <style>
@@ -378,13 +611,13 @@
 		font-size: 16px;
 	}
 	.dataset-summary {
-		display: flex;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 12px;
 	}
 	.dataset-summary > div {
 		display: grid;
 		gap: 4px;
-		min-width: 150px;
 		padding: 14px 16px;
 		border: 1px solid var(--border-default);
 		border-radius: 14px;
@@ -475,6 +708,19 @@
 	tbody tr:last-child td {
 		border-bottom: 0;
 	}
+	.candidate-row {
+		cursor: pointer;
+		outline: none;
+		transition: background-color var(--motion-fast) var(--ease-standard);
+	}
+	.candidate-row:hover,
+	.candidate-row:focus-visible,
+	.candidate-row.selected {
+		background: color-mix(in srgb, var(--surface-accent, #e8f0f5) 45%, transparent);
+	}
+	.candidate-row:focus-visible {
+		box-shadow: inset var(--focus-ring, 0 0 0 2px var(--text-accent));
+	}
 	.value-chip {
 		display: block;
 		max-width: 260px;
@@ -515,6 +761,192 @@
 		display: flex;
 		gap: 8px;
 	}
+	.drawer-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 20;
+		border: 0;
+		background: rgb(15 23 32 / 24%);
+		cursor: pointer;
+	}
+	.candidate-drawer {
+		position: fixed;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 21;
+		display: flex;
+		width: min(480px, 100vw);
+		max-width: none;
+		margin: 0;
+		padding: 0;
+		flex-direction: column;
+		border: 0;
+		border-left: 1px solid var(--border-default);
+		background: var(--surface-default);
+		box-shadow: -18px 0 48px rgb(24 39 58 / 18%);
+		color: var(--text-primary);
+	}
+	.drawer-header {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 22px 24px;
+		border-bottom: 1px solid var(--border-default);
+		background: var(--surface-raised);
+	}
+	.drawer-header h2 {
+		margin-top: 6px;
+		font-size: 18px;
+		word-break: break-word;
+	}
+	.drawer-content {
+		display: grid;
+		gap: 24px;
+		overflow-y: auto;
+		padding: 22px 24px 36px;
+	}
+	.drawer-state {
+		display: grid;
+		justify-items: start;
+		gap: 12px;
+		padding: 32px 24px;
+		color: var(--text-secondary);
+	}
+	.drawer-state--error {
+		color: var(--text-danger, var(--text-primary));
+	}
+	.drawer-state small {
+		color: var(--text-secondary);
+		word-break: break-word;
+	}
+	.drawer-spinner {
+		width: 18px;
+		height: 18px;
+		border: 2px solid var(--border-default);
+		border-top-color: var(--text-accent);
+		border-radius: 50%;
+		animation: dataset-spin 700ms linear infinite;
+	}
+	.detail-section {
+		display: grid;
+		gap: 10px;
+	}
+	.detail-section-heading {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.detail-section-heading h3 {
+		font-size: 14px;
+	}
+	.detail-section-heading > span {
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
+	.detail-messages,
+	.detail-operations {
+		display: grid;
+		gap: 8px;
+	}
+	.detail-message {
+		display: grid;
+		gap: 8px;
+		padding: 12px 14px;
+		border: 1px solid var(--border-default);
+		border-radius: 10px;
+		background: var(--surface-raised);
+	}
+	.detail-message--assistant {
+		border-color: color-mix(in srgb, var(--text-accent) 28%, var(--border-default));
+		background: color-mix(in srgb, var(--surface-accent, #e8f0f5) 45%, var(--surface-raised));
+	}
+	.detail-message-meta {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 10px;
+		color: var(--text-secondary);
+		font-size: 11px;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+	}
+	.detail-message p,
+	.detail-operation p {
+		margin: 0;
+		white-space: pre-wrap;
+		word-break: break-word;
+		font-size: 13px;
+		line-height: 1.55;
+	}
+	.detail-operation {
+		border: 1px solid var(--border-default);
+		border-radius: 9px;
+		background: var(--surface-raised);
+	}
+	.detail-operation summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 10px 12px;
+		cursor: pointer;
+		font-size: 12px;
+	}
+	.detail-operation summary > span {
+		color: var(--text-success, var(--text-secondary));
+		font-size: 11px;
+		text-transform: uppercase;
+	}
+	.detail-operation summary > span.operation-failed {
+		color: var(--text-danger, var(--text-secondary));
+	}
+	.detail-operation > p,
+	.operation-artifacts {
+		margin: 0 12px 10px;
+	}
+	.operation-output {
+		padding-top: 8px;
+		border-top: 1px solid var(--border-default);
+		color: var(--text-secondary);
+	}
+	.operation-artifacts,
+	.citation-list {
+		display: grid;
+		gap: 6px;
+		padding-left: 18px;
+		font-size: 12px;
+	}
+	.operation-artifacts a,
+	.citation-list a {
+		color: var(--text-accent);
+		text-decoration: none;
+	}
+	.operation-artifacts a:hover,
+	.operation-artifacts a:focus-visible,
+	.citation-list a:hover,
+	.citation-list a:focus-visible {
+		text-decoration: underline;
+	}
+	.detail-muted {
+		margin: 0;
+		color: var(--text-secondary);
+		font-size: 13px;
+	}
+	@keyframes dataset-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.candidate-row,
+		.drawer-spinner {
+			animation: none;
+			transition: none;
+		}
+	}
 	@media (max-width: 720px) {
 		.page-heading,
 		.pagination {
@@ -528,13 +960,23 @@
 			white-space: normal;
 		}
 		.dataset-summary {
-			flex-direction: column;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 		.filter-actions {
 			width: 100%;
 		}
 		.filter-actions button {
 			flex: 1;
+		}
+		.drawer-header,
+		.drawer-content {
+			padding-left: 18px;
+			padding-right: 18px;
+		}
+	}
+	@media (max-width: 380px) {
+		.dataset-summary {
+			grid-template-columns: 1fr;
 		}
 	}
 </style>

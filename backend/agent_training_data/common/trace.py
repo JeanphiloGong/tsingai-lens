@@ -18,6 +18,7 @@ class CompletedTaskTrace:
     completed_at: datetime
     task_family: str | None
     origin: str
+    transcript: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)

@@ -16,8 +16,8 @@ _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 def redact_and_validate(trace: NormalizedTrace) -> RedactedCandidate:
     redactions: list[dict[str, str]] = []
     exclusions: list[dict[str, str]] = []
-    messages = tuple(_redact_value(item, redactions, "messages") for item in trace.messages)
-    tools = tuple(_redact_value(item, redactions, "tools") for item in trace.tools)
+    messages = tuple(redact_value(item, redactions, "messages") for item in trace.messages)
+    tools = tuple(redact_value(item, redactions, "tools") for item in trace.tools)
     citations = tuple(
         item for item in trace.citations if _valid_citation(item, exclusions)
     )
@@ -34,11 +34,11 @@ def redact_and_validate(trace: NormalizedTrace) -> RedactedCandidate:
     )
 
 
-def _redact_value(value: Any, redactions: list[dict[str, str]], path: str) -> Any:
+def redact_value(value: Any, redactions: list[dict[str, str]], path: str) -> Any:
     if isinstance(value, dict):
-        return {key: _redact_value(item, redactions, f"{path}.{key}") for key, item in value.items()}
+        return {key: redact_value(item, redactions, f"{path}.{key}") for key, item in value.items()}
     if isinstance(value, list):
-        return [_redact_value(item, redactions, f"{path}[{index}]") for index, item in enumerate(value)]
+        return [redact_value(item, redactions, f"{path}[{index}]") for index, item in enumerate(value)]
     if not isinstance(value, str):
         return value
     updated = _SECRET.sub("[REDACTED_SECRET]", value)

@@ -6,7 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_training_data.common.trace import CompletedTaskTrace
-from infra.persistence.postgres.models.chat import AgentOperationORM, AgentTaskORM
+from infra.persistence.postgres.models.chat import (
+    AgentOperationORM,
+    AgentTaskMessageORM,
+    AgentTaskORM,
+)
 from infra.persistence.postgres.models.conversation import MessageORM
 from infra.persistence.postgres.models.conversation import MessageFeedbackORM
 
@@ -83,6 +87,13 @@ class TrainingDataTraceRepository:
                 .order_by(AgentOperationORM.created_at, AgentOperationORM.operation_id)
             )
         ).all()
+        transcript_rows = (
+            await db.scalars(
+                select(AgentTaskMessageORM)
+                .where(AgentTaskMessageORM.task_id == task.task_id)
+                .order_by(AgentTaskMessageORM.sequence)
+            )
+        ).all()
         return CompletedTaskTrace(
             task_id=task.task_id,
             output_id=output_id,
@@ -117,6 +128,7 @@ class TrainingDataTraceRepository:
             completed_at=task.finished_at,
             task_family=task.trigger_kind,
             origin="conversation",
+            transcript=tuple(_transcript_item(row) for row in transcript_rows),
         )
 
     @staticmethod
@@ -144,7 +156,23 @@ class TrainingDataTraceRepository:
             completed_at=task.finished_at,
             task_family=task.trigger_kind,
             origin="research",
+            transcript=tuple(task.checkpoint.get("transcript") or ()),
         )
+
+
+def _transcript_item(row: AgentTaskMessageORM) -> dict[str, object]:
+    return {
+        "entry_id": row.entry_id,
+        "sequence": row.sequence,
+        "kind": row.kind,
+        "operation_id": row.operation_id,
+        "tool_name": row.tool_name,
+        "summary": row.summary,
+        "safe_output": row.safe_output,
+        "output_truncated": row.output_truncated,
+        "artifacts": row.artifacts or [],
+        "message_id": row.message_id,
+    }
 
 
 training_data_trace_repository = TrainingDataTraceRepository()

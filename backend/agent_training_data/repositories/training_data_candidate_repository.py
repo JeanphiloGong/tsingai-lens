@@ -4,10 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
+from typing import Any
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_training_data.common.redaction import redact_value
 from agent_training_data.common.trace import RedactedCandidate
+from agent_training_data.repositories.training_data_trace_repository import (
+    training_data_trace_repository,
+)
+from infra.persistence import database
 from infra.persistence.postgres.models.training_data import TrainingDataCandidateORM
 
 
@@ -17,7 +25,170 @@ class CandidateQueryPage:
     total_count: int
 
 
+@dataclass(frozen=True)
+class PublicOperation:
+    operation_id: str
+    name: str
+    status: str
+    summary: str | None
+    safe_output: str | None
+    artifacts: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class CandidateDetail:
+    candidate_id: str
+    task_id: str
+    output_id: str
+    task_family: str | None
+    completed_at: datetime
+    processing_state: str
+    split: str
+    feedback: tuple[dict[str, Any], ...]
+    annotation: dict[str, Any] | None
+    decision: dict[str, Any] | None
+    messages: tuple[dict[str, Any], ...]
+    operations: tuple[PublicOperation, ...]
+    citations: tuple[dict[str, Any], ...]
+
+
+_MAX_DETAIL_TEXT = 800
+_ALLOWED_ARTIFACT_KINDS = {"source", "table", "figure", "image", "text"}
+_ARTIFACT_TEXT_FIELDS = ("title", "summary", "alt", "heading_path", "caption")
+
+
+def _short(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = redact_value(value, [], "transcript")
+    value = " ".join(value.split())
+    return value if len(value) <= _MAX_DETAIL_TEXT else value[: _MAX_DETAIL_TEXT - 3] + "..."
+
+
+def _artifact_link(value: object) -> str | None:
+    if not isinstance(value, str) or not value.startswith(
+        ("/workspaces/", "/api/v1/workspaces/")
+    ):
+        return None
+    if redact_value(value, [], "transcript.artifact") != value:
+        return None
+    return value
+
+
+def _safe_artifacts(item: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    artifacts = item.get("artifacts")
+    if not isinstance(artifacts, list):
+        return ()
+    safe: list[dict[str, Any]] = []
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            continue
+        kind = artifact.get("kind")
+        artifact_id = artifact.get("artifact_id")
+        href = _artifact_link(artifact.get("href"))
+        if kind not in _ALLOWED_ARTIFACT_KINDS or not artifact_id or href is None:
+            continue
+        safe.append(
+            {
+                "artifact_id": str(artifact_id),
+                "kind": kind,
+                "href": href,
+                "image_url": _artifact_link(artifact.get("image_url")),
+                "page": redact_value(artifact.get("page"), [], "transcript.artifact.page"),
+                **{key: _short(artifact.get(key)) for key in _ARTIFACT_TEXT_FIELDS},
+            }
+        )
+    return tuple(safe)
+
+
+def _public_operation(entry: dict[str, Any]) -> PublicOperation:
+    return PublicOperation(
+        operation_id=str(entry.get("operation_id") or ""),
+        name=str(entry.get("tool_name") or ""),
+        status="failed" if entry.get("kind") == "error" else "succeeded",
+        summary=_short(entry.get("summary")),
+        safe_output=_short(entry.get("safe_output")),
+        artifacts=_safe_artifacts(entry),
+    )
+
+
+def _public_messages(payload: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    messages = payload.get("messages")
+    if not isinstance(messages, (list, tuple)):
+        return ()
+    return tuple(
+        {
+            "message_id": str(item.get("message_id") or ""),
+            "role": str(item.get("role") or ""),
+            "content": _short(item.get("content")) or "",
+            "created_at": item.get("created_at"),
+        }
+        for item in messages
+        if isinstance(item, dict) and item.get("role") in {"user", "assistant"}
+    )
+
+
+def _public_citations(payload: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    citations = payload.get("citations")
+    if not isinstance(citations, (list, tuple)):
+        return ()
+    return tuple(
+        dict(item)
+        for item in citations
+        if isinstance(item, dict) and item.get("document_id") and item.get("source_ref")
+    )
+
+
+def _split_for_task(task_id: str) -> str:
+    bucket = int.from_bytes(sha256(task_id.encode("utf-8")).digest()[:4], "big") % 100
+    if bucket < 10:
+        return "test"
+    if bucket < 20:
+        return "validation"
+    return "train"
+
+
 class TrainingDataCandidateRepository:
+    async def read_detail(self, *, candidate_id: str) -> CandidateDetail | None:
+        async with database.AsyncSessionLocal() as db:
+            candidate = await db.scalar(
+                select(TrainingDataCandidateORM).where(
+                    TrainingDataCandidateORM.candidate_id == candidate_id
+                )
+            )
+            if candidate is None:
+                return None
+            trace = await training_data_trace_repository.load_completed_output(
+                db,
+                task_id=candidate.task_id,
+                output_id=candidate.output_id,
+            )
+            if trace is None:
+                return None
+            operations = tuple(
+                _public_operation(entry)
+                for entry in trace.transcript
+                if entry.get("kind") in {"tool_result", "error"}
+                and entry.get("operation_id")
+            )
+            payload = candidate.normalized_payload
+            return CandidateDetail(
+                candidate_id=candidate.candidate_id,
+                task_id=candidate.task_id,
+                output_id=candidate.output_id,
+                task_family=candidate.task_family,
+                completed_at=candidate.completed_at,
+                processing_state=(
+                    "processed" if candidate.status != "failed" else "failed"
+                ),
+                split=_split_for_task(candidate.task_id),
+                feedback=tuple(candidate.feedback or ()),
+                annotation=candidate.annotation,
+                decision=candidate.decision,
+                messages=_public_messages(payload),
+                operations=operations,
+                citations=_public_citations(payload),
+            )
     async def list_all(
         self,
         db: AsyncSession,
@@ -165,4 +336,10 @@ class TrainingDataCandidateRepository:
 
 training_data_candidate_repository = TrainingDataCandidateRepository()
 
-__all__ = ["TrainingDataCandidateRepository", "training_data_candidate_repository"]
+__all__ = [
+    "CandidateDetail",
+    "CandidateQueryPage",
+    "PublicOperation",
+    "TrainingDataCandidateRepository",
+    "training_data_candidate_repository",
+]

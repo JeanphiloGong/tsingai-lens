@@ -14,6 +14,9 @@ from fastapi.responses import StreamingResponse
 from infra.persistence.database import AsyncSessionLocal
 from infra.persistence.file import object_store
 from pydantic import BaseModel, ConfigDict
+from agent_training_data.repositories.training_data_candidate_repository import (
+    training_data_candidate_repository,
+)
 from agent_training_data.repositories.sft_export_repository import sft_export_repository
 from http_api.response import ApiResponse, make_api_response
 
@@ -47,6 +50,31 @@ class SftCandidateListResponse(BaseModel):
     total_count: int
     offset: int
     limit: int
+
+
+class SftOperationDetail(BaseModel):
+    operation_id: str
+    name: str
+    status: str
+    summary: str | None
+    safe_output: str | None
+    artifacts: list[dict]
+
+
+class SftCandidateDetailResponse(BaseModel):
+    candidate_id: str
+    task_id: str
+    output_id: str
+    task_family: str | None
+    completed_at: datetime
+    processing_state: str
+    split: str
+    feedback: list[dict]
+    annotation: dict | None
+    decision: dict | None
+    messages: list[dict]
+    operations: list[SftOperationDetail]
+    citations: list[dict]
 
 
 class SftExportRequest(BaseModel):
@@ -136,6 +164,51 @@ async def list_sft_candidates(
             total_count=result.page.total_count,
             offset=offset,
             limit=limit,
+        )
+    )
+
+
+@router.get(
+    "/sft/candidates/{candidate_id}",
+    response_model=ApiResponse[SftCandidateDetailResponse],
+)
+async def read_sft_candidate(
+    candidate_id: str,
+    _user: TrainingDataReader,
+):
+    detail = await training_data_candidate_repository.read_detail(
+        candidate_id=candidate_id,
+    )
+    if detail is None:
+        raise RequestInvalidException(
+            "candidate not found",
+            data={"code": "candidate_not_found"},
+        )
+    return make_api_response(
+        data=SftCandidateDetailResponse(
+            candidate_id=detail.candidate_id,
+            task_id=detail.task_id,
+            output_id=detail.output_id,
+            task_family=detail.task_family,
+            completed_at=detail.completed_at,
+            processing_state=detail.processing_state,
+            split=detail.split,
+            feedback=list(detail.feedback),
+            annotation=detail.annotation,
+            decision=detail.decision,
+            messages=list(detail.messages),
+            operations=[
+                SftOperationDetail(
+                    operation_id=operation.operation_id,
+                    name=operation.name,
+                    status=operation.status,
+                    summary=operation.summary,
+                    safe_output=operation.safe_output,
+                    artifacts=list(operation.artifacts),
+                )
+                for operation in detail.operations
+            ],
+            citations=list(detail.citations),
         )
     )
 

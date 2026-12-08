@@ -119,10 +119,6 @@ projection. The endpoint requires the global `training_data.read` permission.
 It is a read-only Dataset workbench surface and does not start candidate
 processing or export generation.
 
-Required query parameter:
-
-- `dataset_version=sft-v1`
-
 Optional filters:
 
 - `completed_from` and `completed_to` use ISO 8601 timestamps, with the upper
@@ -133,11 +129,18 @@ Optional filters:
   of `200`.
 
 The successful response uses the normal API envelope. Its data contains
-`items`, `total_count`, `offset`, and `limit`. Each item contains the candidate
-identity, source task and output identity, completion time, task family,
-feedback, annotation, decision, and deterministic `split`. The response does
-not expose processing-job counts or an opaque cursor. Research Finding Dataset
-exports remain separate Objective and Workspace research APIs.
+`summary`, `items`, `total_count`, `offset`, and `limit`. The summary reports
+waiting, processed, failed and exportable counts. Each item contains the
+candidate identity, source task and output identity, completion time, task
+family, feedback, annotation, decision, and deterministic `split`. Research
+Finding Dataset exports remain separate Objective and Workspace research APIs.
+
+`GET /api/v1/sft/candidates/{candidate_id}` returns one completed Candidate's
+safe detail projection. It contains redacted messages, ordered Transcript tool
+summaries, safe artifacts and validated citations. Operation arguments,
+Provider requests, hidden reasoning and checkpoints are excluded. A missing or
+unreviewable Candidate returns the normal HTTP 200 error envelope with
+`data.code=candidate_not_found`.
 
 SFT export uses the global `training_data.export` permission:
 

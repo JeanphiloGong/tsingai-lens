@@ -130,7 +130,6 @@ async def accept_document_preparation(
             workspace=workspace_files.Workspace,
             object_store=object_store.Store,
             source_artifact_builder=build_source_artifacts,
-            model_connection_id=connection_id,
         )
     )
     return state

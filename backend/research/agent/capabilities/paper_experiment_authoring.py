@@ -14,6 +14,9 @@ from agent_core.tools.registry import ToolExecutionContext, ToolSpec
 from research.application.authoring.paper_experiment_authoring_service import (
     PaperExperimentAuthoringError,
 )
+from research.application.results.paper_experiment_contract import (
+    PaperExperimentDraftValidationError,
+)
 from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -667,12 +670,24 @@ class ProposePaperExperimentDraftCapability:
         context: ToolExecutionContext,
         arguments: PaperExperimentDraftToolRequest,
     ) -> ChatToolResult:
-        prepared = await paper_experiment_authoring_service.prepare_paper_experiment_draft(
-            workspace_id=context.workspace_id,
-            user_id=context.user_id,
-            document_id=arguments.document_id,
-            raw_draft=arguments.raw_draft(),
-        )
+        try:
+            prepared = await paper_experiment_authoring_service.prepare_paper_experiment_draft(
+                workspace_id=context.workspace_id,
+                user_id=context.user_id,
+                document_id=arguments.document_id,
+                raw_draft=arguments.raw_draft(),
+            )
+        except (PaperExperimentAuthoringError, PaperExperimentDraftValidationError) as exc:
+            return ChatToolResult(
+                tool_call_id=context.tool_call_id,
+                status=ToolResultStatus.FAILED,
+                error_code=getattr(exc, "error_code", "paper_experiment_draft_invalid"),
+                error_message=str(exc),
+                data={
+                    "document_id": arguments.document_id,
+                    "validation_path": getattr(exc, "validation_path", None),
+                },
+            )
         records = await task_repository.read_successful_results(
             task_id=context.task_id,
             user_id=context.user_id,

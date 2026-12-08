@@ -741,6 +741,33 @@ async def test_experiment_draft_does_not_treat_one_read_as_coverage_for_another_
     ]
 
 
+async def test_experiment_draft_validation_is_returned_as_a_repairable_tool_failure():
+    async def reject_draft(**kwargs):
+        raise PaperExperimentDraftValidationError(
+            "comparison outcome does not match its measurements",
+            validation_path="experiments[0].comparisons[0]",
+        )
+
+    paper_experiment_authoring.paper_experiment_authoring_service = SimpleNamespace(
+        prepare_paper_experiment_draft=reject_draft,
+    )
+    result = await ProposePaperExperimentDraftCapability().execute(
+        ToolExecutionContext(
+            operation_id="operation",
+            task_id="session-1",
+            user_id="user-1",
+            workspace_id="workspace-1",
+            tool_call_id="draft-1",
+        ),
+        PaperExperimentDraftToolRequest(
+            objective_id="objective-1", document_id="paper-1", **_draft()
+        ),
+    )
+    assert result.status is ToolResultStatus.FAILED
+    assert result.error_code == "draft_validation_failed"
+    assert result.data["validation_path"] == "experiments[0].comparisons[0]"
+
+
 @pytest.mark.anyio
 async def test_agent_experiment_draft_can_only_be_saved_from_stored_digest():
     draft = _draft()

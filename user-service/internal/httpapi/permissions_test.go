@@ -35,7 +35,8 @@ func newManagementFixture(t *testing.T) *managementFixture {
  INSERT INTO group_permissions VALUES
  ('admin','users.manage'),('admin','models.manage'),('annotator','research.read_all'),('annotator','annotation.annotate'),
  ('reviewer','research.read_all'),('reviewer','annotation.review'),
- ('publisher','research.read_all'),('publisher','dataset.publish'),('publisher','dataset.download');`
+ ('publisher','research.read_all'),('publisher','dataset.publish'),('publisher','dataset.download'),
+ ('publisher','training_data.read'),('publisher','training_data.export');`
 	if _, err = pool.Exec(ctx, reset); err != nil {
 		t.Fatal(err)
 	}

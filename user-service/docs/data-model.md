@@ -221,7 +221,7 @@ This design adds no audit query API or dedicated query index. User database fore
 | `admin` | users.manage |
 | `annotator` | research.read_all, annotation.annotate |
 | `reviewer` | research.read_all, annotation.review |
-| `publisher` | research.read_all, dataset.publish, dataset.download |
+| `publisher` | research.read_all, dataset.publish, dataset.download, training_data.read, training_data.export |
 
 These are initial seed mappings; group permissions can subsequently be adjusted in the management UI. Newly registered users receive no groups automatically. The admin group initially has no research read permission and gains it only through an explicit grant. Administrators can create other groups with users.manage. Last-administrator checks count all enabled users with effective management permission, regardless of whether their group is named admin.
 

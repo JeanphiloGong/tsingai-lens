@@ -4,8 +4,6 @@
 	import { tick } from 'svelte';
 	import { errorMessage } from '../_shared/api';
 	import {
-		createSftExport,
-		downloadSftExport,
 		listSftCandidates,
 		readSftCandidate,
 		type SftCandidate,
@@ -15,6 +13,7 @@
 	} from '../_shared/trainingData';
 	import { t } from '../_shared/i18n';
 	import { permissionState } from '../_shared/permissions';
+	import DatasetExportPanel from './DatasetExportPanel.svelte';
 
 	const PAGE_SIZE = 25;
 	let candidates: SftCandidate[] = [];
@@ -29,8 +28,7 @@
 	let status: SftCandidateFilters['status'] | '' = '';
 	let listRequestToken = 0;
 	let detailRequestToken = 0;
-	let exporting = false;
-	let exportError = '';
+	let exportPanelOpen = false;
 	let hasLoaded = false;
 	let accessRedirected = false;
 	let selectedCandidateId: string | null = null;
@@ -43,6 +41,8 @@
 	$: canReadDataset =
 		$permissionState.status === 'ready' &&
 		$permissionState.codes.includes('training_data.read');
+	$: canExportDataset = canReadDataset && $permissionState.codes.includes('training_data.export');
+	$: if (!canExportDataset && $permissionState.status === 'ready') exportPanelOpen = false;
 	$: if (permissionsReady && !canReadDataset && !accessRedirected) {
 		accessRedirected = true;
 		void goto(resolve('/'), { replaceState: true });
@@ -172,19 +172,6 @@
 		void loadCandidates();
 	}
 
-	async function exportDataset() {
-		exporting = true;
-		exportError = '';
-		try {
-			const exportRun = await createSftExport(filters());
-			await downloadSftExport(exportRun.export_id);
-		} catch (err) {
-			exportError = errorMessage(err);
-		} finally {
-			exporting = false;
-		}
-	}
-
 	function previousPage() {
 		if (!hasPrevious || loading) return;
 		closeCandidate();
@@ -243,17 +230,16 @@
 			<h2 id="dataset-title">{$t('workspace.dataset.title')}</h2>
 			<p>{$t('workspace.dataset.description')}</p>
 		</div>
-		<div class="header-actions">
-			<div class="dataset-version"><span>{$t('workspace.dataset.version')}</span><strong>sft-v1</strong></div>
+		{#if canExportDataset}
 			<button
 				class="btn btn--primary"
 				type="button"
-				on:click={exportDataset}
-				disabled={exporting || loading}
+				aria-haspopup="dialog"
+				on:click={() => (exportPanelOpen = true)}
 			>
-				{exporting ? $t('workspace.dataset.exporting') : $t('workspace.dataset.export')}
+				{$t('workspace.dataset.export')}
 			</button>
-		</div>
+		{/if}
 	</header>
 	<div class="dataset-summary" aria-label={$t('workspace.dataset.summaryLabel')}>
 		<div>
@@ -273,8 +259,6 @@
 			<strong>{summary?.exportable_count ?? '—'}</strong>
 		</div>
 	</div>
-	{#if exportError}<div class="status status--error" role="alert">{exportError}</div>{/if}
-
 	<form class="filters" on:submit|preventDefault={applyFilters}>
 		<label>
 			<span>{$t('workspace.dataset.completedFrom')}</span>
@@ -387,6 +371,15 @@
 		</div>
 	</footer>
 </section>
+{/if}
+
+{#if exportPanelOpen}
+	<DatasetExportPanel
+		initialFrom={completedFrom}
+		initialTo={completedTo}
+		initialFamily={taskFamily}
+		onClose={() => (exportPanelOpen = false)}
+	/>
 {/if}
 
 {#if selectedCandidateId}
@@ -595,21 +588,6 @@
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 	}
-	.dataset-version {
-		display: grid;
-		gap: 3px;
-		padding: 10px 14px;
-		border: 1px solid var(--border-default);
-		border-radius: 12px;
-		background: var(--surface-default);
-		color: var(--text-secondary);
-		font-size: 12px;
-		white-space: nowrap;
-	}
-	.dataset-version strong {
-		color: var(--text-primary);
-		font-size: 16px;
-	}
 	.dataset-summary {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -630,11 +608,6 @@
 	.dataset-summary strong {
 		font-size: 22px;
 		letter-spacing: -0.03em;
-	}
-	.header-actions {
-		display: grid;
-		justify-items: end;
-		gap: 10px;
 	}
 	.filters {
 		display: flex;
@@ -952,12 +925,6 @@
 		.pagination {
 			flex-direction: column;
 			align-items: stretch;
-		}
-		.header-actions {
-			justify-items: stretch;
-		}
-		.dataset-version {
-			white-space: normal;
 		}
 		.dataset-summary {
 			grid-template-columns: repeat(2, minmax(0, 1fr));

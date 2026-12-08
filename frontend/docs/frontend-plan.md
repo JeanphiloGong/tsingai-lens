@@ -31,6 +31,13 @@ review 页面。
 /workspaces/{workspace_id}/assistant 是 Conversation Agent 入口。它拥有
 会话、消息、Operation 和审批轨迹，Research 真值由 Research 模块维护。
 
+## Dataset 导出
+
+`/dataset` 的导出按钮需要 `training_data.export`。面板复用当前时间和任务类型，
+也可独立调整这两个条件。更新预览后，页面显示可导出数量、各训练分片的数量和预计数据大小。
+确认时使用这次预览的条件创建 ExportRun，完成后下载 ZIP。面板保留运行状态、导出数量、
+SHA-256 和再次下载入口。请求由 `_shared/trainingData.ts` 发往同源 SFT API。
+
 ## 共享请求约束
 
 - 所有请求通过 _shared/api.ts 使用 same-origin cookie。

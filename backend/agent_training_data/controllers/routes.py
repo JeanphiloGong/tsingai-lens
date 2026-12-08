@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-import hashlib
 from datetime import UTC, datetime
 
 from agent_training_data.application import workbench_service
-from agent_training_data.sft.export_service import build_bundle_for_export, create_export
+from agent_training_data.common.trace import split_for_task
+from agent_training_data.sft import export_service
 from agent_training_data.controllers.authorization import TrainingDataExporter, TrainingDataReader
 from exceptions import RequestInvalidException
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
-from infra.persistence.database import AsyncSessionLocal
-from infra.persistence.file import object_store
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from agent_training_data.repositories.training_data_candidate_repository import (
     training_data_candidate_repository,
 )
-from agent_training_data.repositories.sft_export_repository import sft_export_repository
 from http_api.response import ApiResponse, make_api_response
 
 
@@ -82,10 +79,12 @@ class SftExportRequest(BaseModel):
 
     completed_from: datetime | None = None
     completed_to: datetime | None = None
-    task_families: list[str] = []
+    task_families: list[str] = Field(default_factory=list)
 
 
 class SftExportResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     export_id: str
     mode: str
     status: str
@@ -96,20 +95,27 @@ class SftExportResponse(BaseModel):
     dataset_contract: str
 
 
+class SftExportPreviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    exportable_count: int
+    split_counts: dict[str, int]
+    estimated_bytes: int
+    dataset_contract: str
+
+
 router = APIRouter(tags=["sft-training-data"])
-CURRENT_DATASET_CONTRACT = "sft-v1"
 
 
-def _split(task_id: str) -> str:
-    bucket = int.from_bytes(hashlib.sha256(task_id.encode("utf-8")).digest()[:4], "big") % 100
-    return "test" if bucket < 10 else "validation" if bucket < 20 else "train"
-
-
-def _validate_export_filters(request: SftExportRequest) -> None:
+def _validate_time_range(
+    completed_from: datetime | None,
+    completed_to: datetime | None,
+) -> None:
     if (
-        request.completed_from is not None
-        and request.completed_to is not None
-        and request.completed_from >= request.completed_to
+        completed_from is not None
+        and completed_to is not None
+        and completed_from.replace(tzinfo=completed_from.tzinfo or UTC)
+        >= completed_to.replace(tzinfo=completed_to.tzinfo or UTC)
     ):
         raise RequestInvalidException("invalid time range", data={"code": "invalid_time_range"})
 
@@ -127,8 +133,7 @@ async def list_sft_candidates(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ):
-    if completed_from is not None and completed_to is not None and completed_from >= completed_to:
-        raise RequestInvalidException("invalid time range", data={"code": "invalid_time_range"})
+    _validate_time_range(completed_from, completed_to)
     if status not in {None, "ready", "excluded", "failed"}:
         raise RequestInvalidException("invalid status", data={"code": "invalid_status"})
     result = await workbench_service.list_workbench_page(
@@ -157,7 +162,7 @@ async def list_sft_candidates(
                     feedback=row.feedback or [],
                     annotation=row.annotation,
                     decision=row.decision,
-                    split=_split(row.task_id),
+                    split=split_for_task(row.task_id),
                 )
                 for row in result.page.items
             ],
@@ -213,74 +218,51 @@ async def read_sft_candidate(
     )
 
 
+@router.get(
+    "/sft/exports/preview",
+    response_model=ApiResponse[SftExportPreviewResponse],
+)
+async def preview_sft_export(
+    _user: TrainingDataExporter,
+    completed_from: datetime | None = Query(default=None),
+    completed_to: datetime | None = Query(default=None),
+    task_families: list[str] = Query(default=[]),
+):
+    _validate_time_range(completed_from, completed_to)
+    preview = await export_service.preview_export(
+        completed_from=completed_from,
+        completed_to=completed_to,
+        task_families=tuple(task_families),
+    )
+    return make_api_response(data=SftExportPreviewResponse.model_validate(preview))
+
+
 @router.post("/sft/exports", response_model=ApiResponse[SftExportResponse])
 async def create_sft_export(
     request: SftExportRequest,
     _user: TrainingDataExporter,
 ):
-    _validate_export_filters(request)
-    now = datetime.now(UTC)
-    async with AsyncSessionLocal.begin() as db:
-        export_id = await create_export(
-            db,
-            filters=request.model_dump(mode="json"),
-            completed_from=request.completed_from,
-            completed_to=request.completed_to,
-            task_families=tuple(request.task_families),
-            dataset_version=CURRENT_DATASET_CONTRACT,
-            now=now,
-        )
-        export = await sft_export_repository.read(db, export_id=export_id)
-    return make_api_response(
-        data=SftExportResponse(
-            export_id=export_id,
-            mode=export.mode,
-            status=export.status,
-            row_count=export.row_count,
-            digest=export.digest,
-            download_expires_at=export.download_expires_at,
-            error=export.error,
-            dataset_contract=export.dataset_contract,
-        )
+    _validate_time_range(request.completed_from, request.completed_to)
+    export = await export_service.create_export(
+        filters=request.model_dump(mode="json"),
+        completed_from=request.completed_from,
+        completed_to=request.completed_to,
+        task_families=tuple(request.task_families),
     )
+    return make_api_response(data=SftExportResponse.model_validate(export))
 
 
 @router.get("/sft/exports/{export_id}", response_model=ApiResponse[SftExportResponse])
 async def read_sft_export(export_id: str, _user: TrainingDataExporter):
-    async with AsyncSessionLocal() as db:
-        export = await sft_export_repository.read(db, export_id=export_id)
+    export = await export_service.read_export(export_id)
     if export is None:
         raise RequestInvalidException("export not found", data={"code": "export_not_found"})
-    return make_api_response(
-        data=SftExportResponse(
-            export_id=export.export_id,
-            mode=export.mode,
-            status=export.status,
-            row_count=export.row_count,
-            digest=export.digest,
-            download_expires_at=export.download_expires_at,
-            error=export.error,
-            dataset_contract=export.dataset_contract,
-        )
-    )
+    return make_api_response(data=SftExportResponse.model_validate(export))
 
 
 @router.get("/sft/exports/{export_id}/download")
 async def download_sft_export(export_id: str, _user: TrainingDataExporter):
-    async with AsyncSessionLocal() as db:
-        export = await sft_export_repository.read(db, export_id=export_id)
-        if export is None:
-            raise RequestInvalidException("export not found", data={"code": "export_not_found"})
-        if export.status != "completed":
-            raise RequestInvalidException("export not ready", data={"code": "export_not_ready"})
-        if export.mode == "object":
-            payload = object_store.Store.read(export.artifact_key, export.digest)
-        else:
-            payload = await build_bundle_for_export(
-                db,
-                candidate_ids=tuple(export.candidate_ids),
-                dataset_version=export.dataset_contract,
-            )
+    payload = await export_service.download_export(export_id)
     return StreamingResponse(
         iter((payload,)),
         media_type="application/zip",

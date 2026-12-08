@@ -55,5 +55,10 @@ class SftExportRepository:
         export.artifact_key = artifact_key
         export.completed_at = completed_at
 
+    def fail(self, export: SftExportRunORM, *, error: str, completed_at: datetime) -> None:
+        export.status = "failed"
+        export.error = error
+        export.completed_at = completed_at
+
 
 sft_export_repository = SftExportRepository()

@@ -11,6 +11,7 @@ _SECRET = re.compile(
     r"(?i)(?:api[_-]?key|access[_-]?token|authorization|bearer)\s*[:=]\s*[^\s,;]+"
 )
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_SECRET_KEYS = {"api_key", "apikey", "access_token", "authorization", "bearer", "password"}
 
 
 def redact_and_validate(trace: NormalizedTrace) -> RedactedCandidate:
@@ -36,7 +37,15 @@ def redact_and_validate(trace: NormalizedTrace) -> RedactedCandidate:
 
 def redact_value(value: Any, redactions: list[dict[str, str]], path: str) -> Any:
     if isinstance(value, dict):
-        return {key: redact_value(item, redactions, f"{path}.{key}") for key, item in value.items()}
+        result = {}
+        for key, item in value.items():
+            item_path = f"{path}.{key}"
+            if key.lower().replace("-", "_") in _SECRET_KEYS and item is not None:
+                redactions.append({"path": item_path, "kind": "secret"})
+                result[key] = "[REDACTED_SECRET]"
+            else:
+                result[key] = redact_value(item, redactions, item_path)
+        return result
     if isinstance(value, list):
         return [redact_value(item, redactions, f"{path}[{index}]") for index, item in enumerate(value)]
     if not isinstance(value, str):

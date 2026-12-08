@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from typing import Any
+
+
+def split_for_task(task_id: str) -> str:
+    bucket = int.from_bytes(sha256(task_id.encode("utf-8")).digest()[:4], "big") % 100
+    if bucket < 10:
+        return "test"
+    if bucket < 20:
+        return "validation"
+    return "train"
 
 
 @dataclass(frozen=True)

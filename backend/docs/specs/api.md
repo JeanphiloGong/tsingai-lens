@@ -142,16 +142,35 @@ Provider requests, hidden reasoning and checkpoints are excluded. A missing or
 unreviewable Candidate returns the normal HTTP 200 error envelope with
 `data.code=candidate_not_found`.
 
-SFT export uses the global `training_data.export` permission:
+SFT export requires the global `training_data.export` permission.
 
-- `POST /api/v1/sft/exports` creates an immutable Candidate ID snapshot;
-- `GET /api/v1/sft/exports/{export_id}` returns ExportRun status and digest;
-- `GET /api/v1/sft/exports/{export_id}/download` returns the ZIP artifact.
+- `GET /api/v1/sft/exports/preview` returns `exportable_count`, `split_counts`
+  for train, validation and test, `estimated_bytes` for uncompressed audit and
+  training rows, and the server-selected `dataset_contract`.
+- `POST /api/v1/sft/exports` evaluates the filters at confirmation time and
+  records the selected Candidate IDs. The export ZIP is generated in this request.
+- `GET /api/v1/sft/exports/{export_id}` returns ExportRun status, row count, and
+  ZIP digest. A storage failure records `failed` with `error=export_failed`.
+- `GET /api/v1/sft/exports/{export_id}/download` serves the stored ZIP for a
+  completed run and verifies its digest. An unavailable file, including a
+  historical stream export without a stored file, returns
+  `data.code=export_artifact_unavailable` in the HTTP 200 error envelope.
 
-The ZIP contains `dataset.jsonl`, `manifest.json`, and `quality-report.json`.
-Small artifacts are regenerated from the fixed Candidate IDs for download.
-Large artifacts are stored through the existing object store and read by their
-immutable artifact key. ExportRun records contain no `workspace_id`.
+Preview accepts `completed_from`, exclusive `completed_to`, and repeated
+`task_families` query values. Creation takes the same timestamps and a
+`task_families` array in its JSON body. Preview is read-only and its counts
+reflect the data at the time of the request.
+
+New ZIPs contain `audit/dataset.jsonl`, `training/train.jsonl`,
+`training/validation.jsonl`, `training/test.jsonl`, `manifest.json`, and
+`quality-report.json`. Audit rows retain Candidate provenance and normalized
+tool metadata. Training rows carry message roles and content up to the selected
+Assistant output and use stable splits by Task ID. A valid training row needs
+a user message and a nonempty selected Assistant answer. The manifest records
+`sft-export-2`, the filter snapshot, split counts, and file digests. The quality
+report records the IDs and reasons of excluded Candidates within the filter scope.
+Both delivery modes use stored bytes, so later Candidate updates cannot change
+an existing download.
 
 PDF uploads are opened with the Source PDF engine before persistence. A damaged,
 incomplete, password-protected, or otherwise unreadable PDF returns `200100` and is

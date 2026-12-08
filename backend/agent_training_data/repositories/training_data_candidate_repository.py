@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from hashlib import sha256
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_training_data.common.redaction import redact_value
-from agent_training_data.common.trace import RedactedCandidate
+from agent_training_data.common.trace import RedactedCandidate, split_for_task
 from agent_training_data.repositories.training_data_trace_repository import (
     training_data_trace_repository,
 )
@@ -139,15 +138,6 @@ def _public_citations(payload: dict[str, Any]) -> tuple[dict[str, Any], ...]:
     )
 
 
-def _split_for_task(task_id: str) -> str:
-    bucket = int.from_bytes(sha256(task_id.encode("utf-8")).digest()[:4], "big") % 100
-    if bucket < 10:
-        return "test"
-    if bucket < 20:
-        return "validation"
-    return "train"
-
-
 class TrainingDataCandidateRepository:
     async def read_detail(self, *, candidate_id: str) -> CandidateDetail | None:
         async with database.AsyncSessionLocal() as db:
@@ -181,7 +171,7 @@ class TrainingDataCandidateRepository:
                 processing_state=(
                     "processed" if candidate.status != "failed" else "failed"
                 ),
-                split=_split_for_task(candidate.task_id),
+                split=split_for_task(candidate.task_id),
                 feedback=tuple(candidate.feedback or ()),
                 annotation=candidate.annotation,
                 decision=candidate.decision,
@@ -224,7 +214,7 @@ class TrainingDataCandidateRepository:
         )
         return CandidateQueryPage(tuple(rows), int(total_count or 0))
 
-    async def list_exportable(
+    async def list_for_export(
         self,
         db: AsyncSession,
         *,
@@ -232,10 +222,7 @@ class TrainingDataCandidateRepository:
         completed_to: datetime | None,
         task_families: tuple[str, ...],
     ) -> tuple[TrainingDataCandidateORM, ...]:
-        statement = select(TrainingDataCandidateORM).where(
-            TrainingDataCandidateORM.status == "ready",
-            TrainingDataCandidateORM.decision["status"].as_string() == "eligible",
-        )
+        statement = select(TrainingDataCandidateORM)
         if completed_from is not None:
             statement = statement.where(TrainingDataCandidateORM.completed_at >= completed_from)
         if completed_to is not None:
@@ -259,19 +246,6 @@ class TrainingDataCandidateRepository:
                 TrainingDataCandidateORM.output_id == output_id,
             )
         )
-
-    async def read_by_ids(
-        self, db: AsyncSession, *, candidate_ids: tuple[str, ...]
-    ) -> tuple[TrainingDataCandidateORM, ...]:
-        if not candidate_ids:
-            return ()
-        rows = await db.scalars(
-            select(TrainingDataCandidateORM).where(
-                TrainingDataCandidateORM.candidate_id.in_(candidate_ids)
-            )
-        )
-        by_id = {row.candidate_id: row for row in rows.all()}
-        return tuple(by_id[candidate_id] for candidate_id in candidate_ids if candidate_id in by_id)
 
     async def replace_current(
         self,

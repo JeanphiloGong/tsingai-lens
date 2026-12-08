@@ -1,116 +1,227 @@
+"""Preview candidate selections and publish immutable SFT archives."""
+
 from __future__ import annotations
 
-import json
-from datetime import datetime
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
-from io import BytesIO
+from typing import Any
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, ZipFile
 
-from infra.persistence.file import object_store
+from starlette.concurrency import run_in_threadpool
+
+from agent_training_data.common.redaction import redact_value
+from agent_training_data.common.trace import split_for_task
 from agent_training_data.repositories.sft_export_repository import sft_export_repository
 from agent_training_data.repositories.training_data_candidate_repository import (
     training_data_candidate_repository,
 )
+from agent_training_data.sft.dataset import (
+    SPLITS,
+    AuditRow,
+    audit_line,
+    build_zip,
+    training_line,
+    training_messages,
+)
+from exceptions import RequestInvalidException
+from infra.persistence import database
+from infra.persistence.file import object_store
+from infra.persistence.postgres.models.training_data import (
+    SftExportRunORM,
+    TrainingDataCandidateORM,
+)
 
+CURRENT_DATASET_CONTRACT = "sft-v1"
 STREAM_LIMIT_BYTES = 50 * 1024 * 1024
+logger = logging.getLogger(__name__)
 
 
-def _row(candidate, *, dataset_version: str) -> dict:
-    payload = candidate.normalized_payload
-    return {
-        "candidate_id": candidate.candidate_id,
-        "task_id": candidate.task_id,
-        "output_id": candidate.output_id,
-        "messages": payload.get("messages", []),
-        "tools": payload.get("tools", []),
-        "citations": payload.get("citations", []),
-        "feedback": candidate.feedback or [],
-        "annotation": candidate.annotation,
-        "decision": candidate.decision or {},
-        "split": _split(candidate.task_id),
-        "dataset_version": dataset_version,
-    }
+@dataclass(frozen=True)
+class ExportRunView:
+    export_id: str
+    mode: str
+    status: str
+    row_count: int
+    digest: str | None
+    download_expires_at: datetime | None
+    error: str | None
+    dataset_contract: str
+
+    @classmethod
+    def from_run(cls, run: SftExportRunORM) -> ExportRunView:
+        return cls(
+            run.export_id,
+            run.mode,
+            run.status,
+            run.row_count,
+            run.digest,
+            run.download_expires_at,
+            run.error,
+            run.dataset_contract,
+        )
 
 
-def _split(task_id: str) -> str:
-    bucket = int.from_bytes(sha256(task_id.encode("utf-8")).digest()[:4], "big") % 100
-    return "test" if bucket < 10 else "validation" if bucket < 20 else "train"
+@dataclass(frozen=True)
+class ExportPreview:
+    exportable_count: int
+    split_counts: dict[str, int]
+    estimated_bytes: int
+    dataset_contract: str
 
 
-def _bundle(rows: list[dict]) -> bytes:
-    dataset = "".join(
-        json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows
-    ).encode("utf-8")
-    manifest = {
-        "dataset_version": rows[0]["dataset_version"] if rows else "sft-v1",
-        "row_count": len(rows),
-        "files": ["dataset.jsonl", "manifest.json", "quality-report.json"],
-    }
-    quality = {"row_count": len(rows), "excluded_count": 0, "issues": []}
-    buffer = BytesIO()
-    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
-        archive.writestr("dataset.jsonl", dataset)
-        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False))
-        archive.writestr("quality-report.json", json.dumps(quality, ensure_ascii=False))
-    return buffer.getvalue()
+def _select_rows(
+    candidates: tuple[TrainingDataCandidateORM, ...],
+) -> tuple[list[tuple[AuditRow, list[dict[str, str]]]], dict[str, list[str]]]:
+    rows = []
+    excluded = {}
+    for candidate in candidates:
+        decision = candidate.decision or {}
+        reasons = sorted({item["code"] for item in candidate.exclusions if item.get("code")})
+        if candidate.status != "ready" or decision.get("status") != "eligible" or reasons:
+            excluded[candidate.candidate_id] = reasons or [
+                decision.get("reason") or decision.get("status")
+                or ("annotation_pending" if candidate.status == "ready" else candidate.status)
+            ]
+            continue
+
+        payload = candidate.normalized_payload
+        data = redact_value(
+            {
+                "messages": payload.get("messages") or [],
+                "tools": payload.get("tools") or [],
+                "citations": payload.get("citations") or [],
+                "feedback": candidate.feedback or [],
+                "annotation": candidate.annotation,
+                "decision": decision,
+            },
+            [],
+            "export",
+        )
+        row = AuditRow(
+            candidate_id=candidate.candidate_id,
+            task_id=candidate.task_id,
+            output_id=candidate.output_id,
+            split=split_for_task(candidate.task_id),
+            dataset_contract=CURRENT_DATASET_CONTRACT,
+            **data,
+        )
+        messages = training_messages(row)
+        if not messages or messages[-1]["role"] != "assistant":
+            excluded[candidate.candidate_id] = ["empty_output"]
+        elif not any(message["role"] == "user" for message in messages):
+            excluded[candidate.candidate_id] = ["missing_user_message"]
+        else:
+            rows.append((row, messages))
+    return rows, excluded
 
 
-async def create_export(
-    db,
+async def preview_export(
     *,
-    filters: dict,
     completed_from: datetime | None,
     completed_to: datetime | None,
     task_families: tuple[str, ...],
-    dataset_version: str,
-    now: datetime,
-) -> str:
-    candidates = await training_data_candidate_repository.list_exportable(
-        db,
-        completed_from=completed_from,
-        completed_to=completed_to,
-        task_families=task_families,
-    )
-    rows = [_row(candidate, dataset_version=dataset_version) for candidate in candidates]
-    payload = _bundle(rows)
-    mode = "stream" if len(payload) <= STREAM_LIMIT_BYTES else "object"
-    export_id = f"sft_export_{uuid4().hex}"
-    export = await sft_export_repository.create(
-        db,
-        export_id=export_id,
-        filters=filters,
-        candidate_ids=[candidate.candidate_id for candidate in candidates],
-        dataset_contract=dataset_version,
-        mode=mode,
-        now=now,
-    )
-    artifact_key = None
-    if mode == "object":
-        artifact_key = f"exports/{export_id}/{dataset_version}.zip"
-        digest = sha256(payload).hexdigest()
-        object_store.Store.write(artifact_key, payload, digest)
-    else:
-        digest = sha256(payload).hexdigest()
-    await sft_export_repository.complete(
-        db,
-        export=export,
-        row_count=len(rows),
-        digest=digest,
-        artifact_key=artifact_key,
-        completed_at=now,
-    )
-    return export_id
+) -> ExportPreview:
+    async with database.AsyncSessionLocal() as db:
+        candidates = await training_data_candidate_repository.list_for_export(
+            db,
+            completed_from=completed_from,
+            completed_to=completed_to,
+            task_families=task_families,
+        )
+    rows, _ = _select_rows(candidates)
+    counts = dict.fromkeys(SPLITS, 0)
+    estimated = 0
+    for row, messages in rows:
+        counts[row.split] += 1
+        estimated += len(audit_line(row)) + len(training_line(messages))
+    return ExportPreview(len(rows), counts, estimated, CURRENT_DATASET_CONTRACT)
 
 
-async def build_bundle_for_export(
-    db,
+async def create_export(
     *,
-    candidate_ids: tuple[str, ...],
-    dataset_version: str = "sft-v1",
-) -> bytes:
-    candidates = await training_data_candidate_repository.read_by_ids(
-        db, candidate_ids=candidate_ids
+    filters: dict[str, Any],
+    completed_from: datetime | None,
+    completed_to: datetime | None,
+    task_families: tuple[str, ...],
+) -> ExportRunView:
+    async with database.AsyncSessionLocal.begin() as db:
+        now = datetime.now(UTC)
+        candidates = await training_data_candidate_repository.list_for_export(
+            db,
+            completed_from=completed_from,
+            completed_to=completed_to,
+            task_families=task_families,
+        )
+        rows, excluded = _select_rows(candidates)
+        payload = await run_in_threadpool(
+            build_zip,
+            rows,
+            filters=filters,
+            dataset_contract=CURRENT_DATASET_CONTRACT,
+            excluded_candidates=excluded,
+        )
+        mode = "stream" if len(payload) <= STREAM_LIMIT_BYTES else "object"
+        export_id = f"sft_export_{uuid4().hex}"
+        export = await sft_export_repository.create(
+            db,
+            export_id=export_id,
+            filters=filters,
+            candidate_ids=[row.candidate_id for row, _ in rows],
+            dataset_contract=CURRENT_DATASET_CONTRACT,
+            mode=mode,
+            now=now,
+        )
+        digest = sha256(payload).hexdigest()
+        artifact_key = f"exports/{export_id}/{CURRENT_DATASET_CONTRACT}.zip"
+        try:
+            await run_in_threadpool(object_store.Store.write, artifact_key, payload, digest)
+        except OSError:
+            logger.exception("Could not store SFT export %s", export_id)
+            try:
+                await run_in_threadpool(object_store.Store.delete, artifact_key)
+            except OSError:
+                logger.exception("Could not remove partial SFT export %s", export_id)
+            sft_export_repository.fail(
+                export, error="export_failed", completed_at=datetime.now(UTC)
+            )
+        else:
+            await sft_export_repository.complete(
+                db,
+                export=export,
+                row_count=len(rows),
+                digest=digest,
+                artifact_key=artifact_key,
+                completed_at=datetime.now(UTC),
+            )
+        return ExportRunView.from_run(export)
+
+
+async def read_export(export_id: str) -> ExportRunView | None:
+    async with database.AsyncSessionLocal() as db:
+        export = await sft_export_repository.read(db, export_id=export_id)
+        return None if export is None else ExportRunView.from_run(export)
+
+
+async def download_export(export_id: str) -> bytes:
+    async with database.AsyncSessionLocal() as db:
+        export = await sft_export_repository.read(db, export_id=export_id)
+        if export is None:
+            raise RequestInvalidException("Export not found.", data={"code": "export_not_found"})
+        if export.status == "failed":
+            raise RequestInvalidException("Export failed.", data={"code": "export_failed"})
+        if export.status != "completed":
+            raise RequestInvalidException("Export is still processing.", data={"code": "export_not_ready"})
+        artifact_key, digest = export.artifact_key, export.digest
+
+    if artifact_key and digest:
+        try:
+            return await run_in_threadpool(object_store.Store.read, artifact_key, digest)
+        except (OSError, ValueError):
+            logger.exception("Could not read SFT export %s", export_id)
+
+    raise RequestInvalidException(
+        "The export file is unavailable. Create a new export.",
+        data={"code": "export_artifact_unavailable"},
     )
-    rows = [_row(candidate, dataset_version=dataset_version) for candidate in candidates]
-    return _bundle(rows)

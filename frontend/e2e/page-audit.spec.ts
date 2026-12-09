@@ -2,9 +2,9 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, type Page, type Route } from '@playwright/test';
-import type { ChatFeedbackInput, ChatMessageFeedback } from '../src/routes/_shared/chatSessions';
+import type { ChatFeedbackInput, ChatMessageFeedback } from '../src/lib/conversation/api';
 
-const collectionId = 'col_123';
+const workspaceId = 'col_123';
 const documentId = 'doc_1';
 const objectiveId = 'obj_1';
 const sessionId = 'chat_1';
@@ -18,16 +18,15 @@ const routes = [
 	['/', 'Lens Workbench'],
 	['/docs', 'Using Lens'],
 	['/system', 'System'],
-	[`/collections/${collectionId}`, 'Research questions are ready to review'],
-	[`/collections/${collectionId}/documents`, 'Papers'],
-	[`/collections/${collectionId}/documents/${documentId}?view=parsed-paper`, 'Paper A'],
-	[`/collections/${collectionId}/objectives`, 'Research objectives'],
+	[`/workspaces/${workspaceId}`, 'Research questions are ready to review'],
+	[`/workspaces/${workspaceId}/documents`, 'Papers'],
+	[`/workspaces/${workspaceId}/documents/${documentId}?view=parsed-paper`, 'Paper A'],
+	[`/workspaces/${workspaceId}/objectives`, 'Research objectives'],
 	[
-		`/collections/${collectionId}/objectives/${objectiveId}`,
+		`/workspaces/${workspaceId}/objectives/${objectiveId}`,
 		'How does heat treatment affect LPBF 316L tensile strength?'
 	],
-	[`/collections/${collectionId}/graph`, 'Objective evidence map'],
-	[`/collections/${collectionId}/assistant`, 'Research Agent']
+	[`/workspaces/${workspaceId}/assistant`, 'Research Agent']
 ] as const;
 
 test.describe('page interaction audit', () => {
@@ -66,10 +65,10 @@ test.describe('page interaction audit', () => {
 					source_status: 'preparing'
 				}
 			];
-			await page.route('**/api/v1/chat-sessions?*', (route) =>
+			await page.route('**/api/v1/conversations?*', (route) =>
 				route.fulfill(json({ items: [chatSession()], limit: 12, offset: 0 }))
 			);
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, (route) =>
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) =>
 				route.fulfill(
 					json({
 						items: [
@@ -82,7 +81,7 @@ test.describe('page interaction audit', () => {
 								tool_calls: [
 									{
 										tool_call_id: 'browse-papers',
-										name: 'browse_collection_papers',
+										name: 'browse_workspace_papers',
 										arguments: {},
 										position: 0
 									}
@@ -100,7 +99,7 @@ test.describe('page interaction audit', () => {
 									resource_refs: papers.map((paper) => ({
 										resource_type: 'document',
 										resource_id: paper.document_id,
-										href: `/collections/${collectionId}/documents/${paper.document_id}`
+										href: `/workspaces/${workspaceId}/documents/${paper.document_id}`
 									}))
 								}
 							}),
@@ -116,7 +115,7 @@ test.describe('page interaction audit', () => {
 					})
 				)
 			);
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			const activity = page.getByTestId('research-activity');
 			await expect(activity).toHaveAttribute('open', '');
 			await expect(activity).toContainText(
@@ -127,7 +126,7 @@ test.describe('page interaction audit', () => {
 			await expect(failures).toContainText('Original content read failed');
 			await expect(failures.getByRole('link', { name: 'View paper' })).toHaveAttribute(
 				'href',
-				`/collections/${collectionId}/documents/doc_read_failed`
+				`/workspaces/${workspaceId}/documents/doc_read_failed`
 			);
 			const pending = activity.locator('.paper-source-issues:not(.failed)');
 			await pending.locator('summary').click();
@@ -137,7 +136,7 @@ test.describe('page interaction audit', () => {
 			await resources.locator('summary').click();
 			await expect(resources.getByRole('link', { name: 'P002-preheating.pdf' })).toHaveAttribute(
 				'href',
-				`/collections/${collectionId}/documents/doc_1`
+				`/workspaces/${workspaceId}/documents/doc_1`
 			);
 			await resources.locator('summary').click();
 			await expect(activity).not.toContainText('doc_read_failed');
@@ -167,7 +166,7 @@ test.describe('page interaction audit', () => {
 			const second = first + 'specimen orientation, and heat treatment.\n\n$\\sigma = F/A$';
 			const started = new Date().toISOString();
 			const snapshot = (content: string, sequence: number, complete = false) => ({
-				response_id: 'response_1',
+				task_id: 'response_1',
 				sequence,
 				started_at: started,
 				updated_at: started,
@@ -207,11 +206,11 @@ test.describe('page interaction audit', () => {
 				running: stage !== 2,
 				response: snapshot(stage ? second : first, stage + 1, stage === 2)
 			});
-			await page.route('**/api/v1/chat-sessions/chat_1/messages', (route) => {
+			await page.route('**/api/v1/conversations/chat_1/messages', (route) => {
 				if (route.request().method() === 'POST') writes++;
 				return route.fulfill(json(trajectory()));
 			});
-			await page.route('**/api/v1/chat-sessions/chat_1/events?*', async (route) => {
+			await page.route('**/api/v1/conversations/chat_1/events?*', async (route) => {
 				if (stage === 0) {
 					await next;
 					return route.fulfill({
@@ -226,12 +225,12 @@ test.describe('page interaction audit', () => {
 				});
 			});
 			try {
-				await page.goto(`/collections/${collectionId}/assistant`);
+				await page.goto(`/workspaces/${workspaceId}/assistant`);
 				const answer = page.locator('[data-message-id="answer_1"]');
 				await expect(answer).toContainText(first.trim());
 				await expect(answer.getByTestId('research-progress')).toBeVisible();
 				await page.locator('.back-workspace').click();
-				await page.goto(`/collections/${collectionId}/assistant`);
+				await page.goto(`/workspaces/${workspaceId}/assistant`);
 				await expect(answer).toContainText(first.trim());
 				await page.reload();
 				await expect(answer).toHaveCount(1);
@@ -287,13 +286,13 @@ test.describe('page interaction audit', () => {
 						'lens.chatSessionHistory.user_1:col_123',
 						JSON.stringify([
 							{
-								session_id: 'chat_work',
+								conversation_id: 'chat_work',
 								title: question,
 								created_at: started,
 								updated_at: started
 							},
 							{
-								session_id: 'chat_done',
+								conversation_id: 'chat_done',
 								title: 'Earlier comparison',
 								created_at: started,
 								updated_at: started
@@ -303,12 +302,12 @@ test.describe('page interaction audit', () => {
 				},
 				{ question, started }
 			);
-			await page.route('**/api/v1/chat-sessions/*{,/messages}', (route) => {
+			await page.route('**/api/v1/conversations/*{,/messages}', (route) => {
 				const path = new URL(route.request().url()).pathname;
 				const id = path.split('/')[4];
 				requests.push(route.request().method());
 				if (!path.endsWith('/messages'))
-					return route.fulfill(json({ ...chatSession(), session_id: id }));
+					return route.fulfill(json({ ...chatSession(), conversation_id: id }));
 				if (id === 'chat_done')
 					return route.fulfill(
 						json({
@@ -326,29 +325,29 @@ test.describe('page interaction audit', () => {
 				if (!checkpoint)
 					return route.fulfill(json({ items: [], feedback: [], pending_approval: null, running }));
 				const items = [
-					agentMessage('work-q', 'user', question, { session_id: id, created_at: started })
+					agentMessage('work-q', 'user', question, { conversation_id: id, created_at: started })
 				];
 				if (toolResults)
 					items.push(
 						agentMessage('work-tools', 'assistant', '', {
-							session_id: id,
+							conversation_id: id,
 							tool_calls: [
 								{
 									tool_call_id: 'read_a',
-									name: 'query_published_findings',
+									name: 'read_source',
 									arguments: {},
 									position: 0
 								},
 								{
 									tool_call_id: 'read_b',
-									name: 'query_published_findings',
+									name: 'read_source',
 									arguments: {},
 									position: 1
 								}
 							]
 						}),
 						agentMessage('result-a', 'tool', '', {
-							session_id: id,
+							conversation_id: id,
 							tool_result: {
 								tool_call_id: 'read_a',
 								status: 'succeeded',
@@ -363,7 +362,7 @@ test.describe('page interaction audit', () => {
 				if (!running)
 					items.push(
 						agentMessage('result-b', 'tool', '', {
-							session_id: id,
+							conversation_id: id,
 							tool_result: {
 								tool_call_id: 'read_b',
 								status: 'succeeded',
@@ -378,24 +377,24 @@ test.describe('page interaction audit', () => {
 							'work-a',
 							'assistant',
 							'The reported heat treatments differ; compare matched tensile conditions.',
-							{ session_id: id }
+							{ conversation_id: id }
 						)
 					);
 				return route.fulfill(json({ items, feedback: [], pending_approval: null, running }));
 			});
-			await page.route('**/api/v1/chat-sessions?*', (route) =>
+			await page.route('**/api/v1/conversations?*', (route) =>
 				route.fulfill(
 					json({
 						items: [
 							{
 								...chatSession(),
-								session_id: 'chat_work',
+								conversation_id: 'chat_work',
 								title: question,
 								status: running ? 'running' : 'idle'
 							},
 							{
 								...chatSession(),
-								session_id: 'chat_done',
+								conversation_id: 'chat_done',
 								title: 'Earlier comparison',
 								status: 'idle'
 							}
@@ -410,7 +409,7 @@ test.describe('page interaction audit', () => {
 				if (width < 820)
 					await page.getByRole('button', { name: 'Show history', exact: true }).click();
 			};
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(page.getByTestId('assistant-message')).toContainText(
 				'Earlier comparison completed'
 			);
@@ -431,7 +430,7 @@ test.describe('page interaction audit', () => {
 			const elapsed = await progress.locator('.progress-meta').innerText();
 			await expect(progress.locator('.progress-meta')).not.toHaveText(elapsed);
 			await page.locator('.back-workspace').click();
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(progress).toBeVisible();
 			toolResults = true;
 			await expect(progress).toContainText('1 / 2 research actions');
@@ -482,17 +481,17 @@ test.describe('page interaction audit', () => {
 			const turns = new Map<string, ReturnType<typeof agentMessage>[]>();
 			const submissions: string[] = [];
 			let created = 0;
-			await page.route('**/api/v1/chat-sessions', (route) => {
+			await page.route('**/api/v1/conversations', (route) => {
 				const id = `scope_${++created}`;
 				turns.set(id, []);
-				return route.fulfill(json({ ...chatSession(), session_id: id }, 201));
+				return route.fulfill(json({ ...chatSession(), conversation_id: id }, 201));
 			});
-			await page.route('**/api/v1/chat-sessions/*{,/messages}', (route) => {
+			await page.route('**/api/v1/conversations/*{,/messages}', (route) => {
 				const parts = new URL(route.request().url()).pathname.split('/');
 				const id = parts[4];
 				if (!turns.has(id)) return route.fulfill(json({ detail: 'Session not found' }, 404));
 				if (parts.at(-1) !== 'messages')
-					return route.fulfill(json({ ...chatSession(), session_id: id }));
+					return route.fulfill(json({ ...chatSession(), conversation_id: id }));
 				if (route.request().method() === 'GET')
 					return route.fulfill(
 						json({ items: turns.get(id), feedback: [], pending_approval: null })
@@ -501,14 +500,14 @@ test.describe('page interaction audit', () => {
 				submissions.push(id);
 				const messages = [
 					agentMessage(`${id}-user-${submissions.length}`, 'user', body.message, {
-						session_id: id,
+						conversation_id: id,
 						source_contexts: body.source_contexts ?? []
 					}),
 					agentMessage(
 						`${id}-answer-${submissions.length}`,
 						'assistant',
-						`Answer for ${id}. [Read paper](/collections/${collectionId}/documents/${documentId}).`,
-						{ session_id: id }
+						`Answer for ${id}. [Read paper](/workspaces/${workspaceId}/documents/${documentId}).`,
+						{ conversation_id: id }
 					)
 				];
 				turns.set(id, [...turns.get(id)!, ...messages]);
@@ -522,7 +521,7 @@ test.describe('page interaction audit', () => {
 				await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			};
 			const answers = page.getByTestId('assistant-message');
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await sendAgentMessage(page, 'Compare the heat treatments');
 			await expect(answers).toContainText('Answer for scope_1');
 			await answers.getByRole('link', { name: 'Read paper' }).click();
@@ -536,13 +535,13 @@ test.describe('page interaction audit', () => {
 			await expect(answers).toContainText('Answer for scope_2');
 			expect(created).toBe(2);
 
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(answers).toContainText('Answer for scope_1');
 			await page.getByRole('button', { name: 'New session', exact: true }).click();
 			await expect(answers).toHaveCount(0);
 			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			expect(created).toBe(3);
-			await page.goto(`/collections/${collectionId}/documents/${documentId}`);
+			await page.goto(`/workspaces/${workspaceId}/documents/${documentId}`);
 			await openReaderChat();
 			await expect(answers).toContainText('Answer for scope_2');
 			await page.reload();
@@ -551,22 +550,22 @@ test.describe('page interaction audit', () => {
 			expect(created).toBe(3);
 			const other = await page.context().newPage();
 			await mockApis(other);
-			await other.route('**/api/v1/chat-sessions', (route) => {
+			await other.route('**/api/v1/conversations', (route) => {
 				const id = `scope_${++created}`;
 				turns.set(id, []);
-				return route.fulfill(json({ ...chatSession(), session_id: id }, 201));
+				return route.fulfill(json({ ...chatSession(), conversation_id: id }, 201));
 			});
-			await other.route('**/api/v1/chat-sessions/*{,/messages}', (route) => {
+			await other.route('**/api/v1/conversations/*{,/messages}', (route) => {
 				const path = new URL(route.request().url()).pathname;
 				return route.fulfill(
 					json(
 						path.endsWith('/messages')
 							? { items: [], feedback: [], pending_approval: null }
-							: { ...chatSession(), session_id: path.split('/')[4] }
+							: { ...chatSession(), conversation_id: path.split('/')[4] }
 					)
 				);
 			});
-			await other.goto(`/collections/${collectionId}/assistant`);
+			await other.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(other.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			await other.getByRole('button', { name: 'New session', exact: true }).click();
 			await expect.poll(() => created).toBe(4);
@@ -585,7 +584,7 @@ test.describe('page interaction audit', () => {
 				.getByRole('button', { name: 'Compare the heat treatments' })
 				.click();
 			await expect(answers).toContainText('Answer for scope_1');
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			await expect(answers).toHaveCount(0);
 			if (width < 820) await page.getByRole('button', { name: 'Show history' }).click();
@@ -629,7 +628,7 @@ test.describe('page interaction audit', () => {
 			];
 			const reads: string[] = [];
 			let failSecondPaper = true;
-			await page.route(`**/api/v1/collections/${collectionId}/documents/profiles?*`, (route) =>
+			await page.route(`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`, (route) =>
 				route.fulfill(
 					json({
 						...documentProfiles(),
@@ -643,7 +642,7 @@ test.describe('page interaction audit', () => {
 					})
 				)
 			);
-			await page.route(`**/api/v1/collections/${collectionId}/documents/*/*`, (route) => {
+			await page.route(`**/api/v1/workspaces/${workspaceId}/documents/*/*`, (route) => {
 				const parts = new URL(route.request().url()).pathname.split('/');
 				const paper = papers.find((item) => item.id === parts.at(-2));
 				if (!paper) return route.fallback();
@@ -707,11 +706,11 @@ test.describe('page interaction audit', () => {
 				source_contexts: { document_id: string; source_ref: string }[];
 				message: string;
 			} | null = null;
-			await page.route('**/api/v1/chat-sessions', (route) => {
+			await page.route('**/api/v1/conversations', (route) => {
 				sessionsCreated += 1;
 				return route.fulfill(json(chatSession(), 201));
 			});
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, (route) => {
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) => {
 				if (route.request().method() === 'GET')
 					return route.fulfill(json({ items: [], feedback: [], pending_approval: null }));
 				submitted = route.request().postDataJSON();
@@ -724,7 +723,7 @@ test.describe('page interaction audit', () => {
 							agentMessage(
 								'compare-answer',
 								'assistant',
-								'The [methods in study A](/collections/col_123/documents/doc_1?source_ref=methods) and [methods in study B](/collections/col_123/documents/doc_2?source_ref=methods) use different heat treatments. The tensile test temperature matches, but the material states are not equivalent.'
+								'The [methods in study A](/workspaces/col_123/documents/doc_1?source_ref=methods) and [methods in study B](/workspaces/col_123/documents/doc_2?source_ref=methods) use different heat treatments. The tensile test temperature matches, but the material states are not equivalent.'
 							)
 						],
 						status: 'completed',
@@ -735,7 +734,7 @@ test.describe('page interaction audit', () => {
 					} as Parameters<typeof sseTurn>[0])
 				);
 			});
-			await page.goto(`/collections/${collectionId}/documents`);
+			await page.goto(`/workspaces/${workspaceId}/documents`);
 			await page.locator('.paper-row').filter({ hasText: papers[0].title }).click();
 			const paneA = page.locator('.reader-pane[data-document-id="doc_1"]');
 			const paneB = page.locator('.reader-pane[data-document-id="doc_2"]');
@@ -831,7 +830,7 @@ test.describe('page interaction audit', () => {
 			await expect(paneB).toBeVisible();
 			await tabs.getByRole('tab').focus();
 			await tabs.getByRole('tab').press('Delete');
-			await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}/documents$`));
+			await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/documents$`));
 			await expect(page.locator('.paper-row')).toHaveCount(2);
 			expect(reads.filter((read) => read === 'doc_1:content')).toHaveLength(1);
 			expect(reads.filter((read) => read === 'doc_2:content')).toHaveLength(2);
@@ -849,7 +848,7 @@ test.describe('page interaction audit', () => {
 			const state = await mockMessageBranches(page);
 			const errors: string[] = [];
 			page.on('pageerror', (error) => errors.push(error.message));
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			const composer = page.getByRole('textbox', { name: 'Message', exact: true });
 			await expect(page.getByTestId('user-message')).toContainText(state.question);
 			await composer.fill('Keep this follow-up draft');
@@ -910,7 +909,7 @@ test.describe('page interaction audit', () => {
 			const state = await mockMessageBranches(page, { checkpoint: true });
 			const errors: string[] = [];
 			page.on('pageerror', (error) => errors.push(error.message));
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			const open = page.getByRole('button', { name: 'Conversation branches', exact: true });
 			await open.click();
 			const dialog = page.getByRole('dialog', { name: 'Conversation branches' });
@@ -991,11 +990,11 @@ test.describe('page interaction audit', () => {
 		page
 	}) => {
 		const state = await mockMessageBranches(page, { failCreateOnce: true });
-		await page.goto(`/collections/${collectionId}/assistant`);
+		await page.goto(`/workspaces/${workspaceId}/assistant`);
 		const composer = page.getByRole('textbox', { name: 'Message', exact: true });
 		await composer.fill('Keep this separate question');
 		let fail = true;
-		await page.route('**/chat-sessions/*/tree', (route) =>
+		await page.route('**/conversations/*/tree', (route) =>
 			fail ? route.abort('failed') : route.fallback()
 		);
 		await page.getByRole('button', { name: 'Conversation branches', exact: true }).click();
@@ -1025,7 +1024,7 @@ test.describe('page interaction audit', () => {
 		page
 	}) => {
 		const state = await mockMessageBranches(page, { unanswered: true, failCreateOnce: true });
-		await page.goto(`/collections/${collectionId}/assistant`);
+		await page.goto(`/workspaces/${workspaceId}/assistant`);
 		await page.getByRole('button', { name: 'Regenerate response', exact: true }).click();
 		await expect(page.getByRole('alert')).toBeVisible();
 		expect(state.sent).toHaveLength(0);
@@ -1037,7 +1036,7 @@ test.describe('page interaction audit', () => {
 
 	test('restores an unsent revision after reload with its Source context', async ({ page }) => {
 		const state = await mockMessageBranches(page, { failCreateOnce: true });
-		await page.goto(`/collections/${collectionId}/assistant`);
+		await page.goto(`/workspaces/${workspaceId}/assistant`);
 		await page.getByRole('button', { name: 'Regenerate response', exact: true }).click();
 		await expect(page.getByRole('alert')).toBeVisible();
 		await page.reload();
@@ -1053,7 +1052,7 @@ test.describe('page interaction audit', () => {
 	for (const condition of ['running', 'approval'] as const) {
 		test(`disables saved message changes during ${condition}`, async ({ page }) => {
 			await mockMessageBranches(page, { condition });
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(page.getByRole('button', { name: 'Edit message', exact: true })).toBeDisabled();
 			await expect(
 				page.getByRole('button', { name: 'Regenerate response', exact: true })
@@ -1070,7 +1069,7 @@ test.describe('page interaction audit', () => {
 	test('opens the same conversation tree inside the document split workspace', async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await mockMessageBranches(page, { checkpoint: true });
-		await page.goto(`/collections/${collectionId}/documents/${documentId}`);
+		await page.goto(`/workspaces/${workspaceId}/documents/${documentId}`);
 		await page
 			.locator('.reader-header')
 			.getByRole('button', { name: /Ask research assistant/ })
@@ -1090,10 +1089,10 @@ test.describe('page interaction audit', () => {
 	});
 
 	for (const width of [320, 768, 1024, 1440]) {
-		test(`browses and filters collection papers at ${width}px`, async ({ page }) => {
+		test(`browses and filters workspace papers at ${width}px`, async ({ page }) => {
 			await page.setViewportSize({ width, height: 900 });
 			const requests: URL[] = [];
-			await page.route(`**/api/v1/collections/${collectionId}/documents/profiles?*`, (route) => {
+			await page.route(`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`, (route) => {
 				const url = new URL(route.request().url());
 				requests.push(url);
 				const offset = Number(url.searchParams.get('offset') ?? 0);
@@ -1116,7 +1115,7 @@ test.describe('page interaction audit', () => {
 					})
 				);
 			});
-			await page.goto(`/collections/${collectionId}/documents`);
+			await page.goto(`/workspaces/${workspaceId}/documents`);
 			await expect(page.locator('.paper-row')).toHaveCount(25);
 			await expect(page.locator('.paper-list-head')).toContainText('Paper');
 			await expect(page.locator('.paper-list-head')).toContainText('Parsing status');
@@ -1143,10 +1142,10 @@ test.describe('page interaction audit', () => {
 				await page.screenshot({ path: join(screenshotDir, `papers-browse-${width}.png`) });
 			await page.locator('.paper-row').first().focus();
 			await page.keyboard.press('Enter');
-			await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}/documents/doc_1$`));
+			await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/documents/doc_1$`));
 			await expect(page.locator('.document-reader-root')).toBeVisible();
 			await page.locator('.library-link').click();
-			await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}/documents$`));
+			await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/documents$`));
 			await expect(page.locator('.document-workspace.expanded')).toHaveCount(0);
 			await expect(page.locator('.site-header')).toBeVisible();
 			await page.locator('.agent-launcher').click();
@@ -1164,7 +1163,7 @@ test.describe('page interaction audit', () => {
 		});
 		let fail = true;
 		await page.route(
-			`**/api/v1/collections/${collectionId}/documents/profiles?*`,
+			`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`,
 			async (route) => {
 				const url = new URL(route.request().url());
 				const query = url.searchParams.get('query');
@@ -1175,7 +1174,7 @@ test.describe('page interaction audit', () => {
 				return route.fulfill(json(result));
 			}
 		);
-		await page.goto(`/collections/${collectionId}/documents`);
+		await page.goto(`/workspaces/${workspaceId}/documents`);
 		await expect(page.locator('.paper-row')).toHaveCount(1);
 		await page.locator('#paper-search').fill('old');
 		await page.waitForRequest(
@@ -1208,7 +1207,7 @@ test.describe('page interaction audit', () => {
 			const errors: string[] = [];
 			page.on('pageerror', (error) => errors.push(error.message));
 			await page.route(
-				`**/api/v1/collections/${collectionId}/documents/${documentId}/markdown`,
+				`**/api/v1/workspaces/${workspaceId}/documents/${documentId}/markdown`,
 				(route) =>
 					route.fulfill(
 						json({
@@ -1228,7 +1227,7 @@ test.describe('page interaction audit', () => {
 					)
 			);
 			let sent: Record<string, unknown> | null = null;
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, (route) => {
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) => {
 				if (route.request().method() === 'GET')
 					return route.fulfill(json({ items: [], feedback: [], pending_approval: null }));
 				sent = route.request().postDataJSON();
@@ -1239,7 +1238,7 @@ test.describe('page interaction audit', () => {
 					agentMessage(
 						'blocks_answer',
 						'assistant',
-						'The [Results section](/collections/col_123/documents/doc_1?source_ref=results) also specifies the EIS measurement method.'
+						'The [Results section](/workspaces/col_123/documents/doc_1?source_ref=results) also specifies the EIS measurement method.'
 					)
 				];
 				return route.fulfill(
@@ -1253,7 +1252,7 @@ test.describe('page interaction audit', () => {
 					})
 				);
 			});
-			await page.goto(`/collections/${collectionId}/documents/${documentId}`);
+			await page.goto(`/workspaces/${workspaceId}/documents/${documentId}`);
 			const blocks = page.locator('.source-selectable');
 			await expect(blocks).toHaveCount(2);
 			await expect(page.locator('.source-selection input[type="checkbox"]')).toHaveCount(0);
@@ -1344,7 +1343,7 @@ test.describe('page interaction audit', () => {
 	}
 
 	for (const width of [320, 768, 1024, 1440]) {
-		test(`uses a compact conversation title and named Collection at ${width}px`, async ({
+		test(`uses a compact conversation title and named Workspace at ${width}px`, async ({
 			page
 		}) => {
 			await page.setViewportSize({ width, height: 900 });
@@ -1356,7 +1355,7 @@ test.describe('page interaction audit', () => {
 			let messages: ReturnType<typeof agentMessage>[] = [];
 			const pageErrors: string[] = [];
 			page.on('pageerror', (error) => pageErrors.push(error.message));
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, (route) => {
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) => {
 				if (route.request().method() === 'GET')
 					return route.fulfill(json({ items: messages, feedback: [], pending_approval: null }));
 				messages = [
@@ -1375,27 +1374,27 @@ test.describe('page interaction audit', () => {
 			});
 			await page.route(
 				(url) =>
-					['/api/v1/collections', `/api/v1/collections/${collectionId}`].includes(url.pathname),
+					['/api/v1/workspaces', `/api/v1/workspaces/${workspaceId}`].includes(url.pathname),
 				(route) => {
-					const record = { ...collection(), name };
+					const record = { ...workspace(), name };
 					return route.fulfill(
 						json(
-							new URL(route.request().url()).pathname.endsWith(collectionId)
+							new URL(route.request().url()).pathname.endsWith(workspaceId)
 								? record
 								: { items: [record] }
 						)
 					);
 				}
 			);
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			await expect(page.locator('.conversation-header')).toHaveCount(0);
-			const context = page.locator('#assistant-collection-context');
+			const context = page.locator('#assistant-workspace-context');
 			const nameLink = context.getByRole('link', { name, exact: true });
 			await expect(nameLink).toBeVisible();
 			await expect(nameLink).toHaveAttribute('title', name);
-			await expect(nameLink).toHaveAttribute('href', `/collections/${collectionId}`);
-			await expect(context).not.toContainText(collectionId);
+			await expect(nameLink).toHaveAttribute('href', `/workspaces/${workspaceId}`);
+			await expect(context).not.toContainText(workspaceId);
 			await sendAgentMessage(page, question);
 			await expect(page.getByText(answer, { exact: true })).toBeVisible();
 			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
@@ -1410,12 +1409,12 @@ test.describe('page interaction audit', () => {
 			await page.mouse.move(0, 0);
 			if (screenshotDir)
 				await page.screenshot({
-					path: join(screenshotDir, `research-agent-named-collection-${width}.png`)
+					path: join(screenshotDir, `research-agent-named-workspace-${width}.png`)
 				});
-			await page.goto(`/collections/${collectionId}/assistant?objective_id=${objectiveId}`);
+			await page.goto(`/workspaces/${workspaceId}/assistant?objective_id=${objectiveId}`);
 			await expect(
 				page.getByRole('link', { name: 'Open selected objective', exact: true })
-			).toHaveAttribute('href', `/collections/${collectionId}/objectives/${objectiveId}`);
+			).toHaveAttribute('href', `/workspaces/${workspaceId}/objectives/${objectiveId}`);
 			expect(pageErrors).toEqual([]);
 		});
 	}
@@ -1455,7 +1454,7 @@ test.describe('page interaction audit', () => {
 					'> Different post-processing and test directions prevent attributing the strength difference to energy density alone.',
 					'',
 					'1. Match material state and test direction.',
-					'2. Verify the reported measurements against the [paper Source](/collections/col_123/documents/doc_1?view=parsed-paper).',
+					'2. Verify the reported measurements against the [paper Source](/workspaces/col_123/documents/doc_1?view=parsed-paper).',
 					'',
 					'```python',
 					'energy_density = power / (scan_speed * hatch_spacing * layer_thickness)',
@@ -1466,7 +1465,7 @@ test.describe('page interaction audit', () => {
 					agentMessage('md_answer', 'assistant', answer)
 				];
 				let saved = false;
-				await page.route('**/api/v1/chat-sessions/chat_1/messages', (route) => {
+				await page.route('**/api/v1/conversations/chat_1/messages', (route) => {
 					if (route.request().method() === 'GET')
 						return route.fulfill(
 							json({
@@ -1486,7 +1485,7 @@ test.describe('page interaction audit', () => {
 					};
 					return route.fulfill(sseTurn(turn));
 				});
-				await page.goto('/collections/col_123/assistant');
+				await page.goto('/workspaces/col_123/assistant');
 				await sendAgentMessage(page, prompt);
 				const reply = page.getByTestId('assistant-message').last();
 				await expect(reply.getByRole('cell', { name: '610', exact: true })).toBeVisible();
@@ -1594,20 +1593,20 @@ test.describe('page interaction audit', () => {
 			});
 			return route.fulfill({ response });
 		});
-		await page.route('**/api/v1/collections/col_123/documents*', async (route) => {
+		await page.route('**/api/v1/workspaces/col_123/documents*', async (route) => {
 			if (route.request().method() !== 'POST') return route.fallback();
 			uploads += 1;
 			if (uploads === 1) return route.abort('failed');
 			expect(new URL(route.request().url()).searchParams.get('reuse_existing')).toBe('true');
 			return route.fulfill(json(uploadedFile('uploaded')));
 		});
-		await page.route('**/api/v1/collections/col_123/documents/doc_1/preparation', (route) => {
+		await page.route('**/api/v1/workspaces/col_123/documents/doc_1/preparation', (route) => {
 			preparations += 1;
 			return route.fulfill(
-				json({ ...processingRun(), run_id: 'run_1', scope_id: documentId, status: 'queued' })
+					json({ ...preparationState(), document_id: documentId, status: 'processing' })
 			);
 		});
-		await page.goto('http://review.lens.test/collections/col_123/assistant');
+		await page.goto('http://review.lens.test/workspaces/col_123/assistant');
 		await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 		expect(
 			await page.evaluate(() => ({ secure: isSecureContext, subtle: typeof crypto.subtle }))
@@ -1626,7 +1625,7 @@ test.describe('page interaction audit', () => {
 	});
 
 	for (const width of [390, 1440]) {
-		test(`keeps approval recovery beside the reply after reload at ${width}px`, async ({
+		test(`restores a pending Operation and approves it after reload at ${width}px`, async ({
 			page
 		}) => {
 			await page.setViewportSize({ width, height: 900 });
@@ -1634,48 +1633,62 @@ test.describe('page interaction audit', () => {
 				localStorage.setItem('lens.chatSession.user_1:col_123', 'chat_1')
 			);
 			const initial = agentTurn('Create the reviewed LPBF research question', 4);
-			let approved = false;
-			let completed = false;
+			const taskId = 'task_reviewed_question';
+			const operation = {
+				...initial.pending_approval!,
+				operation_id: 'op_reviewed_question',
+				task_id: taskId
+			};
+			const conversation = { ...chatSession(), current_task_id: taskId };
 			let decisions = 0;
-			await page.route('**/api/v1/chat-sessions/chat_1/messages', (route) =>
+			await page.route('**/api/v1/conversations/chat_1/messages', (route) =>
 				route.fulfill(
 					json({
-						feedback: [],
-						pending_approval: approved ? null : initial.pending_approval,
-						items: completed
+						conversation,
+						items: decisions
 							? [...initial.messages, ...approvedAgentTurn('call_write_1').messages]
-							: initial.messages
+							: initial.messages,
+						active_tasks: []
 					})
 				)
 			);
+			await page.route(`**/api/v1/conversations/chat_1/tasks/${taskId}`, (route) =>
+				route.fulfill(
+					json({
+						task_id: taskId,
+						conversation_id: sessionId,
+						status: decisions ? 'completed' : 'approval_required',
+						checkpoint_revision: decisions ? 3 : 1,
+						active_operation: decisions ? null : operation,
+						started_at: now(),
+						updated_at: now()
+					})
+				)
+			);
+			await page.route(`**/api/v1/conversations/chat_1/tasks/${taskId}/events?*`, (route) =>
+				route.fulfill({ contentType: 'text/event-stream', body: '' })
+			);
 			await page.route(
-				'**/api/v1/chat-sessions/chat_1/tool-calls/call_write_1/decision',
+				`**/api/v1/conversations/chat_1/tasks/${taskId}/operations/${operation.operation_id}/decision`,
 				(route) => {
-					approved = true;
+					expect(route.request().method()).toBe('POST');
+					expect(route.request().postDataJSON()).toMatchObject({
+						decision: 'approved',
+						arguments_digest: operation.arguments_digest
+					});
 					decisions += 1;
-					return route.abort('failed');
+					return route.fulfill(json({ task_id: taskId, status: 'approved' }));
 				}
 			);
-			await page.goto('/collections/col_123/assistant');
-			await page.getByRole('button', { name: 'Approve and create', exact: true }).click();
-			await expect(page.getByTestId('research-recovery')).toBeVisible();
+			await page.goto('/workspaces/col_123/assistant');
+			const approve = page.getByRole('button', { name: 'Approve and create', exact: true });
+			await expect(approve).toBeVisible();
 			await page.reload();
-			const recovery = page.getByTestId('research-recovery');
-			await expect(recovery).toBeVisible();
-			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeDisabled();
-			const activityBox = await page.getByTestId('research-activity').boundingBox();
-			const recoveryBox = await recovery.boundingBox();
-			expect(recoveryBox!.y).toBeGreaterThanOrEqual(activityBox!.y + activityBox!.height);
-			expect(recoveryBox!.x + recoveryBox!.width).toBeLessThanOrEqual(width);
-			if (screenshotDir)
-				await page.screenshot({ path: join(screenshotDir, `approval-recovery-${width}.png`) });
-			completed = true;
-			await page.getByRole('button', { name: 'Check result', exact: true }).click();
+			await approve.click();
 			await expect(
 				page.getByText('The objective candidate was created for your review.', { exact: true })
 			).toBeVisible();
-			await expect(recovery).toHaveCount(0);
-			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
+			await expect(approve).toHaveCount(0);
 			expect(decisions).toBe(1);
 		});
 	}
@@ -1692,7 +1705,7 @@ test.describe('page interaction audit', () => {
 		const completion = new Promise<void>((resolve) => {
 			finish = resolve;
 		});
-		await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, async (route) => {
+		await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 			if (route.request().method() === 'GET')
 				return route.fulfill(json({ items: [], pending_approval: null, feedback: [] }));
 			await completion;
@@ -1714,7 +1727,7 @@ test.describe('page interaction audit', () => {
 		await mockApis(other);
 		await other.route('**/user-api/v1/logout', (route) => route.fulfill(json({})));
 		try {
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			await sendAgentMessage(page, privateQuestion);
 			await expect(page.getByTestId('research-progress')).toBeVisible();
@@ -1748,9 +1761,10 @@ test.describe('page interaction audit', () => {
 			await page.addInitScript(() =>
 				localStorage.setItem('lens.chatSession.user_1:col_123', 'chat_1')
 			);
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, (route) =>
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) =>
 				route.fulfill(
 					json({
+						conversation: chatSession(),
 						items: [
 							agentMessage(
 								'question',
@@ -1760,17 +1774,21 @@ test.describe('page interaction audit', () => {
 							agentMessage(
 								'answer',
 								'assistant',
-								'The studies used different tensile test temperatures. Compare results measured under matching conditions before attributing the strength difference to heat treatment.'
+								'The studies used different tensile test temperatures. Compare results measured under matching conditions before attributing the strength difference to heat treatment.',
+								{ can_rate: true, my_feedback: feedback }
 							)
 						],
-						pending_approval: null,
-						feedback: feedback ? [feedback] : []
+						active_tasks: []
 					})
 				)
 			);
 			await page.route(
-				`**/api/v1/chat-sessions/${sessionId}/messages/answer/feedback`,
+				`**/api/v1/conversations/${sessionId}/messages/answer/feedback`,
 				async (route) => {
+					if (route.request().method() === 'DELETE') {
+						feedback = null;
+						return route.fulfill({ status: 204 });
+					}
 					expect(route.request().method()).toBe('PUT');
 					const input = route.request().postDataJSON() as ChatFeedbackInput;
 					if (holdSave)
@@ -1785,7 +1803,7 @@ test.describe('page interaction audit', () => {
 						? {
 								feedback_id: feedback?.feedback_id ?? 'feedback-1',
 								message_id: 'answer',
-								session_id: sessionId,
+								conversation_id: sessionId,
 								user_id: 'user_1',
 								rating: input.rating,
 								reason: input.reason ?? null,
@@ -1798,7 +1816,7 @@ test.describe('page interaction audit', () => {
 					await route.fulfill(json(feedback));
 				}
 			);
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			const answer = page.getByTestId('assistant-message');
 			const helpful = answer.getByRole('button', { name: 'Helpful', exact: true });
 			const unhelpful = answer.getByRole('button', { name: 'Not helpful', exact: true });
@@ -1882,7 +1900,7 @@ test.describe('page interaction audit', () => {
 						contexts: [
 							{
 								resource_ref: { resource_type: 'source', resource_id: 'doc_1:results', href: null },
-								collection_id: 'col_123',
+								workspace_id: 'col_123',
 								document_id: 'doc_1',
 								document_title:
 									'Effect of post-build heat treatment on the microstructure and tensile properties of LPBF alloys',
@@ -1899,7 +1917,7 @@ test.describe('page interaction audit', () => {
 				)
 			);
 			let sent: Record<string, unknown> | null = null;
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, async (route) => {
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 				if (route.request().method() === 'GET')
 					return route.fulfill(json({ feedback: [], items: [], pending_approval: null }));
 				sent = route.request().postDataJSON();
@@ -1917,7 +1935,7 @@ test.describe('page interaction audit', () => {
 					})
 				);
 			});
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			const input = page.getByRole('textbox', { name: 'Message', exact: true });
 			await expect(input).toBeEnabled();
 			await page.getByLabel('Choose PDF papers').setInputFiles(
@@ -1979,7 +1997,7 @@ test.describe('page interaction audit', () => {
 		});
 	}
 
-	test('home collection row More menu stays fully visible', async ({ page }) => {
+	test('home workspace row More menu stays fully visible', async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/');
 
@@ -2000,126 +2018,18 @@ test.describe('page interaction audit', () => {
 		}
 	});
 
-	test('home ready collection next step opens research objectives', async ({ page }) => {
+	test('home ready workspace next step opens research objectives', async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/');
 
 		await expect(page.getByRole('link', { name: 'Enter objectives' })).toHaveAttribute(
 			'href',
-			`/collections/${collectionId}/objectives`
+			`/workspaces/${workspaceId}/objectives`
 		);
 		await expect(page.getByRole('link', { name: 'Enter comparison' })).toHaveCount(0);
 	});
 
-	test('evidence map distinguishes scientific relations from failed paper coverage', async ({
-		page
-	}) => {
-		await page.goto(`/collections/${collectionId}/graph`);
-
-		await expect(page.getByText('Supports')).toBeVisible();
-		await expect(page.getByText('Contradicts')).toBeVisible();
-		await expect(page.getByText('1 failed paper')).toBeVisible();
-		await expect(page.getByText('Paper C extraction gap')).toBeVisible();
-		await expect(page.getByText('Conflict', { exact: true })).toBeVisible();
-		await expect(page.getByText('research.findings.synthesis', { exact: false })).toHaveCount(0);
-
-		const sourceLink = page.getByRole('link', { name: 'Table · table-7' });
-		await expect(sourceLink).toHaveAttribute(
-			'href',
-			new RegExp(
-				`^/collections/${collectionId}/documents/${documentId}\\?view=parsed-paper&source_ref=table-7`
-			)
-		);
-		await sourceLink.click();
-		await page.waitForURL(`**/documents/${documentId}?view=parsed-paper&source_ref=table-7**`);
-		await expect(page.getByRole('heading', { name: 'Paper A' }).first()).toBeVisible();
-		await page.waitForLoadState('networkidle');
-	});
-
-	for (const width of [390, 1440]) {
-		for (const surface of ['graph', 'finding']) {
-			test(`single-paragraph AI summary on ${surface} at ${width}px`, async ({ page }) => {
-				await page.setViewportSize({ width, height: 1000 });
-				const errors: string[] = [];
-				page.on('pageerror', (error) => errors.push(error.message));
-				page.on('console', (message) => {
-					if (['error', 'warning'].includes(message.type())) errors.push(message.text());
-				});
-				let requests = 0;
-				const text =
-					'Annealing was associated with higher tensile strength in the reported samples. The treatment and test conditions limit how broadly this result can be applied.';
-				await page.route(`**/objectives/${objectiveId}/findings/finding-1/summary`, (route) => {
-					requests += 1;
-					expect(route.request().postDataJSON()).toEqual({ analysis_version: 1, language: 'en' });
-					return route.fulfill(
-						json({
-							collection_id: collectionId,
-							objective_id: objectiveId,
-							finding_id: 'finding-1',
-							analysis_version: 1,
-							language: 'en',
-							text,
-							citation_ids: ['evidence:evidence-1'],
-							references: [
-								{
-									id: 'evidence:evidence-1',
-									kind: 'evidence',
-									label: 'Table 7',
-									document_id: documentId,
-									source_ref: 'table-7',
-									page_numbers: [7],
-									source_excerpt: 'After annealing, tensile strength increased to 620 MPa.'
-								}
-							],
-							model: 'test-model',
-							prompt_version: 'finding-evidence-summary.v1',
-							generated_at: now()
-						})
-					);
-				});
-				const destination =
-					surface === 'graph'
-						? `/collections/${collectionId}/graph?objective_id=${objectiveId}&finding_id=finding-1`
-						: `/collections/${collectionId}/objectives/${objectiveId}?finding_id=finding-1`;
-				await page.goto(destination);
-				const summary = page.locator('.finding-summary');
-				await expect(summary).toBeVisible();
-				expect(requests).toBe(0);
-				await summary.locator('summary').click();
-				await expect(summary.locator('.summary-text')).toHaveCount(1);
-				await expect(summary.locator('.summary-text')).toContainText(text);
-				await expect(summary.getByRole('heading')).toHaveCount(0);
-				expect(await visibleElementsFitViewport(page, '.finding-summary')).toBe(true);
-				const citation = summary.getByRole('link', { name: '[1]' });
-				const href = new URL((await citation.getAttribute('href'))!, page.url());
-				expect(href.searchParams.get('source_ref')).toBe('table-7');
-				expect(href.searchParams.get('return_to')).toBe(destination);
-				await summary.scrollIntoViewIfNeeded();
-				if (screenshotDir) {
-					await page.screenshot({
-						path: join(screenshotDir, `ai-summary-${surface}-${width}.png`),
-						fullPage: true
-					});
-					await summary.screenshot({
-						path: join(screenshotDir, `ai-summary-paragraph-${surface}-${width}.png`)
-					});
-				}
-				if (surface === 'graph') {
-					await expect(page.getByText('1 failed paper', { exact: true })).toBeVisible();
-					await page.getByRole('combobox', { name: 'Finding', exact: true }).selectOption('');
-					await expect(summary).toHaveCount(0);
-					await page
-						.getByRole('combobox', { name: 'Finding', exact: true })
-						.selectOption('finding-1');
-					await expect(summary.locator('.summary-text')).toHaveCount(0);
-				}
-				expect(requests).toBe(1);
-				expect(errors).toEqual([]);
-			});
-		}
-	}
-
-	test('global Research Agent entry asks for a collection workspace', async ({ page }) => {
+	test('global Research Agent entry asks for a workspace workspace', async ({ page }) => {
 		const consoleErrors: string[] = [];
 		page.on('console', (message) => {
 			if (message.type() === 'error' || message.type() === 'warning') {
@@ -2136,7 +2046,7 @@ test.describe('page interaction audit', () => {
 		await expect(picker).toBeVisible();
 		await expect(picker.getByRole('link', { name: /316L LPBF evidence set/ })).toHaveAttribute(
 			'href',
-			`/collections/${collectionId}/assistant`
+			`/workspaces/${workspaceId}/assistant`
 		);
 		expect(await visibleElementsFitViewport(page, '.workspace-picker')).toBe(true);
 		expect(consoleErrors).toEqual([]);
@@ -2178,18 +2088,18 @@ test.describe('page interaction audit', () => {
 			const request = route.request();
 			const url = new URL(request.url());
 			const path = url.pathname;
-			if (path === '/api/v1/chat-sessions' && request.method() === 'POST') {
+			if (path === '/api/v1/conversations' && request.method() === 'POST') {
 				return route.fulfill(json(chatSession(), 201));
 			}
-			if (path === `/api/v1/chat-sessions/${sessionId}` && request.method() === 'GET') {
+			if (path === `/api/v1/conversations/${sessionId}` && request.method() === 'GET') {
 				return route.fulfill(json(chatSession()));
 			}
-			if (path === `/api/v1/chat-sessions/${sessionId}/messages` && request.method() === 'GET') {
+			if (path === `/api/v1/conversations/${sessionId}/messages` && request.method() === 'GET') {
 				return route.fulfill(
 					json({ feedback: [], items: trajectory, pending_approval: pendingApproval })
 				);
 			}
-			if (path === `/api/v1/chat-sessions/${sessionId}/messages` && request.method() === 'POST') {
+			if (path === `/api/v1/conversations/${sessionId}/messages` && request.method() === 'POST') {
 				expect(request.headers().accept).toContain('text/event-stream');
 				const prompt = String(request.postDataJSON().message ?? '');
 				messageSequence += 1;
@@ -2233,27 +2143,18 @@ test.describe('page interaction audit', () => {
 			return route.fallback();
 		};
 
-		await page.route('**/api/v1/chat-sessions', handleChatRoute);
-		await page.route('**/api/v1/chat-sessions/**', handleChatRoute);
+		await page.route('**/api/v1/conversations', handleChatRoute);
+		await page.route('**/api/v1/conversations/**', handleChatRoute);
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/collections/${collectionId}/assistant`);
+		await page.goto(`/workspaces/${workspaceId}/assistant`);
 
 		await sendAgentMessage(page, 'Hello');
-		await expect(page.getByText('Hello. I can help you work with this collection.')).toBeVisible();
+		await expect(page.getByText('Hello. I can help you work with this workspace.')).toBeVisible();
 		await expect(page.getByLabel('Research activity')).toHaveCount(0);
-
-		await sendAgentMessage(page, 'What published findings are available?');
-		await expect(page.getByText('Published findings completed', { exact: true })).toBeVisible();
-		await expect(page.getByText('1 findings · 3 evidence records')).toBeVisible();
-		await expect(page.getByText('One paper used a different heat treatment.')).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Open finding' })).toHaveAttribute(
-			'href',
-			`/collections/${collectionId}/objectives/${objectiveId}?finding_id=finding-1`
-		);
 
 		await sendAgentMessage(page, 'Suggest a focused objective');
 		await expect(page.getByText('How does energy input affect grain morphology?')).toBeVisible();
-		await expect(page.getByText('Proposal context: collection_supported')).toBeVisible();
+		await expect(page.getByText('Proposal context: workspace_supported')).toBeVisible();
 
 		await sendAgentMessage(page, 'Create that objective');
 		await expect(page.getByRole('heading', { name: 'Approval required' })).toBeVisible();
@@ -2276,7 +2177,7 @@ test.describe('page interaction audit', () => {
 		).toBeVisible();
 		await expect(page.getByRole('link', { name: 'Open research objective' })).toHaveAttribute(
 			'href',
-			`/collections/${collectionId}/objectives/obj_agent_1`
+			`/workspaces/${workspaceId}/objectives/obj_agent_1`
 		);
 		expect(decisions).toEqual([
 			{ decision: 'rejected', arguments_digest: 'digest_exact_1' },
@@ -2299,12 +2200,12 @@ test.describe('page interaction audit', () => {
 		const objectiveRequests: string[] = [];
 		page.on('request', (request) => {
 			const url = new URL(request.url());
-			if (url.pathname === `/api/v1/collections/${collectionId}/objectives`) {
+			if (url.pathname === `/api/v1/workspaces/${workspaceId}/objectives`) {
 				objectiveRequests.push(url.pathname);
 			}
 		});
 
-		await page.goto(`/collections/${collectionId}/objectives?audit_state=uploaded`);
+		await page.goto(`/workspaces/${workspaceId}/objectives?audit_state=uploaded`);
 
 		await expect(page.getByRole('heading', { name: 'Research objectives' })).toBeVisible();
 		await expect(
@@ -2312,11 +2213,15 @@ test.describe('page interaction audit', () => {
 				name: 'How does heat treatment affect LPBF 316L tensile strength?'
 			})
 		).toBeVisible();
-		await expect(page.getByRole('link', { name: 'View findings' })).toBeVisible();
-		expect(objectiveRequests).toEqual([`/api/v1/collections/${collectionId}/objectives`]);
+		await expect(
+			page.getByRole('link', {
+				name: 'How does heat treatment affect LPBF 316L tensile strength?'
+			})
+		).toBeVisible();
+		expect(objectiveRequests).toEqual([`/api/v1/workspaces/${workspaceId}/objectives`]);
 	});
 
-	test('unprocessed collections still allow Research Agent conversation', async ({ page }) => {
+	test('unprocessed workspaces still allow Research Agent conversation', async ({ page }) => {
 		const consoleErrors: string[] = [];
 		page.on('console', (message) => {
 			if (message.type() === 'error' || message.type() === 'warning') {
@@ -2325,7 +2230,7 @@ test.describe('page interaction audit', () => {
 		});
 		page.on('pageerror', (error) => consoleErrors.push(error.message));
 
-		await page.goto(`/collections/${collectionId}/assistant?audit_state=uploaded`);
+		await page.goto(`/workspaces/${workspaceId}/assistant?audit_state=uploaded`);
 
 		await expect(page.getByRole('heading', { level: 1, name: 'Research Agent' })).toBeVisible();
 		await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
@@ -2339,7 +2244,7 @@ test.describe('page interaction audit', () => {
 		const messageRequests: string[] = [];
 		let sequence = 0;
 		let trajectory: Array<Record<string, unknown>> = [];
-		await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, async (route) => {
+		await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 			const request = route.request();
 			if (request.method() === 'GET') {
 				return route.fulfill(json({ feedback: [], items: trajectory, pending_approval: null }));
@@ -2367,7 +2272,7 @@ test.describe('page interaction audit', () => {
 				'lens.chatSessionHistory.user_1:col_123',
 				JSON.stringify(
 					Array.from({ length: 12 }, (_, index) => ({
-						session_id: `past_${index}`,
+						conversation_id: `past_${index}`,
 						title: `Prior alloy comparison ${index}`,
 						created_at: '2026-09-09T08:00:00Z',
 						updated_at: '2026-09-09T08:00:00Z'
@@ -2375,7 +2280,7 @@ test.describe('page interaction audit', () => {
 				)
 			)
 		);
-		await page.goto(`/collections/${collectionId}/assistant`);
+		await page.goto(`/workspaces/${workspaceId}/assistant`);
 
 		const composer = page.locator('.composer');
 		const input = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -2385,9 +2290,9 @@ test.describe('page interaction audit', () => {
 		const historyToggle = page.getByRole('button', { name: 'Show history' });
 		await expect(historyToggle).toBeVisible();
 		await historyToggle.click();
-		await expect(page.getByText('Current collection')).toBeVisible();
+		await expect(page.getByText('Current workspace')).toBeVisible();
 		await expect(
-			page.getByLabel('Research Agent sessions').getByText(collection().name, { exact: true })
+			page.getByLabel('Research Agent sessions').getByText(workspace().name, { exact: true })
 		).toBeVisible();
 		await page.getByRole('button', { name: 'Hide history' }).click();
 		const mobileLayout = await page.evaluate(() => {
@@ -2439,8 +2344,8 @@ test.describe('page interaction audit', () => {
 		await sendButton.click();
 		await expect(page.getByText('Mobile reply 2')).toBeVisible();
 		expect(messageRequests).toEqual([
-			`/api/v1/chat-sessions/${sessionId}/messages`,
-			`/api/v1/chat-sessions/${sessionId}/messages`
+			`/api/v1/conversations/${sessionId}/messages`,
+			`/api/v1/conversations/${sessionId}/messages`
 		]);
 
 		await page.setViewportSize({ width: 390, height: 520 });
@@ -2475,7 +2380,7 @@ test.describe('page interaction audit', () => {
 			const pending = new Promise<void>((resolve) => {
 				finish = resolve;
 			});
-			await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, async (route) => {
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 				if (route.request().method() === 'GET')
 					return route.fulfill(json({ feedback: [], items: history, pending_approval: null }));
 				await pending;
@@ -2490,7 +2395,7 @@ test.describe('page interaction audit', () => {
 								tool_calls: [
 									{
 										tool_call_id: 'inspect_1',
-										name: 'get_collection_context',
+										name: 'get_workspace_context',
 										arguments: {},
 										position: 0
 									}
@@ -2501,7 +2406,7 @@ test.describe('page interaction audit', () => {
 								tool_result: {
 									tool_call_id: 'inspect_1',
 									status: 'succeeded',
-									data: { collection: { paper_count: 30 } },
+									data: { workspace: { paper_count: 30 } },
 									resource_refs: [],
 									warnings: [],
 									error_code: null,
@@ -2520,7 +2425,7 @@ test.describe('page interaction audit', () => {
 				);
 			});
 			try {
-				await page.goto(`/collections/${collectionId}/assistant`);
+				await page.goto(`/workspaces/${workspaceId}/assistant`);
 				await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 				await expect(page.getByTestId('user-message')).toHaveCount(10);
 				await expect(
@@ -2571,7 +2476,7 @@ test.describe('page interaction audit', () => {
 		const turnCompletion = new Promise<void>((resolve) => {
 			completeTurn = resolve;
 		});
-		await page.route(`**/api/v1/chat-sessions/${sessionId}/messages`, async (route) => {
+		await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 			if (route.request().method() === 'POST') {
 				await turnCompletion;
 				const turn = {
@@ -2591,7 +2496,7 @@ test.describe('page interaction audit', () => {
 		});
 
 		try {
-			await page.goto(`/collections/${collectionId}/assistant`);
+			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 			await expect(page.locator('.conversation-header')).toHaveCount(0);
 			await sendAgentMessage(page, 'Track this');
@@ -2639,7 +2544,7 @@ test.describe('page interaction audit', () => {
 
 	test('language preference updates document language and restores focus', async ({ page }) => {
 		await page.goto('/');
-		await expect(page.locator('.collections-table')).toContainText('316L LPBF evidence set');
+		await expect(page.locator('.workspaces-table')).toContainText('316L LPBF evidence set');
 		await page.getByRole('button', { name: /^Account menu:/ }).click();
 		await page.getByRole('button', { name: /^Language / }).click();
 		await page.getByRole('button', { name: '简体中文', exact: true }).click();
@@ -2656,16 +2561,16 @@ test.describe('page interaction audit', () => {
 		await expect(page.getByRole('button', { name: /^Language / })).toBeFocused();
 	});
 
-	test('create collection keeps the background inert and restores focus', async ({ page }) => {
+	test('create workspace keeps the background inert and restores focus', async ({ page }) => {
 		await page.goto('/');
-		await expect(page.locator('.collections-table')).toContainText('316L LPBF evidence set');
-		const trigger = page.getByRole('button', { name: 'Create collection', exact: true });
+		await expect(page.locator('.workspaces-table')).toContainText('316L LPBF evidence set');
+		const trigger = page.getByRole('button', { name: 'Create workspace', exact: true });
 		await trigger.click();
-		const dialog = page.getByRole('dialog', { name: 'Create collection', exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Create workspace', exact: true });
 		await expect(dialog).toBeVisible();
-		await expect(dialog.getByLabel('Collection name', { exact: true })).toBeFocused();
+		await expect(dialog.getByLabel('Workspace name', { exact: true })).toBeFocused();
 		await trigger.focus();
-		await expect(dialog.getByLabel('Collection name', { exact: true })).toBeFocused();
+		await expect(dialog.getByLabel('Workspace name', { exact: true })).toBeFocused();
 		await page.keyboard.press('Tab');
 		await expect(dialog.locator('textarea')).toBeFocused();
 		await page.keyboard.press('Tab');
@@ -2677,43 +2582,35 @@ test.describe('page interaction audit', () => {
 		await expect(trigger).toBeFocused();
 	});
 
-	test('narrow collection cards keep their actions reachable', async ({ page }) => {
+	test('narrow workspace cards keep their actions reachable', async ({ page }) => {
 		await page.setViewportSize({ width: 320, height: 844 });
 		await page.goto('/');
-		await expect(page.locator('.collection-list-card').first()).toBeVisible();
-		expect(await visibleElementsFitViewport(page, '.collection-list-card')).toBe(true);
-		expect(await visibleElementsFitViewport(page, '.collection-list-card__actions a')).toBe(true);
+		await expect(page.locator('.workspace-list-card').first()).toBeVisible();
+		expect(await visibleElementsFitViewport(page, '.workspace-list-card')).toBe(true);
+		expect(await visibleElementsFitViewport(page, '.workspace-list-card__actions a')).toBe(true);
 	});
 
-	test('collection navigation identifies the active route and exposes secondary destinations', async ({
+	test('workspace navigation identifies the active route and exposes secondary destinations', async ({
 		page
 	}) => {
-		await page.goto(`/collections/${collectionId}/objectives`);
+		await page.goto(`/workspaces/${workspaceId}/objectives`);
 		await expect(
 			page.getByRole('heading', {
 				name: 'How does heat treatment affect LPBF 316L tensile strength?'
 			})
 		).toBeVisible();
-		const nav = page.getByRole('navigation', { name: 'Collection navigation', exact: true });
+		const nav = page.getByRole('navigation', { name: 'Workspace navigation', exact: true });
 		await expect(nav.getByRole('link', { name: 'Objectives', exact: true })).toHaveAttribute(
 			'aria-current',
 			'page'
 		);
-		const more = nav.locator('summary');
-		await more.click();
-		const graph = nav.getByRole('link', { name: 'Evidence Map', exact: true });
-		await graph.focus();
-		await page.keyboard.press('Escape');
-		await expect(graph).not.toBeVisible();
-		await expect(more).toBeFocused();
-		await more.click();
-		await graph.click();
-		await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}/graph$`));
+		await expect(nav.getByRole('link', { name: 'Papers', exact: true })).toBeVisible();
+		await expect(nav.getByRole('link', { name: 'Research Agent', exact: true })).toBeVisible();
 	});
 
 	test('mobile document reader exposes Source modes without clipping', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto(`/collections/${collectionId}/documents/${documentId}?view=parsed-paper`);
+		await page.goto(`/workspaces/${workspaceId}/documents/${documentId}?view=parsed-paper`);
 
 		await expect(page.getByText('Paper A').first()).toBeVisible();
 		expect(await visibleElementsFitViewport(page, '.reader-header')).toBe(true);
@@ -2722,26 +2619,9 @@ test.describe('page interaction audit', () => {
 		await expect(page.getByRole('tab', { name: 'PDF Preview' })).toBeVisible();
 	});
 
-	test('collection navigation opens Finding review through research objectives', async ({
-		page
-	}) => {
-		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto(`/collections/${collectionId}/documents`);
-		await expect(page.locator(`a[href="/collections/${collectionId}/comparisons"]`)).toHaveCount(0);
-		await page.locator(`a[href="/collections/${collectionId}/objectives"]`).first().click();
-		await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}/objectives$`));
-		await page
-			.locator(`a[href="/collections/${collectionId}/objectives/${objectiveId}"]`)
-			.first()
-			.click();
-		await expect(
-			page.getByRole('button', { name: /Annealing was associated with higher tensile strength/ })
-		).toContainText('Annealing was associated with higher tensile strength.');
-	});
-
 	test('shows aggregate preparation progress for active paper runs', async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/collections/${collectionId}?audit_state=processing`);
+		await page.goto(`/workspaces/${workspaceId}?audit_state=processing`);
 
 		await expect(
 			page.getByRole('progressbar', { name: 'Paper preparation progress' })
@@ -2750,7 +2630,7 @@ test.describe('page interaction audit', () => {
 		await expect(page.getByText('1 processing')).toBeVisible();
 		if (screenshotDir) {
 			await page.screenshot({
-				path: join(screenshotDir, 'collection-preparation-progress-desktop.png'),
+				path: join(screenshotDir, 'workspace-preparation-progress-desktop.png'),
 				fullPage: true
 			});
 		}
@@ -2761,53 +2641,12 @@ test.describe('page interaction audit', () => {
 		).toBeVisible();
 		if (screenshotDir) {
 			await page.screenshot({
-				path: join(screenshotDir, 'collection-preparation-progress-mobile.png'),
+				path: join(screenshotDir, 'workspace-preparation-progress-mobile.png'),
 				fullPage: true
 			});
 		}
 	});
 
-	test('shows Objective analysis progress inline without a status button', async ({ page }) => {
-		const consoleErrors: string[] = [];
-		page.on('console', (message) => {
-			if (message.type() === 'error') consoleErrors.push(message.text());
-		});
-		page.on('pageerror', (error) => consoleErrors.push(error.message));
-
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/collections/${collectionId}/objectives?audit_state=objective-running`);
-
-		await expect(
-			page.getByRole('progressbar', { name: 'Research objective analysis progress' })
-		).toHaveAttribute('aria-valuenow', '33');
-		await expect(page.getByText('Paper progress 2 / 6')).toBeVisible();
-		await expect(page.getByText('Extracting evidence from each paper')).toBeVisible();
-		await expect(page.getByRole('link', { name: '查看状态' })).toHaveCount(0);
-		await expect(
-			page.getByRole('link', { name: 'How does heat treatment affect LPBF 316L tensile strength?' })
-		).toHaveAttribute('href', `/collections/${collectionId}/objectives/${objectiveId}`);
-		expect(await visibleElementsFitViewport(page, '.analysis-progress')).toBe(true);
-		if (screenshotDir) {
-			await page.screenshot({
-				path: join(screenshotDir, 'objective-analysis-progress-desktop.png'),
-				fullPage: true
-			});
-		}
-
-		await page.setViewportSize({ width: 390, height: 844 });
-		await expect(
-			page.getByRole('progressbar', { name: 'Research objective analysis progress' })
-		).toBeVisible();
-		expect(await visibleElementsFitViewport(page, '.analysis-progress')).toBe(true);
-		expect(consoleErrors).toEqual([]);
-
-		if (screenshotDir) {
-			await page.screenshot({
-				path: join(screenshotDir, 'objective-analysis-progress-mobile.png'),
-				fullPage: true
-			});
-		}
-	});
 });
 
 async function isElementBottomExposed(page: Page, selector: string) {
@@ -2939,9 +2778,9 @@ async function mockMessageBranches(
 		resource_ref: {
 			resource_type: 'source',
 			resource_id: 'doc_1:methods',
-			href: `/collections/${collectionId}/documents/${documentId}?source_ref=methods`
+			href: `/workspaces/${workspaceId}/documents/${documentId}?source_ref=methods`
 		},
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		document_id: documentId,
 		document_title: 'LPBF tensile study',
 		source_kind: 'text_window',
@@ -2962,9 +2801,9 @@ async function mockMessageBranches(
 			: [])
 	];
 	const base = {
-		session_id: sessionId,
+		conversation_id: sessionId,
 		user_id: 'user_1',
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		created_at: now(),
 		updated_at: now()
 	};
@@ -2982,12 +2821,11 @@ async function mockMessageBranches(
 			localStorage.getItem('lens.chatSession.user_1:col_123') || 'chat_1'
 		);
 	});
-	await page.route('**/api/v1/chat-sessions**', async (route) => {
+	await page.route('**/api/v1/conversations**', async (route) => {
 		const path = new URL(route.request().url()).pathname;
 		const method = route.request().method();
 		const parts = path.split('/');
 		const id = parts[4] || sessionId;
-		if (parts[5] === 'permissions') return route.fallback();
 		if (!parts[4])
 			return route.fulfill(json({ items: [...sessions.values()], limit: 12, offset: 0 }));
 		if (parts[5] === 'tree') {
@@ -2998,7 +2836,7 @@ async function mockMessageBranches(
 						? []
 						: [
 								{
-									message: { ...message, session_id: owner },
+									message: { ...message, conversation_id: owner },
 									parent_message_id:
 										index > start
 											? items[index - 2].message_id
@@ -3017,7 +2855,7 @@ async function mockMessageBranches(
 			});
 			return route.fulfill(
 				json({
-					root_session_id: sessionId,
+					root_conversation_id: sessionId,
 					active_path: trajectories
 						.get(id)!
 						.filter((item) => item.role === 'user')
@@ -3041,10 +2879,10 @@ async function mockMessageBranches(
 				branchParents.set(branchId, body.mode === 'continue' ? originalMessage.message_id : null);
 				sessions.set(branchId, {
 					...base,
-					session_id: branchId,
-					root_session_id: sessionId,
-					parent_session_id: sessionId,
-					fork_message_id: 'question',
+					conversation_id: branchId,
+					root_conversation_id: sessionId,
+					parent_conversation_id: sessionId,
+					forked_from_message_id: 'question',
 					fork_position: forkPosition,
 					fork_content: body.message ?? originalMessage.content
 				});
@@ -3061,11 +2899,11 @@ async function mockMessageBranches(
 				const messages = [
 					...trajectories.get(id)!,
 					agentMessage(`${id}-question`, 'user', body.message, {
-						session_id: id,
+						conversation_id: id,
 						source_contexts: body.source_contexts ?? []
 					}),
 					agentMessage(`${id}-answer`, 'assistant', `Revised comparison ${sent.length}`, {
-						session_id: id
+						conversation_id: id
 					})
 				];
 				trajectories.set(id, messages);
@@ -3085,13 +2923,12 @@ async function mockMessageBranches(
 				options.condition === 'approval'
 					? {
 							tool_call_id: 'pending',
-							session_id: id,
+							conversation_id: id,
 							assistant_message_id: 'request',
 							position: 0,
 							name: 'create_objective_candidate',
 							arguments: { question: 'Compare tensile conditions' },
 							arguments_digest: 'a'.repeat(64),
-							risk: 'write',
 							status: 'approval_required'
 						}
 					: null;
@@ -3106,8 +2943,8 @@ async function mockMessageBranches(
 							? [
 									{
 										message_id: messages[0]?.message_id ?? original[0].message_id,
-										session_ids: [...sessions.keys()],
-										active_session_id: id
+										conversation_ids: [...sessions.keys()],
+										active_conversation_id: id
 									}
 								]
 							: [],
@@ -3115,7 +2952,7 @@ async function mockMessageBranches(
 						messages.length === sessions.get(id)!.fork_position && id !== sessionId
 							? {
 									...original[0],
-									session_id: id,
+									conversation_id: id,
 									source_contexts: branchParents.get(id) ? [] : [source],
 									content: sessions.get(id)!.fork_content
 								}
@@ -3157,13 +2994,13 @@ async function mockApis(page: Page) {
 				json({ items: [{ connection_id: 'lab-a', display_name: 'Lab A', model: 'model-a' }] })
 			);
 		}
-		if (path === '/api/v1/collections') {
-			if (method === 'POST') return route.fulfill(json(collection(auditState)));
-			return route.fulfill(json({ items: [collection(auditState)] }));
+		if (path === '/api/v1/workspaces') {
+			if (method === 'POST') return route.fulfill(json(workspace(auditState)));
+			return route.fulfill(json({ items: [workspace(auditState)] }));
 		}
-		if (path === `/api/v1/collections/${collectionId}`)
-			return route.fulfill(json(collection(auditState)));
-		if (path === `/api/v1/collections/${collectionId}/documents`) {
+		if (path === `/api/v1/workspaces/${workspaceId}`)
+			return route.fulfill(json(workspace(auditState)));
+		if (path === `/api/v1/workspaces/${workspaceId}/documents`) {
 			return route.fulfill(
 				json(
 					auditState === 'processing'
@@ -3172,92 +3009,36 @@ async function mockApis(page: Page) {
 				)
 			);
 		}
-		if (path === `/api/v1/collections/${collectionId}/pipeline-runs`) {
-			return route.fulfill(
-				json(
-					auditState === 'processing'
-						? { collection_id: collectionId, count: 1, items: [processingRun()] }
-						: { collection_id: collectionId, count: 0, items: [] }
-				)
-			);
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/doc_2/preparation`) {
+			return route.fulfill(json(preparationState()));
 		}
-		if (path === `/api/v1/collections/${collectionId}/documents/profiles`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/profiles`) {
 			return route.fulfill(json(documentProfiles()));
 		}
-		if (path === `/api/v1/collections/${collectionId}/documents/${documentId}/profile`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/${documentId}/profile`) {
 			return route.fulfill(json(documentProfile()));
 		}
-		if (path === `/api/v1/collections/${collectionId}/documents/${documentId}/content`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/${documentId}/content`) {
 			return route.fulfill(json(documentContent()));
 		}
-		if (path === `/api/v1/collections/${collectionId}/documents/${documentId}/markdown`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/${documentId}/markdown`) {
 			return route.fulfill(json(documentMarkdown()));
 		}
-		if (path === `/api/v1/collections/${collectionId}/documents/${documentId}/source`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/${documentId}/source`) {
 			return route.fulfill({ status: 204, body: '' });
 		}
-		if (path === `/api/v1/collections/${collectionId}/objectives`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/objectives`) {
 			return route.fulfill(json(objectives(auditState)));
 		}
-		if (path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}/analysis`) {
-			return route.fulfill(json(objectiveView(auditState)));
-		}
-		if (path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}`) {
-			return route.fulfill(json(objectiveView()));
-		}
-		if (path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}/findings`) {
-			return route.fulfill(
-				json({
-					collection_id: collectionId,
-					objective_id: objectiveId,
-					analysis_version: 1,
-					items: [objectiveFinding()],
-					offset: 0,
-					limit: 50,
-					total: 1
-				})
-			);
+		if (path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}`) {
+			return route.fulfill(json(objectiveDetail()));
 		}
 		if (
-			path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}/findings/finding-1`
+			path === `/api/v1/workspaces/${workspaceId}/objectives/${objectiveId}/experiment-analysis`
 		) {
 			return route.fulfill(
 				json({
-					collection_id: collectionId,
-					objective_id: objectiveId,
-					analysis_version: 1,
-					finding: objectiveFinding()
-				})
-			);
-		}
-		if (
-			path ===
-				`/api/v1/collections/${collectionId}/objectives/${objectiveId}/findings/finding-1/feedback` ||
-			path ===
-				`/api/v1/collections/${collectionId}/objectives/${objectiveId}/findings/finding-1/curation`
-		) {
-			return route.fulfill(json({ items: [] }));
-		}
-		if (path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}/evidence`) {
-			return route.fulfill(
-				json({
-					collection_id: collectionId,
-					objective_id: objectiveId,
-					analysis_version: 1,
-					finding_id: 'finding-1',
-					items: [objectiveEvidence()],
-					offset: 0,
-					limit: 100,
-					total: 1
-				})
-			);
-		}
-		if (
-			path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}/experiment-analysis`
-		) {
-			return route.fulfill(
-				json({
-					collection_id: collectionId,
+					workspace_id: workspaceId,
 					objective_id: objectiveId,
 					analysis_version: 1,
 					selections: [],
@@ -3267,29 +3048,9 @@ async function mockApis(page: Page) {
 				})
 			);
 		}
-		if (path === `/api/v1/collections/${collectionId}/objectives/${objectiveId}/evidence-map`) {
-			return route.fulfill(json(objectiveEvidenceMap()));
-		}
-		if (/^\/api\/v1\/chat-sessions\/[^/]+\/permissions$/.test(path)) {
-			if (method === 'PUT') {
-				const body = route.request().postDataJSON() as Record<string, unknown>;
-				return route.fulfill(
-					json({
-						mode: body.mode ?? 'confirm',
-						actions: body.actions ?? [],
-						expires_at: body.expires_at ?? null,
-						revision: Number(body.expected_revision ?? 0) + 1
-					})
-				);
-			}
-			return route.fulfill(json({ mode: 'confirm', actions: [], expires_at: null, revision: 0 }));
-		}
-		if (/^\/api\/v1\/collections\/[^/]+\/agent-permissions$/.test(path)) {
-			return route.fulfill(json({ mode: 'confirm', actions: [], expires_at: null, revision: 0 }));
-		}
-		if (path === '/api/v1/chat-sessions') return route.fulfill(json(chatSession(), 201));
-		if (path === `/api/v1/chat-sessions/${sessionId}`) return route.fulfill(json(chatSession()));
-		if (path === `/api/v1/chat-sessions/${sessionId}/messages`) {
+		if (path === '/api/v1/conversations') return route.fulfill(json(chatSession(), 201));
+		if (path === `/api/v1/conversations/${sessionId}`) return route.fulfill(json(chatSession()));
+		if (path === `/api/v1/conversations/${sessionId}/messages`) {
 			return route.fulfill(json({ feedback: [], items: [], pending_approval: null }));
 		}
 
@@ -3342,7 +3103,7 @@ function agentMessage(
 ) {
 	return {
 		message_id: messageId,
-		session_id: sessionId,
+		conversation_id: sessionId,
 		role,
 		content,
 		created_at: now(),
@@ -3366,54 +3127,7 @@ function agentTurn(prompt: string, sequence: number) {
 				agentMessage(
 					`msg_assistant_${sequence}`,
 					'assistant',
-					'Hello. I can help you work with this collection.'
-				)
-			],
-			pending_approval: null,
-			error_code: null
-		};
-	}
-
-	if (prompt === 'What published findings are available?') {
-		const callId = `call_read_${sequence}`;
-		return {
-			status: 'completed',
-			completion_reason: 'model_answer',
-			warnings: [],
-			messages: [
-				user,
-				agentMessage(`msg_call_${sequence}`, 'assistant', '', {
-					tool_calls: [
-						{
-							tool_call_id: callId,
-							name: 'query_published_findings',
-							arguments: { query: 'energy input' },
-							position: 0
-						}
-					]
-				}),
-				agentMessage(`msg_result_${sequence}`, 'tool', '', {
-					tool_call_id: callId,
-					tool_result: {
-						tool_call_id: callId,
-						status: 'succeeded',
-						data: { finding_count: 1, evidence_count: 3 },
-						resource_refs: [
-							{
-								resource_type: 'finding',
-								resource_id: 'finding-1',
-								href: `/collections/${collectionId}/objectives/${objectiveId}?finding_id=finding-1`
-							}
-						],
-						warnings: ['One paper used a different heat treatment.'],
-						error_code: null,
-						error_message: null
-					}
-				}),
-				agentMessage(
-					`msg_assistant_${sequence}`,
-					'assistant',
-					'One published finding is available for expert review.'
+					'Hello. I can help you work with this workspace.'
 				)
 			],
 			pending_approval: null,
@@ -3451,7 +3165,7 @@ function agentTurn(prompt: string, sequence: number) {
 									question: 'How does energy input affect grain morphology?',
 									variables: ['energy input'],
 									outcomes: ['grain morphology'],
-									support_status: 'collection_supported'
+									support_status: 'workspace_supported'
 								}
 							]
 						},
@@ -3480,13 +3194,12 @@ function agentTurn(prompt: string, sequence: number) {
 	};
 	const approval = {
 		tool_call_id: callId,
-		session_id: sessionId,
+		conversation_id: sessionId,
 		assistant_message_id: `msg_call_${sequence}`,
 		position: 0,
 		name: 'create_objective_candidate',
 		arguments: arguments_,
 		arguments_digest: 'digest_exact_1',
-		risk: 'write',
 		status: 'approval_required',
 		started_at: null,
 		finished_at: null,
@@ -3533,7 +3246,7 @@ function approvedAgentTurn(callId: string) {
 						{
 							resource_type: 'research_objective',
 							resource_id: 'obj_agent_1',
-							href: `/collections/${collectionId}/objectives/obj_agent_1`
+							href: `/workspaces/${workspaceId}/objectives/obj_agent_1`
 						}
 					],
 					warnings: [],
@@ -3574,14 +3287,14 @@ function readAuditState(url: URL, referer?: string) {
 	}
 }
 
-function collection(auditState?: string | null) {
+function workspace(auditState?: string | null) {
 	const documents =
 		auditState === 'processing'
 			? [uploadedFile(auditState), processingDocument()]
 			: [uploadedFile(auditState)];
 	return {
-		collection_id: collectionId,
-		id: collectionId,
+		workspace_id: workspaceId,
+		id: workspaceId,
 		name: '316L LPBF evidence set',
 		description: 'Interaction audit fixture',
 		status:
@@ -3597,9 +3310,8 @@ function uploadedFile(auditState?: string | null) {
 	const ready = auditState !== 'uploaded';
 	return {
 		document_id: 'doc_1',
-		original_filename: 'paper-a.pdf',
-		stored_filename: 'paper-a.pdf',
-		storage_key: `${collectionId}/input/paper-a.pdf`,
+		filename: 'paper-a.pdf',
+		storage_key: `${workspaceId}/input/doc_1`,
 		sha256: 'a'.repeat(64),
 		media_type: 'application/pdf',
 		status: ready ? 'ready' : 'stored',
@@ -3617,9 +3329,8 @@ function uploadedFile(auditState?: string | null) {
 function processingDocument() {
 	return {
 		document_id: 'doc_2',
-		original_filename: 'paper-b.pdf',
-		stored_filename: 'paper-b.pdf',
-		storage_key: `${collectionId}/input/paper-b.pdf`,
+		filename: 'paper-b.pdf',
+		storage_key: `${workspaceId}/input/doc_2`,
 		sha256: 'b'.repeat(64),
 		media_type: 'application/pdf',
 		status: 'processing',
@@ -3634,29 +3345,18 @@ function processingDocument() {
 	};
 }
 
-function processingRun() {
+function preparationState() {
 	return {
-		run_id: 'run_processing',
-		collection_id: collectionId,
-		pipeline_name: 'document_preparation',
-		scope_type: 'document',
-		scope_id: 'doc_2',
-		mode: 'standard',
+		workspace_id: workspaceId,
+		document_id: 'doc_2',
 		input_fingerprint: 'fingerprint-doc-2',
-		status: 'running',
-		current_node: 'paper_map',
+		status: 'processing',
+		current_stage: 'paper_map',
 		progress_percent: 40,
-		progress_detail: {
-			phase: 'paper_map',
-			message: 'Building paper map.'
-		},
+		progress_detail: { message: 'Building paper map.' },
 		errors: [],
 		warnings: [],
-		nodes: {},
-		stats: {},
-		context: {},
-		created_at: now(),
-		updated_at: now(),
+		preparation_fingerprint: null,
 		started_at: now(),
 		finished_at: null
 	};
@@ -3664,7 +3364,7 @@ function processingRun() {
 
 function documentProfiles() {
 	return {
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		total: 1,
 		count: 1,
 		summary: {
@@ -3686,21 +3386,19 @@ function documentProfiles() {
 function documentProfile() {
 	return {
 		document_id: documentId,
-		collection_id: collectionId,
-		title: 'Paper A',
-		source_filename: 'paper-a.txt',
+		workspace_id: workspaceId,
+		description: 'Paper A',
 		doc_type: 'experimental',
-		profile_warnings: [],
-		confidence: 0.9,
-		page_count: 3,
-		updated_at: now(),
-		processing_status: 'completed'
+		source_fingerprint: 'source-1',
+		profile_fingerprint: 'profile-1',
+		profile_version: 'document_profile.v2',
+		generated_at: now()
 	};
 }
 
 function documentContent() {
 	return {
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		document_id: documentId,
 		title: 'Paper A',
 		source_filename: 'paper-a.txt',
@@ -3734,7 +3432,7 @@ function documentContent() {
 
 function documentMarkdown() {
 	return {
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		document_id: documentId,
 		title: 'Paper A',
 		source_filename: 'paper-a.pdf',
@@ -3760,10 +3458,10 @@ function documentMarkdown() {
 function objectives(auditState?: string | null) {
 	const isRunning = auditState === 'objective-running';
 	return {
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		objectives: [
 			{
-				collection_id: collectionId,
+				workspace_id: workspaceId,
 				objective_id: objectiveId,
 				question: 'How does heat treatment affect LPBF 316L tensile strength?',
 				material_scope: ['316L stainless steel'],
@@ -3786,53 +3484,23 @@ function objectives(auditState?: string | null) {
 	};
 }
 
-function objectiveView(auditState?: string | null) {
-	const objective = objectives(auditState).objectives[0];
-	const isRunning = auditState === 'objective-running';
+function objectiveDetail() {
+	const objective = objectives().objectives[0];
 	return {
-		collection_id: collectionId,
-		objective,
-		active_analysis: objectiveAnalysis(isRunning),
-		published_analysis: isRunning ? null : objectiveAnalysis(),
-		evidence_review: {
-			total_evidence_count: 1,
-			result_count: 1,
-			comparable_evidence_count: 1,
-			gap_count: 0,
-			omitted_gap_count: 0,
-			status_counts: {},
-			gaps: []
-		},
-		warnings: []
-	};
-}
-
-function objectiveAnalysis(isRunning = false) {
-	return {
-		collection_id: collectionId,
-		objective_id: objectiveId,
-		analysis_version: 1,
-		document_inputs: [{ document_id: documentId, preparation_fingerprint: 'fingerprint-doc-1' }],
-		pipeline_version: 'objective-analysis.v2',
-		model_name: 'model-1',
-		prompt_versions: {},
-		status: isRunning ? 'running' : 'succeeded',
-		phase: isRunning ? 'objective_evidence_extraction_started' : 'succeeded',
-		processed_document_count: isRunning ? 2 : 1,
-		total_document_count: isRunning ? 6 : 1,
-		current_document_id: isRunning ? documentId : null,
-		progress_message: isRunning ? 'Extracting objective evidence from selected sources.' : null,
-		error_code: null,
-		error_message: null,
-		created_at: now(),
-		started_at: now(),
-		completed_at: isRunning ? null : now()
+		...objective,
+		mechanisms: ['precipitate evolution'],
+		constraints: ['LPBF 316L'],
+		reason: null,
+		source_relationship_ids: [],
+		parent_objective_id: null,
+		parent_analysis_version: null,
+		derivation_basis: []
 	};
 }
 
 function objectiveFinding() {
 	return {
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		objective_id: objectiveId,
 		analysis_version: 1,
 		finding_id: 'finding-1',
@@ -3875,241 +3543,11 @@ function objectiveFinding() {
 	};
 }
 
-function objectiveEvidenceMap() {
-	return {
-		collection_id: collectionId,
-		objective_id: objectiveId,
-		analysis_version: 1,
-		projection_version: 'objective-evidence-map.v1',
-		complete: true,
-		coverage: {
-			total_document_count: 3,
-			analyzed_document_count: 2,
-			excluded_document_count: 0,
-			failed_document_count: 1,
-			direct_evidence_document_count: 2,
-			finding_count: 1,
-			evidence_count: 2,
-			source_count: 2,
-			unlinked_evidence_count: 0
-		},
-		nodes: [
-			{
-				id: `objective:${objectiveId}`,
-				type: 'objective',
-				label: 'How does heat treatment affect LPBF 316L tensile strength?',
-				objective_id: objectiveId,
-				question: 'How does heat treatment affect LPBF 316L tensile strength?',
-				material_scope: ['316L stainless steel'],
-				variables: ['heat treatment'],
-				outcomes: ['tensile strength']
-			},
-			{
-				id: 'finding:finding-1',
-				type: 'finding',
-				label: 'Annealing was associated with higher tensile strength.',
-				finding_id: 'finding-1',
-				statement: 'Annealing was associated with higher tensile strength.',
-				factors: ['heat treatment'],
-				outcome: 'tensile strength',
-				direction: 'increase',
-				assertion_strength: 'associative',
-				synthesis_status: 'conflict',
-				certainty: 0.62,
-				limitations: ['One paper reported the opposing direction.']
-			},
-			{
-				id: 'evidence:evidence-1',
-				type: 'evidence',
-				label: 'Annealing increased tensile strength to 620 MPa.',
-				evidence_id: 'evidence-1',
-				document_id: documentId,
-				evidence_role: 'direct_result',
-				attribution_scope: 'isolated_effect',
-				confidence: 0.88,
-				direction: 'increase',
-				outcome: 'tensile strength',
-				source_excerpt: 'After annealing, tensile strength increased to 620 MPa.'
-			},
-			{
-				id: 'evidence:evidence-2',
-				type: 'evidence',
-				label: 'A second treatment decreased tensile strength.',
-				evidence_id: 'evidence-2',
-				document_id: 'doc_2',
-				evidence_role: 'contradictory_result',
-				attribution_scope: 'association_only',
-				confidence: 0.76,
-				direction: 'decrease',
-				outcome: 'tensile strength',
-				source_excerpt: 'The treated condition showed lower tensile strength.'
-			},
-			{
-				id: 'source:source-1',
-				type: 'source',
-				label: 'Table · table-7',
-				document_id: documentId,
-				source_kind: 'table',
-				source_ref: 'table-7',
-				source_excerpt: 'After annealing, tensile strength increased to 620 MPa.',
-				page_numbers: [7],
-				evidence_ids: ['evidence-1']
-			},
-			{
-				id: 'source:source-2',
-				type: 'source',
-				label: 'Results · result-2',
-				document_id: 'doc_2',
-				source_kind: 'block',
-				source_ref: 'result-2',
-				source_excerpt: 'The treated condition showed lower tensile strength.',
-				page_numbers: [5],
-				evidence_ids: ['evidence-2']
-			},
-			{
-				id: `document:${documentId}`,
-				type: 'document',
-				label: 'Paper A',
-				document_id: documentId,
-				analysis_status: 'analyzed',
-				evidence_disposition: 'comparable_evidence',
-				evidence_disposition_reason: null
-			},
-			{
-				id: 'document:doc_2',
-				type: 'document',
-				label: 'Paper B',
-				document_id: 'doc_2',
-				analysis_status: 'analyzed',
-				evidence_disposition: 'comparable_evidence',
-				evidence_disposition_reason: null
-			},
-			{
-				id: 'document:doc_3',
-				type: 'document',
-				label: 'Paper C extraction gap',
-				document_id: 'doc_3',
-				analysis_status: 'failed',
-				evidence_disposition: 'extraction_failed',
-				evidence_disposition_reason: 'Provider timeout during source extraction.'
-			}
-		],
-		edges: [
-			{
-				id: 'edge-1',
-				source: `objective:${objectiveId}`,
-				target: 'finding:finding-1',
-				relation: 'has_finding',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-2',
-				source: 'finding:finding-1',
-				target: 'evidence:evidence-1',
-				relation: 'supports',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-3',
-				source: 'finding:finding-1',
-				target: 'evidence:evidence-2',
-				relation: 'contradicts',
-				condition_boundary: true
-			},
-			{
-				id: 'edge-4',
-				source: 'evidence:evidence-1',
-				target: 'source:source-1',
-				relation: 'extracted_from',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-5',
-				source: 'evidence:evidence-2',
-				target: 'source:source-2',
-				relation: 'extracted_from',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-6',
-				source: 'source:source-1',
-				target: `document:${documentId}`,
-				relation: 'reported_in',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-7',
-				source: 'source:source-2',
-				target: 'document:doc_2',
-				relation: 'reported_in',
-				condition_boundary: false
-			},
-			{
-				id: 'edge-8',
-				source: `objective:${objectiveId}`,
-				target: 'document:doc_3',
-				relation: 'includes_document',
-				condition_boundary: false
-			}
-		]
-	};
-}
-
-function objectiveEvidence() {
-	return {
-		collection_id: collectionId,
-		objective_id: objectiveId,
-		analysis_version: 1,
-		evidence_id: 'evidence-1',
-		document_id: documentId,
-		source_kind: 'text_window',
-		source_ref: 'results',
-		source_excerpt: 'After annealing, tensile strength increased to 620 MPa.',
-		page_numbers: [3],
-		related_source_refs: [],
-		evidence_role: 'direct_result',
-		selection_status: 'extracted',
-		selection_reason: 'Direct result.',
-		changed_variables: [
-			{
-				name: 'heat treatment',
-				baseline_value: 'as-built',
-				target_value: 'annealed',
-				unit: null
-			}
-		],
-		comparison: {
-			baseline_label: 'as-built',
-			target_label: 'annealed',
-			axis_names: ['heat treatment'],
-			comparable: true,
-			incomparability_reasons: []
-		},
-		reported_result: {
-			outcome: 'tensile strength',
-			value: 620,
-			unit: 'MPa',
-			direction: 'increase',
-			result_text: 'After annealing, tensile strength increased to 620 MPa.'
-		},
-		attribution_scope: 'isolated_effect',
-		scientific_context: {
-			material: [{ name: 'alloy', value: '316L', unit: null }],
-			sample: [{ name: 'state', value: 'annealed', unit: null }],
-			process: [{ name: 'process', value: 'LPBF', unit: null }],
-			test: [{ name: 'method', value: 'tensile test', unit: null }]
-		},
-		resolution_status: 'resolved',
-		failure_reason: null,
-		confidence: 0.92
-	};
-}
-
 function chatSession() {
 	return {
-		session_id: sessionId,
+		conversation_id: sessionId,
 		user_id: 'user_1',
-		collection_id: collectionId,
+		workspace_id: workspaceId,
 		created_at: now(),
 		updated_at: now()
 	};

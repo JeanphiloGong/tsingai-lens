@@ -222,6 +222,10 @@ budget, allow at least 60 additional seconds for persistence and UI settling.
 
 ## Initialize Or Upgrade The Schema
 
+Existing Chat databases with historical records follow the
+[Chat retirement procedure](chat-retirement.md) before upgrading through
+`b71000000007`.
+
 Alembic is the only schema authority. Application startup never creates or
 changes tables. Existing model registries with environment references require
 the [credential import](model-key-operations.md#first-cutover-of-an-existing-database)
@@ -249,11 +253,10 @@ evidence. Upgrade a disposable copy of the old database and compare Source,
 Profile, Paper Map, Evidence, and Finding records before using it for replay.
 Do not manually add columns or stamp the revision to bypass a failed migration.
 
-An `UndefinedColumn` for `chat_sessions.root_session_id` when opening Chat means
-the running database still needs `20260909_0057` (conversation branches). Check
-the database configured for that backend process, apply the existing migration,
-and verify an authenticated `POST /api/v1/chat-sessions`. Successful login or
-document reads alone do not exercise the Chat write schema.
+A missing retired Conversation column during a cutover means the database is
+using an old schema. Run the Chat retirement procedure against a disposable
+copy, then verify an authenticated `POST /api/v1/conversations`. Successful
+login or document reads alone do not exercise the Conversation write schema.
 
 The `0050`-`0055` aggregate migrations preserve existing PostgreSQL references
 using native table alterations. Pre-merge Evidence and Finding child tables
@@ -297,27 +300,10 @@ duplicate its destructive restore commands.
 
 ## Operational Notes
 
-The feedback sample Worker runs independently of HTTP requests:
-
-```bash
-./.venv/bin/python scripts/dataset_sample_worker.py
-```
-
-It initializes one application runtime per process and closes it on shutdown.
-Before polling, it backfills historical Collections and non-withdrawn cases in
-batches of 200. Restarting it repeats this idempotent backfill without replacing
-human revisions or duplicating sample jobs. Collection creation initializes
-the three fixed workbenches; analysis writes commit the case and all three
-sample queues atomically. Opening or refreshing the workbench does not enqueue
-work. Initialization and polling errors are logged and retried after the polling
-interval. `--once` initializes, backfills, handles at most one job, and exits.
-
-Each sample build is bounded to 600 seconds, or the remaining lease minus a
-five-second completion margin. The lease remains 900 seconds and is not renewed.
-Timeout cancels awaited model work and records `dataset_sample_build_timeout`;
-the sample becomes `build_failed` and can be retried. Recovery still returns
-expired builds to `pending`, and late results cannot overwrite a replacement
-lease. Source changes invalidate confirmation while retaining human revisions.
+The former Feedback workbench consumers and sample workers are retired. Current
+Conversation answer ratings are saved synchronously with no analysis queue or
+background Feedback process. Historical Feedback tables remain available to the
+migration and archive procedures until their storage retirement checkpoint.
 
 - Application log timestamps use China Standard Time and include the explicit
   `+0800` offset. Persisted domain and runtime timestamps remain UTC.
@@ -332,9 +318,9 @@ lease. Source changes invalidate confirmation while retaining human revisions.
   Objective discovery or analysis while other papers remain stored, processing,
   or failed.
 - Document preparation starts as a process-local asyncio background task. The
-  request returns after scheduling, and clients poll
-  `GET /api/v1/pipeline-runs/{run_id}` for persisted progress. There is no
-  dedicated executor queue or external task broker.
+  request returns after scheduling, and clients poll the Document Preparation
+  GET endpoint for persisted progress. There is no dedicated preparation worker,
+  execution queue, or external task broker.
 - Objective analysis starts as a process-local asyncio background task. An
   application semaphore allows four analyses to execute concurrently per
   backend process. Additional in-process tasks wait on that semaphore; this is
@@ -415,8 +401,8 @@ it. The application does not maintain configuration history.
 
 Before enabling registry-backed Chat, add the intended enabled connections.
 Available rows sort by `priority` descending, then `display_name` and
-`connection_id` ascending. The first row is the default for both a newly loaded
-browser selector and API clients that omit a choice. `priority` defaults to `0`;
+`connection_id` ascending. The first row is the default for a browser with no
+saved choice for this account and for API clients that omit a choice. `priority` defaults to `0`;
 set the preferred model higher, for example:
 
 ```sql
@@ -429,10 +415,10 @@ Remove the obsolete `LENS_DEFAULT_MODEL_CONNECTION_ID` from `backend.env`;
 Chat no longer reads it. An omitted choice with no enabled row fails with
 `model_connection_default_unavailable`; there is no fallback to `LLM_MODEL`.
 Priority edits take effect on subsequent directory reads and new API requests
-without a restart. Reload an open browser to update its initial selection; a
-researcher's current explicit choice is not overwritten. API clients may also
-send an explicit selection on each new question. The browser lists enabled
-connections in the composer and sends the selected connection ID.
+without a restart. The browser remembers each account's explicit choice on this
+device. If that connection disappears from the catalog, the composer asks the
+researcher to choose another model. Sending, editing and regenerating all use
+the model shown in the composer.
 Running answers and pending approvals retain the selected `connection_id` in their
 response snapshot; model-call audits record the same binding. Disabling a row
 only blocks new questions. It does not cancel generation or revoke credentials.

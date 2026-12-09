@@ -189,6 +189,8 @@ there is no administrator account-creation or password-reset endpoint.
 
 Migration 00003 seeds four groups and six permission codes; 00004 adds catalog
 metadata and structured audit details while preserving existing associations.
+Migration 00006 adds the SFT review and export permissions and grants them to
+the publisher group.
 The admin group initially grants only `users.manage`. Scientific read,
 annotation and publication codes are registered for subsequent capabilities;
 their business entrypoints are outside V6. Registering a code does not add an

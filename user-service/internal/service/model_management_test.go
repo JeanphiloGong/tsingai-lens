@@ -5,6 +5,28 @@ import (
 	"testing"
 )
 
+func TestPublisherReceivesTrainingDataPermissions(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	identity := &Service{Pool: pool}
+	if err := identity.Bootstrap(ctx, "publisher@example.test", "tutorial-only-password"); err != nil {
+		t.Fatal(err)
+	}
+	user, _, err := identity.Login(ctx, "publisher@example.test", "tutorial-only-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO user_groups (user_id, group_code) VALUES ($1, 'publisher')", user.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"training_data.read", "training_data.export"} {
+		allowed, checkErr := identity.Check(ctx, user.ID, code)
+		if checkErr != nil || !allowed {
+			t.Fatalf("publisher is missing %s: allowed=%v err=%v", code, allowed, checkErr)
+		}
+	}
+}
+
 func TestModelAdministrationCanBeRevokedIndependently(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)

@@ -1,46 +1,42 @@
 """PostgreSQL ORM model registry."""
 
 from infra.persistence.postgres.models.model_connection import ModelConnectionAuditORM, ModelConnectionORM
-from infra.persistence.postgres.models.execution import (
-    PipelineRunORM,
-    AnalysisJobORM,
-)
 from infra.persistence.postgres.models.chat import (
-    ChatMessageFeedbackORM,
-    ChatMessageORM,
-    ChatSessionORM,
-    ChatToolCallORM,
+    AgentOperationORM,
+    AgentTaskORM,
+    AgentTaskMessageORM,
+    AgentTaskStepORM,
 )
 from infra.persistence.postgres.models.chat import ChatModelCallORM
-from infra.persistence.postgres.models.feedback import FeedbackAnalysisResultORM, FeedbackSignalAnalysisResultORM, ToolFailureAnalysisResultORM, FeedbackAnnotationORM, FeedbackCaseORM, FeedbackReviewDecisionORM, FeedbackDatasetSnapshotORM
-from infra.persistence.postgres.models.feedback_dataset import (
-    FeedbackDatasetORM,
-    FeedbackDatasetSampleORM,
-    FeedbackSampleRevisionORM,
-    FeedbackSampleActionORM,
-    FeedbackDatasetExportPreviewORM,
-    FeedbackDatasetExportORM,
-    FeedbackDatasetExportMemberORM,
-    FeedbackDatasetMigrationRunORM,
+from infra.persistence.postgres.models.conversation import (
+    ConversationORM,
+    MessageFeedbackORM,
+    MessageORM,
 )
-from infra.persistence.postgres.models.collection import (
-    CollectionORM,
+from infra.persistence.postgres.models.workspace import (
+    WorkspaceORM,
     DocumentORM,
     DocumentPreparationORM,
 )
-from infra.persistence.postgres.models.evaluation import EvaluationGoldSetORM, EvaluationPredictionSnapshotORM, EvaluationRunORM
+from infra.persistence.postgres.models.work_item import (
+    ResearchWorkItemRevisionORM,
+    ResearchWorkItemTaskORM,
+    WorkItemORM,
+)
+from infra.persistence.postgres.models.training_data import (
+    TrainingDataCandidateORM,
+    TrainingDataFeedbackEventORM,
+    TrainingDataJobORM,
+    SftExportRunORM,
+)
 from infra.persistence.postgres.models.finding import (
-    FindingCurationORM,
-    FindingFeedbackORM,
     ExperimentFindingORM,
     FindingComparisonGroupORM,
     FindingSelectionORM,
 )
 from infra.persistence.postgres.models.objective import (
-    ObjectiveAnalysisLegacyCheckpointORM,
     ObjectiveAnalysisORM,
     ObjectiveResearchORM,
-    ObjectiveExperimentPlanORM,
     ObjectiveExperimentSelectionORM,
     SelectionComparisonORM,
     SelectionMeasurementORM,
@@ -59,13 +55,15 @@ from infra.persistence.postgres.models.paper_experiment import (
 __all__ = [
     "ModelConnectionORM",
     "ModelConnectionAuditORM",
-    "AnalysisJobORM",
     "ChatModelCallORM",
-    "ChatMessageORM",
-    "ChatMessageFeedbackORM",
-    "ChatSessionORM",
-    "ChatToolCallORM",
-    "CollectionORM",
+    "AgentOperationORM",
+    "MessageORM",
+    "MessageFeedbackORM",
+    "ConversationORM",
+    "AgentTaskORM",
+    "AgentTaskMessageORM",
+    "AgentTaskStepORM",
+    "WorkspaceORM",
     "ComparisonGroupMemberORM",
     "ComparisonGroupORM",
     "ExperimentFindingORM",
@@ -73,38 +71,22 @@ __all__ = [
     "FindingSelectionORM",
     "DocumentORM",
     "DocumentPreparationORM",
-    "EvaluationGoldSetORM",
-    "EvaluationPredictionSnapshotORM",
-    "EvaluationRunORM",
+    "WorkItemORM",
+    "ResearchWorkItemTaskORM",
+    "ResearchWorkItemRevisionORM",
+    "TrainingDataJobORM",
+    "TrainingDataFeedbackEventORM",
+    "TrainingDataCandidateORM",
+    "SftExportRunORM",
     "ExperimentComparisonMeasurementORM",
     "ExperimentComparisonORM",
     "ExperimentMeasurementResultORM",
     "ExperimentTestConditionORM",
     "ExperimentalVariantORM",
-    "FeedbackAnalysisResultORM",
-    "FeedbackSignalAnalysisResultORM",
-    "ToolFailureAnalysisResultORM",
-    "FeedbackAnnotationORM",
-    "FeedbackCaseORM",
-    "FeedbackReviewDecisionORM",
-    "FeedbackDatasetSnapshotORM",
-    "FeedbackDatasetORM",
-    "FeedbackDatasetSampleORM",
-    "FeedbackSampleRevisionORM",
-    "FeedbackSampleActionORM",
-    "FeedbackDatasetExportPreviewORM",
-    "FeedbackDatasetExportORM",
-    "FeedbackDatasetExportMemberORM",
-    "FeedbackDatasetMigrationRunORM",
-    "FindingCurationORM",
-    "FindingFeedbackORM",
     "ObjectiveAnalysisORM",
-    "ObjectiveAnalysisLegacyCheckpointORM",
     "ObjectiveExperimentSelectionORM",
-    "ObjectiveExperimentPlanORM",
     "ObjectiveResearchORM",
     "PaperExperimentORM",
-    "PipelineRunORM",
     "ReportedInterpretationORM",
     "SelectionComparisonORM",
     "SelectionMeasurementORM",

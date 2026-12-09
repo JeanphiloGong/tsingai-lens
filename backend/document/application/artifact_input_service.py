@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from typing import Any
+
+from document.domain.source import SourceDocument
+from infra.source.artifact_bundle import (
+    source_block_payload,
+    source_document_payload,
+    source_figure_payload,
+    source_table_cell_payload,
+    source_table_payload,
+    source_table_row_payload,
+    source_text_unit_payload,
+)
+from document.repositories.source_repository import SourceRepository
+
+SourceRecord = dict[str, Any]
+
+
+async def load_workspace_inputs(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[tuple[SourceRecord, ...], tuple[SourceRecord, ...] | None]:
+    source_documents = await _load_source_documents(
+        workspace_id, source_artifact_repository
+    )
+    documents = tuple(
+        source_document_payload(document) for document in source_documents
+    )
+    text_units = tuple(
+        source_text_unit_payload(text_unit)
+        for document in source_documents
+        for text_unit in document.text_units
+    )
+    return documents, text_units or None
+
+
+async def load_blocks_artifact(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[SourceRecord, ...]:
+    source_documents = await _load_source_documents(
+        workspace_id, source_artifact_repository
+    )
+    return tuple(
+        source_block_payload(block)
+        for document in source_documents
+        for block in document.blocks
+    )
+
+
+async def load_table_rows_artifact(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[SourceRecord, ...]:
+    source_documents = await _load_source_documents(
+        workspace_id, source_artifact_repository
+    )
+    return tuple(
+        source_table_row_payload(row)
+        for document in source_documents
+        for row in document.table_rows
+    )
+
+
+async def load_table_cells_artifact(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[SourceRecord, ...]:
+    source_documents = await _load_source_documents(
+        workspace_id, source_artifact_repository
+    )
+    return tuple(
+        source_table_cell_payload(cell)
+        for document in source_documents
+        for cell in document.table_cells
+    )
+
+
+async def load_figures_artifact(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[SourceRecord, ...]:
+    return tuple(
+        source_figure_payload(figure)
+        for figure in await source_artifact_repository.list_figures(workspace_id)
+    )
+
+
+async def load_tables_artifact(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[SourceRecord, ...]:
+    source_documents = await _load_source_documents(
+        workspace_id, source_artifact_repository
+    )
+    return tuple(
+        source_table_payload(table)
+        for document in source_documents
+        for table in document.tables
+    )
+
+
+async def _load_source_documents(
+    workspace_id: str,
+    source_artifact_repository: SourceRepository,
+) -> tuple[SourceDocument, ...]:
+    documents = await source_artifact_repository.read_workspace_documents(
+        workspace_id
+    )
+    if not documents:
+        raise FileNotFoundError(f"source artifacts not ready: {workspace_id}")
+    return documents

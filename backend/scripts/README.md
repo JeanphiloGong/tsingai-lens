@@ -29,78 +29,19 @@ failed jobs retain their existing explicit retry policy. A Web restart does not
 mark live worker jobs interrupted. SIGTERM and Ctrl+C cancel and await the owned asyncio
 tasks; synchronous parser/model threads finish within their actual call budgets.
 
-## Feedback Analysis Worker
+## Training Data Worker
 
-Run one feedback-analysis job:
-
-```bash
-cd backend
-./.venv/bin/python scripts/feedback_analysis_worker.py --once
-```
-
-Each script creates its own database engine. The correction-signal and sample
-workers open the assigned feedback model for each job that reaches the model
-stage. The workers run independently of the Web process. Successful analysis,
-Case updates, sample queues and the job
-success state commit in one transaction guarded by the claimed lease.
-
-The worker does not retry failed jobs automatically. An operator can explicitly
-return one failed, result-less `feedback_analysis` job to `pending`:
+Common training-data Jobs use a separate process and the same PostgreSQL lease
+model:
 
 ```bash
 cd backend
-./.venv/bin/python scripts/feedback_analysis_worker.py \
-  --requeue-job <job_id>
+./.venv/bin/python scripts/run_training_data.py
 ```
 
-The command clears the failed run's timestamps and error code, preserves the
-job identity and idempotency key, and prints `pending`. It rejects succeeded,
-running, cancelled, non-feedback, or already-resulted jobs. This is an
-internal CLI operation; this checkpoint does not add an HTTP endpoint, RBAC, or
-automatic retry policy.
-
-## Correction Signal Analysis Worker
-
-Run one message-derived correction-signal job:
-
-```bash
-cd backend
-./.venv/bin/python scripts/correction_signal_analysis_worker.py --once
-```
-
-The worker only processes `correction_signal_analysis` jobs. A candidate is
-cancelled when its adjacent challenge disappears or its durable content digest
-changes; ordinary follow-up questions never enter this queue. It does not
-modify Chat messages or create a training target. Use `--interval <seconds>`
-for an explicit polling loop; no hidden FastAPI background task is started.
-
-The PaperExperiment Draft path has two application-owned entry points, not a
-standalone script in this directory. After complete Source reads, the Agent
-may propose and save paper-reported experiment facts without a confirmed
-Objective or a published Objective analysis; that write creates immutable
-revisions only and does not create Objective Selections, ComparisonGroups, or
-Findings. Objective analysis builds a bounded Source bundle, may reuse all
-eligible fixed revisions for the routed Sources, or calls the configured
-provider when extraction is needed, then reconciles candidate boundaries and
-applies deterministic binding checks before creating Objective selections.
-Live-provider validation artifacts live outside the production script surface;
-do not add a probe link here unless the script exists and its input, model, and
-output contract are documented.
-
-## Dataset Sample Worker
-
-Run the worker that turns automatically queued Collection cases into
-task-specific SFT, preference, or evaluation candidate revisions:
-
-```bash
-cd backend
-./.venv/bin/python scripts/dataset_sample_worker.py --once
-```
-
-The Collection workbench creates one internal queue per task type. The worker
-only builds a candidate; a human must still edit or confirm it before an
-export can be published. Use `--interval <seconds>` for a long-running
-process. Docker Compose starts this worker as `dataset-sample-worker`.
+The entrypoint owns Job claim, heartbeat, retry, fencing, normalization, and
+redaction. Enable it after applying the training-data migrations through the
+Candidate schema.
 
 ## Expert Gold Evaluation
 
@@ -125,12 +66,12 @@ python3 scripts/evaluation/expert_gold/convert_expert_gold.py \
   --input tests/fixtures/local_expert_gold
 ```
 
-Export prediction output from a built collection:
+Export prediction output from a built workspace:
 
 ```bash
 cd backend
 python3 scripts/evaluation/expert_gold/export_prediction_bundle.py \
-  --collection-id <collection_id>
+  --workspace-id <workspace_id>
 ```
 
 Evaluate the generated gold and prediction bundles:
@@ -152,9 +93,9 @@ review; it never modifies Fast Path automatically.
 ## Extraction Trace Export
 
 Use `export_extraction_trace.py` when you want to inspect the concrete Source
-and Core extraction artifacts for one built collection.
+and Core extraction artifacts for one built workspace.
 
-The script is read-only against collection artifacts. It reads Source/Core
+The script is read-only against workspace artifacts. It reads Source/Core
 records from the repository and writes normalized JSON, CSV, and Markdown
 review files under `backend/data/traces/`.
 
@@ -163,7 +104,7 @@ Example:
 ```bash
 cd backend
 ./.venv/bin/python scripts/export_extraction_trace.py \
-  --collection-id col_1acbd377905b
+  --workspace-id col_1acbd377905b
 ```
 
 For a direct output directory:
@@ -171,7 +112,7 @@ For a direct output directory:
 ```bash
 cd backend
 ./.venv/bin/python scripts/export_extraction_trace.py \
-  --output-dir data/collections/col_1acbd377905b/output
+  --output-dir data/workspaces/col_1acbd377905b/output
 ```
 
 Optional filters and naming:
@@ -179,7 +120,7 @@ Optional filters and naming:
 ```bash
 cd backend
 ./.venv/bin/python scripts/export_extraction_trace.py \
-  --collection-id col_1acbd377905b \
+  --workspace-id col_1acbd377905b \
   --document-id <document_id> \
   --trace-name manual-review
 ```
@@ -189,7 +130,7 @@ cd backend
 Each run writes a directory like:
 
 ```text
-backend/data/traces/<collection-or-output-name>-<timestamp>/
+backend/data/traces/<workspace-or-output-name>-<timestamp>/
 ```
 
 Important files:
@@ -210,34 +151,34 @@ Important files:
   Spreadsheet-friendly artifact records.
 
 `backend/data/traces/` is gitignored because it is local runtime output and may
-contain source-paper text, extracted claims, and other collection-specific
+contain source-paper text, extracted claims, and other workspace-specific
 content.
 
 ## Expected Inputs
 
-The script exports whatever artifacts exist. It does not rebuild a collection.
+The script exports whatever artifacts exist. It does not rebuild a workspace.
 
-If a collection was built before a newer Source/Core artifact existed, the
-trace will show missing sections. For example, a collection built before
+If a workspace was built before a newer Source/Core artifact existed, the
+trace will show missing sections. For example, a workspace built before
 `tables` existed will show:
 
 ```text
 No `tables` rows found.
 ```
 
-Rebuild the collection first when you need to inspect newly added artifact
+Rebuild the workspace first when you need to inspect newly added artifact
 families.
 
 ## Source Table Split Preview
 
 Use `export_source_tables.py` when you want to inspect only the Source table
-split output. It can read existing artifacts or reparse collection input PDFs
-with the current Source code without writing back to the collection.
+split output. It can read existing artifacts or reparse workspace input PDFs
+with the current Source code without writing back to the workspace.
 
 ```bash
 cd backend
 ./.venv/bin/python scripts/export_source_tables.py \
-  --collection-id col_ed3ea76e79c3 \
+  --workspace-id col_ed3ea76e79c3 \
   --destination /tmp/source-table-preview \
   --reparse-inputs
 ```

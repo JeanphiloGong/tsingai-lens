@@ -1,6 +1,6 @@
 import pytest
 
-from application.core.objectives import property_matching
+from research.analysis_selection.application import property_matching
 
 
 @pytest.mark.parametrize(

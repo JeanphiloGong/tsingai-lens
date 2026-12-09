@@ -305,7 +305,7 @@ User, group, permission and both association lists accept these query parameters
 
 Paginated responses contain `items`, `total`, `limit` and `offset`. `total` counts matching records rather than records on this page. Users are sorted by `email`; other lists are sorted by `code`. Offset pagination does not provide a snapshot across requests.
 
-Group responses contain `code`, `name`, `description` and `is_system`; permission objects use the same fields. Only migrations set `is_system`; callers cannot submit it. The four built-in groups and six built-in permissions have `is_system=true`; new entries have `false`. `code` is stable and cannot be renamed through update endpoints. A nonexistent user returns HTTP 422 / `invalid_request`; a nonexistent group or permission returns HTTP 422 / `invalid_reference`. Callers without authorization receive HTTP 403 before directory data can disclose whether a target exists.
+Group responses contain `code`, `name`, `description` and `is_system`; permission objects use the same fields. Only migrations set `is_system`; callers cannot submit it. The four built-in groups and eight built-in permissions have `is_system=true`; new entries have `false`. `code` is stable and cannot be renamed through update endpoints. A nonexistent user returns HTTP 422 / `invalid_request`; a nonexistent group or permission returns HTTP 422 / `invalid_reference`. Callers without authorization receive HTTP 403 before directory data can disclose whether a target exists.
 
 ### 9. List Users
 
@@ -661,7 +661,7 @@ If both resources exist, an already absent association succeeds. If removing `us
 
 Administrators can register permissions, edit their names and descriptions, and delete custom permissions that no groups reference. A new code can participate in group grants and `Check`, but only constrains a business operation after that operation's entrypoint explicitly checks it. Registering a permission does not automatically create an endpoint, button or business capability.
 
-The six built-in permission codes are used by the associated business operations and cannot be deleted or renamed. Their names and descriptions can be edited. New permissions should use the stable codes agreed by the operations that check them.
+The eight built-in permission codes are used by the associated business operations and cannot be deleted or renamed. Their names and descriptions can be edited. New permissions should use the stable codes agreed by the operations that check them.
 
 ### 21. List Permissions
 
@@ -695,7 +695,7 @@ No JSON request body.
 }
 ```
 
-The example uses `limit=2` and `offset=0`, with `total=7` for six built-in permissions plus one new permission. The common pagination parameters are supported. This directory is not the caller's granted permissions; obtain the current user's effective permissions through `GET /user-api/v1/me/permissions`.
+The example uses `limit=2` and `offset=0`, with `total=9` for eight built-in permissions plus one new permission. The common pagination parameters are supported. This directory is not the caller's granted permissions; obtain the current user's effective permissions through `GET /user-api/v1/me/permissions`.
 
 ### 22. Create a Permission
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from application.chat import ChatModelContext
+from agent_core.context.builder import ChatModelContext
 
 import asyncio
 import logging
@@ -11,16 +11,14 @@ from openai import AsyncOpenAI
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from application.chat import ToolSpec
-from application.chat.model import (
+from agent_core.tools.registry import ToolSpec
+from research.agent.prompts.research import (
     AGENT_MISSION,
-    ModelUsage,
-    ModelResponseError,
-    ModelTurn,
     RESEARCH_AGENT_PROMPT_VERSION,
     RESEARCH_AGENT_SYSTEM_PROMPT,
 )
-from domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext, ToolRisk
+from agent_core.runtime.model import ModelResponseError, ModelTurn, ModelUsage
+from agent_core.domain.chat import ChatMessage, ChatResourceRef, ChatSourceContext
 from infra.llm.chat_model import OpenAIChatModel
 
 
@@ -83,29 +81,41 @@ def _completion(*, content: str | None = None, tool_calls: list | None = None,
     )
 
 
-@pytest.mark.parametrize("title", ["IN718 工艺与延伸率", "IN718 process and ductility"])
-async def test_title_generation_uses_bounded_question_and_answer_without_research_tools(title):
+async def test_text_generation_passes_generic_prompt_and_input_without_research_tools():
+    title = "IN718 工艺与延伸率"
     client, completions = _client(_completion(content=title))
     model = OpenAIChatModel(client=client, model="selected-research-model")
-    assert await model.generate_title(question="Q" * 12000, answer="A" * 20000) == title
+    assert await model.complete_text(
+        system_prompt="Generate a title.",
+        user_input='{"question":"Compare Methods"}',
+        max_output_tokens=128,
+    ) == title
     request = completions.calls[0]
-    import json
-    data = json.loads(request["messages"][1]["content"])
-    assert data == {"question": "Q" * 4000, "answer": "A" * 2000}
+    assert request["messages"] == [
+        {"role": "system", "content": "Generate a title."},
+        {"role": "user", "content": '{"question":"Compare Methods"}'},
+    ]
+    assert request["max_completion_tokens"] == 128
     assert request["model"] == "selected-research-model"
     assert request["timeout"] <= 45
     assert "tools" not in request and "stream" not in request
     assert RESEARCH_AGENT_SYSTEM_PROMPT not in request["messages"][0]["content"]
 
 
-@pytest.mark.parametrize("title,finish", [
-    ("", "stop"), ("x" * 61, "stop"), ("Title\nExplanation", "stop"),
-    ("<tool_call>rename()</tool_call>", "stop"), ("Cut off", "length"),
-])
-async def test_invalid_title_output_is_rejected(title, finish):
-    client, _ = _client(_completion(content=title, finish_reason=finish))
-    with pytest.raises(ValueError):
-        await OpenAIChatModel(client=client).generate_title(question="Compare IN718", answer="Check tensile conditions.")
+async def test_json_generation_requests_object_response_without_tools():
+    client, completions = _client(_completion(content='{"scope":"same question"}'))
+    model = OpenAIChatModel(client=client, model="selected-research-model")
+
+    assert await model.respond_json(
+        system_prompt="Return JSON.",
+        user_input='{"question":"Summarize"}',
+        max_output_tokens=256,
+    ) == '{"scope":"same question"}'
+
+    request = completions.calls[0]
+    assert request["response_format"] == {"type": "json_object"}
+    assert "tools" not in request
+    assert "stream" not in request
 
 
 def _stream_chunk(
@@ -172,13 +182,15 @@ async def test_chat_forwards_the_configured_reasoning_effort(monkeypatch, stream
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_context_compaction_uses_json_without_executable_tools(stream):
-    from application.chat.model import RESEARCH_COMPACTION_SYSTEM_PROMPT
+    from research.agent.prompts.compaction import RESEARCH_COMPACTION_SYSTEM_PROMPT
 
     client, completions = _client([_stream_chunk(content='{"checks": []}')] if stream
                                   else _completion(content='{"checks": []}'))
     context = ChatModelContext((_message(),), compacting=True)
     await OpenAIChatModel(client=client, model="test-model").respond(
-        context=context, tool_specs=(), text_delta_callback=(lambda _: None) if stream else None,
+        context=context, tool_specs=(),
+        system_prompt=RESEARCH_COMPACTION_SYSTEM_PROMPT,
+        text_delta_callback=(lambda _: None) if stream else None,
     )
     request = completions.calls[0]
     assert request["messages"][0]["content"] == RESEARCH_COMPACTION_SYSTEM_PROMPT
@@ -192,7 +204,7 @@ async def test_context_compaction_rejects_executable_tools():
     with pytest.raises(ValueError, match="cannot expose"):
         await OpenAIChatModel(client=client).respond(
             context=ChatModelContext((), compacting=True),
-            tool_specs=(ToolSpec(name="write", description="Write", risk=ToolRisk.WRITE, input_model=_NoArguments),),
+            tool_specs=(ToolSpec(name="write", description="Write", handler=None, input_model=_NoArguments),),
         )
     assert completions.calls == []
 
@@ -200,7 +212,7 @@ async def test_context_compaction_rejects_executable_tools():
 def test_research_agent_prompt_keeps_default_answers_researcher_facing() -> None:
     prompt = " ".join(RESEARCH_AGENT_SYSTEM_PROMPT.split())
 
-    assert RESEARCH_AGENT_PROMPT_VERSION == "research-agent-v16.14"
+    assert RESEARCH_AGENT_PROMPT_VERSION == "research-agent-v16.17"
     for section in (
         "AGENT MISSION",
         "FOUR-LAYER RESPONSIBILITY MODEL",
@@ -238,7 +250,9 @@ def test_research_agent_prompt_keeps_default_answers_researcher_facing() -> None
     assert "Saving a paper experiment never creates or requests a Finding by implication" in prompt
     assert "complete only the experiment path" in prompt
     assert "Call the exposed tool schemas directly" in prompt
-    assert "Backend permission mode, tool risk and canonical Source prerequisites remain authoritative" in prompt
+    assert "Backend permission mode and canonical Source prerequisites remain authoritative" in prompt
+    assert "[[cite:<document_id>/<source_ref>]]" in prompt
+    assert "Never invent a Source ID" in prompt
     assert "create_paper_experiment_revision" not in RESEARCH_AGENT_SYSTEM_PROMPT
 
 
@@ -284,12 +298,12 @@ def test_prompt_splits_multi_outcome_interest_before_scope_screening() -> None:
     assert "changing an outcome does not replace the intervention" in prompt
 
 
-def test_prompt_separates_product_questions_from_collection_reads() -> None:
+def test_prompt_separates_product_questions_from_workspace_reads() -> None:
     prompt = " ".join(RESEARCH_AGENT_SYSTEM_PROMPT.split())
-    assert "Lens purpose/capability questions directly when no collection fact is needed" in prompt
+    assert "Lens purpose/capability questions directly when no workspace fact is needed" in prompt
     assert "This system" in prompt
     assert "Lens unless the user asks about its papers" in prompt
-    assert "get_collection_context when context is unknown" in prompt
+    assert "get_workspace_context when context is unknown" in prompt
     assert "literal filename/title query is not semantic relevance search" in prompt
     assert "Search matches, snippets and headings locate content" in prompt
     assert "Adding or deferring a paper changes only that paper" in prompt
@@ -362,7 +376,7 @@ async def test_required_research_action_sets_provider_tool_choice(required):
     )]))
     await OpenAIChatModel(client=client, model="test-model").respond(
         context=ChatModelContext((_message(),), require_tool_call=required),
-        tool_specs=(ToolSpec(name="read_source", description="Read a Source.", risk=ToolRisk.READ, input_model=_NoArguments),),
+        tool_specs=(ToolSpec(name="read_source", description="Read a Source.", handler=None, input_model=_NoArguments),),
     )
     assert completions.calls[0]["tool_choice"] == ("required" if required else "auto")
 
@@ -385,7 +399,7 @@ async def test_provider_usage_includes_usage_only_stream_chunk(stream: bool) -> 
 
 
 @pytest.mark.parametrize("stream", [False, True])
-async def test_model_request_enforces_output_timeout_and_no_hidden_retries(stream: bool) -> None:
+async def test_model_request_enforces_output_timeout_without_hidden_retries(stream: bool) -> None:
     client, completions = _client([_stream_chunk(content="Done")] if stream else _completion(content="Done"))
     await OpenAIChatModel(client=client, model="test-model").respond(
         context=ChatModelContext((_message(),)), tool_specs=(),
@@ -498,11 +512,11 @@ async def test_openai_chat_model_marks_selected_canonical_source_as_not_yet_evid
                     resource_type="source",
                     resource_id="doc-1:results",
                     href=(
-                        "/collections/col-1/documents/doc-1"
+                        "/workspaces/col-1/documents/doc-1"
                         "?view=parsed-paper&source_ref=results&page=3"
                     ),
                 ),
-                collection_id="col-1",
+                workspace_id="col-1",
                 document_id="doc-1",
                 document_title="Paper A",
                 source_kind="text_window",
@@ -530,27 +544,27 @@ async def test_openai_chat_model_parses_one_typed_tool_call() -> None:
         id="call-1",
         type="function",
         function=SimpleNamespace(
-            name="get_collection_context",
+            name="get_workspace_context",
             arguments='{"include_documents":true}',
         ),
     )
     client, completions = _client(_completion(tool_calls=[tool_call]))
     model = OpenAIChatModel(client=client, model="test-model")
     spec = ToolSpec(
-        name="get_collection_context",
-        description="Read bounded collection context.",
-        risk=ToolRisk.READ,
+        name="get_workspace_context",
+        description="Read bounded workspace context.",
+        handler=None,
         input_model=_NoArguments,
     )
 
     turn = await model.respond(context=ChatModelContext((_message(),)), tool_specs=(spec,))
 
     assert turn.tool_calls != ()
-    assert turn.tool_calls[0].name == "get_collection_context"
+    assert turn.tool_calls[0].name == "get_workspace_context"
     assert turn.tool_calls[0].arguments == {"include_documents": True}
     request = completions.calls[0]
-    assert request["parallel_tool_calls"] is True
-    assert request["tools"][0]["function"]["name"] == "get_collection_context"
+    assert request["parallel_tool_calls"] is False
+    assert request["tools"][0]["function"]["name"] == "get_workspace_context"
 
 
 async def test_openai_chat_model_streams_text_and_returns_the_complete_turn() -> None:
@@ -590,7 +604,7 @@ async def test_openai_chat_model_reassembles_one_streamed_tool_call() -> None:
         index=0,
         id="provider-call-0",
         type="function",
-        function=SimpleNamespace(name="get_collection_context", arguments=""),
+        function=SimpleNamespace(name="get_workspace_context", arguments=""),
     )
     second = SimpleNamespace(
         index=0,
@@ -615,7 +629,7 @@ async def test_openai_chat_model_reassembles_one_streamed_tool_call() -> None:
     )
 
     assert turn.tool_calls != ()
-    assert turn.tool_calls[0].name == "get_collection_context"
+    assert turn.tool_calls[0].name == "get_workspace_context"
     assert turn.tool_calls[0].arguments == {}
 
 
@@ -741,7 +755,8 @@ async def test_provider_context_rejection_is_normalized_and_audited(streaming, n
 
     class Observer:
         async def start(
-            self, *, session_id, trigger_message_id, response_message_id, purpose, request
+            self, *, session_id, work_item_id, trigger_message_id,
+            response_message_id, purpose, request
         ):
             return "model-call-1"
 

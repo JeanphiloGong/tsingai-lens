@@ -1,4 +1,4 @@
-"""Experiment-backed findings, their links and expert review records."""
+"""Experiment-backed findings, their selection and group links."""
 
 from __future__ import annotations
 
@@ -33,9 +33,9 @@ class ExperimentFindingORM(Base):
     __tablename__ = "finding"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["collection_id", "objective_id", "analysis_version"],
+            ["workspace_id", "objective_id", "analysis_version"],
             [
-                "objective_analyses.collection_id",
+                "objective_analyses.workspace_id",
                 "objective_analyses.objective_id",
                 "objective_analyses.analysis_version",
             ],
@@ -59,7 +59,7 @@ class ExperimentFindingORM(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     finding_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    collection_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     objective_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     analysis_version: Mapped[int] = mapped_column(Integer, nullable=False)
     statement: Mapped[str] = mapped_column(Text, nullable=False)
@@ -137,54 +137,8 @@ class FindingComparisonGroupORM(Base):
     group_id: Mapped[str] = mapped_column(String(120), primary_key=True)
 
 
-class FindingFeedbackORM(Base):
-    __tablename__ = "finding_feedback_records"
-    __table_args__ = (
-        # Finding identity is validated against the JSON result payload by
-        # the review repository; Findings are no longer separate SQL rows.
-    )
-
-    feedback_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    collection_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    objective_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    analysis_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    finding_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    review_status: Mapped[str] = mapped_column(String(64), nullable=False)
-    issue_type: Mapped[str] = mapped_column(String(64), nullable=False)
-    note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reviewer: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-
-
-class FindingCurationORM(Base):
-    __tablename__ = "finding_curation_records"
-    __table_args__ = (
-        # Finding identity is validated against the JSON result payload by
-        # the review repository; Findings are no longer separate SQL rows.
-    )
-
-    curation_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    collection_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    objective_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    analysis_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    finding_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    curated_status: Mapped[str] = mapped_column(String(64), nullable=False)
-    curated_finding: Mapped[dict[str, Any]] = mapped_column(
-        _JSON_DOCUMENT, nullable=False
-    )
-    note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reviewer: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-
-
 __all__ = [
     "ExperimentFindingORM",
     "FindingComparisonGroupORM",
     "FindingSelectionORM",
-    "FindingFeedbackORM",
-    "FindingCurationORM",
 ]

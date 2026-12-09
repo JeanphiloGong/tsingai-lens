@@ -1,13 +1,13 @@
 # TsingAI-Lens Backend
 
 FastAPI backend for document ingestion, document-level research preparation,
-selected-paper Objective discovery, evidence-backed Objective analysis, and
-published Finding review.
+selected-paper Objective discovery, PaperExperiment reconstruction, and
+comparison-backed research results.
 
 ## Current Research Flow
 
 ```text
-Collection
+Workspace
   -> current Documents
 
 Document
@@ -28,7 +28,7 @@ confirmed Objective + selected ready Documents
   -> Finding
 ```
 
-A Collection groups papers. It does not own a generated snapshot. Each Document
+A Workspace groups papers. It does not own a generated snapshot. Each Document
 owns its current preparation status and current Source and Profile. A Paper Map
 is a lazy, document-scoped navigation artifact built by Objective discovery or
 analysis for the explicitly selected ready Documents. Adding or retrying one
@@ -47,16 +47,25 @@ reuse revisions from one or more papers.
 
 ## Ownership Map
 
-- `controllers/`: HTTP routes and response schemas.
-- `application/source/`: Collection lifecycle, upload, per-document preparation,
-  run state, and Source reads.
-- `application/core/`: Document profiling, Paper Map creation, Objective
-  discovery, PaperExperiment extraction, selection, and Finding synthesis.
-- `application/chat/`: Research Agent trajectory and approved capability calls.
-- `application/pipeline/`: Technical execution creation and node transitions.
-- `domain/`: Business objects, invariants, and state transitions.
-- [`repositories/`](repositories/README.md): Concrete PostgreSQL
-  queries, writes, mappings, and their dedicated query results.
+- `http_api/`: Shared HTTP authentication, response envelopes, and exception handling.
+- `document/`: Document lifecycle, upload, preparation, profiles, Source reads, and document routes.
+- `workspace/`: Workspace application services, routes, domain objects, and persistence.
+- `research/`: Objective discovery, PaperExperiment extraction, selection, and Finding synthesis.
+- `conversation/`: Workspace-owned conversation paths, forks, answer ratings, and
+  the user-facing Conversation Agent composition.
+- `agent_core/`: Generic Task execution, checkpoints, tools protocol, approvals,
+  and ModelCall audit.
+- `agent_training_data/`: Training trace, annotation, SFT candidate, export,
+  and training-data HTTP routes.
+- `model_connections/`: Provider connection configuration, assignment,
+  administration, and connectivity checks.
+- `conversation/agent/`: Conversation Agent Registry, prompt profile, and task API.
+- `research/agent/`: Research Agent Registry, prompt profile, and research capabilities.
+- `document/application/preparation_runner.py`: Direct document preparation execution and state transitions.
+- `*/domain/`: Module-owned business objects, invariants, and state transitions.
+- `*/repositories/`: Module-owned PostgreSQL queries, mappings, and dedicated
+  query results. Model connection persistence lives under
+  `model_connections/repositories/`.
 - `infra/`: database connections, ORM tables, transactions, object storage,
   Source parsing, and model clients.
 - `docs/`: Backend architecture, API, and operations authorities.
@@ -71,10 +80,10 @@ reuse revisions from one or more papers.
 The main preparation and research commands are:
 
 ```text
-POST /api/v1/collections/{collection_id}/documents
-POST /api/v1/collections/{collection_id}/documents/{document_id}/preparation
-POST /api/v1/collections/{collection_id}/objective-discovery
-POST /api/v1/collections/{collection_id}/objectives/{objective_id}/analysis
+POST /api/v1/workspaces/{workspace_id}/documents
+POST /api/v1/workspaces/{workspace_id}/documents/{document_id}/preparation
+POST /api/v1/workspaces/{workspace_id}/objective-discovery
+POST /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/analysis
 ```
 
 Objective discovery and analysis both require an explicit non-empty
@@ -84,6 +93,8 @@ Objective discovery and analysis both require an explicit non-empty
 
 - [`docs/README.md`](docs/README.md): backend reading order.
 - [`docs/specs/api.md`](docs/specs/api.md): public API contract.
+- [`docs/specs/conversation-agent/README.md`](docs/specs/conversation-agent/README.md):
+  Conversation and Agent API, tree, Feedback, and persistence contracts.
 - Model connections: [HTTP API](docs/specs/model-connections/api.md) and
   [data model](docs/specs/model-connections/data-model.md).
 - [`docs/architecture/overview.md`](docs/architecture/overview.md): ownership and
@@ -118,7 +129,9 @@ uvicorn main:app --reload --port 8010
 PostgreSQL is the maintained structured-state authority. Alembic is the only
 schema authority. Do not add a runtime schema fallback or compatibility read.
 See [model credential operations](docs/runbooks/model-key-operations.md) for
-master-key setup and the migration of existing provider keys.
+master-key setup and the migration of existing provider keys. Existing Chat
+databases can follow the [retirement procedure](docs/runbooks/chat-retirement.md)
+before upgrading to head.
 
 Research task execution requires the three independent workers documented in
 [`scripts/README.md`](scripts/README.md#research-workers). HTTP requests only

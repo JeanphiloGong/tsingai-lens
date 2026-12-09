@@ -18,8 +18,10 @@ approval gates, and verification rules.
 
 ## Core Principles
 
-- Keep backend ownership explicit across `controllers/`, `application/`,
-  `repositories/`, `domain/`, and `infra/`.
+- Keep backend ownership explicit across each module's `controllers/`,
+  `application/`, `repositories/`, and `domain/` packages. Shared HTTP
+  adapters live under `http_api/`, model configuration lives under
+  `model_connections/`, and infrastructure remains under `infra/`.
 - Before changing domain or workflow logic, model the complete real scenario at
   the affected scope and derive backend responsibilities, dependencies, states,
   and outputs from it.
@@ -135,13 +137,16 @@ dependencies, states, prompts, and verification from it.
 - Treat that backbone as a product boundary, not as proof that a particular
   domain flow is correct. Each concrete implementation still derives its inner
   logic and ordering from the complete real scenario it represents.
-- Collection-facing behavior should stay explicit through
-  `controllers/source/*`, `controllers/core/*`, `controllers/derived/*`, and
-  `controllers/goal/*`.
+- Collection-facing behavior should stay explicit through the owning module
+  controllers under `document/controllers/`, `workspace/controllers/`,
+  `research/controllers/`, and `conversation/controllers/`. Shared
+  authentication, response envelopes, and exception handling live under
+  `http_api/`. Model administration belongs under `model_connections/`.
+  Agent training-data routes belong under `agent_training_data/controllers/`.
 - `backend/docs/specs/api.md` is the backend API authority for frontend
   integration.
 - Source runtime should remain under `infra/source/*`. PostgreSQL queries and
-  storage mappings belong under `repositories/`; connections, ORM records,
+  storage mappings belong under each module's `repositories/`; connections, ORM records,
   migrations, and file storage remain under `infra/persistence/`.
 - Node-local `README.md` files define local purpose and navigation for owned
   backend seams.
@@ -158,7 +163,8 @@ for every layer.
   Pydantic, HTTP models, or infrastructure implementations. Application services
   continue to orchestrate use cases.
 - Place each concrete PostgreSQL repository in
-  `repositories/<name>_repository.py`, alongside `application/`. Define its
+  `<module>/repositories/<name>_repository.py`, alongside that module's
+  `application/` package. Define its
   dedicated input and result types in that same file, next to the queries and
   mappings that consume or return them. Do not collect unrelated repository
   result types in a shared `models.py` or place them in `domain/` merely because
@@ -207,7 +213,7 @@ conversion without tracing unrelated layers?
 #### Example: Reuse a Domain Model in a Repository Result
 
 A researcher opens a saved question about how laser power affects Ti-6Al-4V
-porosity. `ResearchObjective` in `domain/core/research_objective.py` already owns
+porosity. `ResearchObjective` in `research/domain/objective.py` already owns
 the question, material scope, variables, outcomes, and business rules. A caller
 also needs the record timestamps, so the repository result references that
 domain model directly and adds only those timestamps.
@@ -216,11 +222,11 @@ Keep this result definition beside the concrete repository. The relevant
 excerpt is:
 
 ```python
-# repositories/objective_repository.py
+# research/repositories/objective_repository.py
 from dataclasses import dataclass
 from datetime import datetime
 
-from domain.core.research_objective import ResearchObjective
+from research.domain.objective import ResearchObjective
 
 
 @dataclass(frozen=True)
@@ -286,7 +292,8 @@ stays at the controller boundary; neither belongs in this result definition.
 
 2. Preserve the explicit layer split.
    Why: this backend relies on readable ownership across
-   `controllers/application/repositories/domain/infra`.
+   `http_api`, module `controllers/application/repositories/domain`, and
+   `infra`.
    How: add logic to the owning layer and keep dependencies directional.
    Check: no new cross-layer shortcut bypasses the intended seam.
 
@@ -363,9 +370,10 @@ stays at the controller boundary; neither belongs in this result definition.
 
 ### Default-safe work
 
-- Scoped edits under `backend/controllers/`, `backend/application/`,
-  `backend/repositories/`, `backend/domain/`, `backend/infra/`, `backend/docs/`,
-  and `backend/tests/` when directly requested.
+- Scoped edits under module-owned `controllers/`, `application/`,
+  `repositories/`, and `domain/` packages, shared `backend/http_api/`,
+  `backend/model_connections/`, `backend/infra/`, `backend/docs/`, and
+  `backend/tests/` when directly requested.
 - Targeted updates to backend node-local `README.md` files and backend runbooks.
 - Local cleanup required to complete an approved backend task.
 

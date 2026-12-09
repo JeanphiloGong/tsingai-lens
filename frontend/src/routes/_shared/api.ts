@@ -22,11 +22,12 @@ const ERROR_CODE_TRANSLATIONS = {
 	already_exists: 'onboarding.alreadyExists',
 	invalid_request: 'onboarding.invalidRequest',
 	identity_unavailable: 'onboarding.unavailable',
-	collection_not_found: 'error.collectionNotFound',
+	workspace_not_found: 'error.workspaceNotFound',
 	graph_not_ready: 'error.graphNotReady',
 	community_not_found: 'error.communityNotFound',
 	chat_session_busy: 'error.chatSessionBusy',
 	chat_session_has_branches: 'error.chatSessionHasBranches',
+	message_too_long: 'researchAgent.messageTooLong',
 	upload_too_large: 'error.uploadTooLarge'
 } as const;
 
@@ -100,7 +101,7 @@ function buildApiError(payload: ApiResponse) {
 }
 
 async function readApiResponse(response: Response): Promise<ApiResponse> {
-	if (!response.ok && ![401, 403, 503].includes(response.status))
+	if (!response.ok && ![401, 403, 422, 503].includes(response.status))
 		throw new Error('error.requestFailed');
 	const payload: unknown = await response.json();
 	if (
@@ -135,6 +136,7 @@ export async function requestJson(path: string, init: RequestInit = {}) {
 		headers.set('Content-Type', 'application/json');
 	}
 	const response = await fetch(buildApiUrl(path), { ...init, credentials: 'same-origin', headers });
+	if (response.status === 204) return null;
 	if (path.startsWith('/user-api/')) {
 		const payload = await response.json();
 		if (!response.ok) {

@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def _load_benchmark_module():
     backend_root = Path(__file__).resolve().parents[3]
@@ -87,3 +89,14 @@ def test_aggregate_records_preserves_parser_status_counts() -> None:
     assert summary["docling"]["warnings"] == {"blocks_missing_page_locators": 1}
     assert summary["mineru"]["run_count"] == 1
     assert summary["mineru"]["skipped_count"] == 1
+
+
+def test_collect_pdf_paths_requires_an_explicit_input_location() -> None:
+    benchmark = _load_benchmark_module()
+
+    with pytest.raises(SystemExit, match="Pass --pdf or --input-dir"):
+        benchmark._collect_pdf_paths(
+            explicit_pdfs=[],
+            input_dir=None,
+            limit=None,
+        )

@@ -21,17 +21,23 @@ not in a parallel plan-doc tree.
 
 - Model connections: [HTTP API](specs/model-connections/api.md) and
   [data model](specs/model-connections/data-model.md).
+- Research: [Objective HTTP API](specs/research/objective-api.md) and
+  [data model](specs/research/data-model.md).
+- Research Work Item: [contract index](specs/research-work-item/README.md),
+  including the Work Item API, stage-lineage data model, and direct Agent Task
+  execution contract.
+- Conversation and Agent: [contract index](specs/conversation-agent/README.md),
+  including API, durable Task, tree, Feedback, and persistence contracts.
+- Document V2: [contract index](specs/document/README.md), including storage, API, and preparation boundaries.
 
 ## Code-Owned Neighbors
 
-- [`../application/source/README.md`](../application/source/README.md): current
+- [`../document/application/README.md`](../document/application/README.md): current
   Document preparation.
-- [`../application/core/README.md`](../application/core/README.md): Objective,
-  Evidence, and Finding orchestration.
-- [`../application/core/objectives/README.md`](../application/core/objectives/README.md):
-  detailed Objective analysis behavior.
-- [`../application/chat/README.md`](../application/chat/README.md):
-  Research Agent trajectory, capabilities, and approval boundary.
+- [`specs/research/README.md`](specs/research/README.md): Objective, experiment, Selection,
+  ComparisonGroup, and Finding orchestration.
+- [Conversation and Agent](specs/conversation-agent/README.md) describes the
+  message path, Task execution, and approval boundaries.
 - [`../infra/source/README.md`](../infra/source/README.md): parser boundary and
   Source artifacts.
 - [`../infra/persistence/README.md`](../infra/persistence/README.md): repository

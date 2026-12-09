@@ -4,65 +4,44 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from time import perf_counter
 
 from infra.identity import client as identity
-from application.chat import AgentRunLimits, CapabilityRegistry
-from application.chat import session_service
-from application.chat.capabilities import (
-    AssessObjectiveQualityCapability,
-    BrowseCollectionPapersCapability,
-    ConfirmObjectiveCapability,
-    CreateFindingDraftCapability,
-    CreateFindingVersionCapability,
-    CreateObjectiveCandidateCapability,
-    CreatePaperExperimentRevisionCapability,
-    CreateResearchPlanCapability,
-    CurateFindingCapability,
-    DeriveObjectiveCapability,
-    GetCollectionContextCapability,
-    InspectDocumentSourcesCapability,
-    InspectObjectiveAnalysisCapability,
-    InspectPublishedFindingCapability,
-    InspectResearchPlansCapability,
-    InspectResearchProcessCapability,
-    InspectTableCapability,
-    PreviewResearchScopeCapability,
-    ProposeObjectiveDraftsCapability,
-    ProposePaperExperimentDraftCapability,
-    ProposeResearchPlanCapability,
-    QueryPublishedFindingsCapability,
-    ReadSourceCapability,
-    RecordFindingFeedbackCapability,
-    ReviseResearchPlanCapability,
-    SearchSourcesCapability,
-    StartObjectiveAnalysisCapability,
-    StartResearchProcessCapability,
-)
 from infra.persistence.database import (
     DatabaseSettings,
     build_database_engine,
 )
 from infra.persistence import database
-from infra.persistence.file import collection_workspace, object_store
+from infra.persistence.file import workspace_files, object_store
 
 from config import DATA_DIR
-from controllers import feedback_case_routes as feedback_cases
-from controllers.models import catalog_routes as model_connections
-from controllers.chat import chat_session_routes as chat_sessions
-from controllers.core import document_routes as documents
-from controllers.core import finding_review_routes as finding_review
-from controllers.core import paper_experiment_routes as paper_experiments
-from controllers.core import research_objective_routes as research_objectives
-from controllers.exception_router import (
+from model_connections.controllers import catalog_routes as model_connections
+from document.controllers import document_routes as documents
+from document.controllers import preparation_routes as document_preparation
+from research.controllers import paper_experiment_routes as paper_experiments
+from research.controllers import objective_routes, work_item_routes
+from http_api.exception_handlers import (
     general_exception_handler,
     http_exception_handler,
     project_exception_handler,
     request_validation_handler,
 )
-from controllers.feedback import feedback_dataset_routes as task_datasets
-from controllers.goal import experiment_plan_routes as experiment_plans
-from controllers.goal import goal_routes as goals
-from controllers.source import collection_routes as collections
-from controllers.source import pipeline_run_routes as pipeline_runs
-from controllers.source import reference_routes as references
+from workspace.controllers import workspace_routes as workspaces
+from document.controllers import reference_routes as references
+from conversation.controllers.routes import conversation_error_handler, conversation_router
+from conversation.controllers.errors import ConversationInputError
+from conversation.feedback.repository import FeedbackTargetInvalid
+from conversation.repositories.scope import ConversationNotFound
+from conversation.repositories.conversation_repository import (
+    ConversationPathConflict,
+    ConversationWriteConflict,
+)
+from conversation.agent.controllers.routes import agent_router, task_error_handler
+from agent_core.repositories.agent_task_repository import (
+    CheckpointConflict,
+    OperationDecisionConflict,
+    TaskBusyError,
+    TaskNotFound,
+    TaskResumeConflict,
+)
+from agent_training_data.controllers import routes as training_data_routes
 from exceptions import ProjectException, RequestInvalidException
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -77,7 +56,7 @@ from utils.logger import (
     resolve_request_id,
     setup_logger,
 )
-from utils.response import ApiResponse
+from http_api.response import ApiResponse
 
 logger = setup_logger("lens")
 
@@ -97,49 +76,6 @@ def _parse_cors_allowed_origins() -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
-def _parse_agent_run_limits() -> AgentRunLimits:
-    from math import isfinite
-
-    defaults = AgentRunLimits()
-    values = {}
-    for field_name, env_name in {
-        "max_elapsed_seconds": "LENS_AGENT_MAX_TURN_SECONDS",
-        "max_tool_calls": "LENS_AGENT_MAX_TOOL_CALLS",
-        "max_model_tokens": "LENS_AGENT_MAX_MODEL_TOKENS",
-        "max_consecutive_no_progress": "LENS_AGENT_NO_PROGRESS_LIMIT",
-        "emergency_max_model_cycles": "LENS_AGENT_EMERGENCY_MAX_CYCLES",
-        "max_model_retries": "LENS_AGENT_MAX_MODEL_RETRIES",
-        "max_request_seconds": "LENS_AGENT_MAX_REQUEST_SECONDS",
-        "max_context_tokens": "LENS_AGENT_CONTEXT_TOKENS",
-        "max_parallel_reads": "LENS_AGENT_MAX_PARALLEL_READS",
-        "max_model_output_tokens": "LENS_AGENT_MAX_MODEL_OUTPUT_TOKENS",
-        "max_finalization_seconds": "LENS_AGENT_MAX_FINALIZATION_SECONDS",
-        "max_finalization_output_tokens": "LENS_AGENT_MAX_FINALIZATION_OUTPUT_TOKENS",
-    }.items():
-        default = getattr(defaults, field_name)
-        try:
-            raw = os.getenv(env_name, "").strip()
-            if raw == "0" and field_name in {
-                "max_elapsed_seconds",
-                "max_tool_calls",
-                "max_model_tokens",
-                "emergency_max_model_cycles",
-                "max_request_seconds",
-                "max_finalization_seconds",
-            }:
-                values[field_name] = None
-                continue
-            parser = float if field_name.endswith("_seconds") else int
-            value = parser(raw) if raw else default
-            if value is not None and (value <= 0 or not isfinite(value)):
-                raise ValueError("non-positive or non-finite limit")
-        except (ValueError, OverflowError):
-            logger.warning("Invalid %s; using default=%s", env_name, default)
-            value = default
-        values[field_name] = value
-    return AgentRunLimits(**values)
-
-
 @asynccontextmanager
 async def lifespan(_application: object | None = None) -> AsyncIterator[None]:
     async with AsyncExitStack() as cleanup:
@@ -147,11 +83,9 @@ async def lifespan(_application: object | None = None) -> AsyncIterator[None]:
         cleanup.push_async_callback(database_engine.dispose)
         database.engine = database_engine
         database.AsyncSessionLocal.configure(bind=database_engine)
-        collection_workspace.Workspace = collection_workspace.FileCollectionWorkspace(
-            DATA_DIR / "collections"
-        )
+        workspace_files.Workspace = workspace_files.FileWorkspace(DATA_DIR / "workspaces")
         object_store.Store = object_store.FileObjectStore(
-            collection_workspace.Workspace.root_dir
+            workspace_files.Workspace.root_dir
         )
         from infra.llm.model_credentials import decrypt_api_key, load_master_key
         from infra.persistence.postgres.models.model_connection import ModelConnectionORM
@@ -167,43 +101,6 @@ async def lifespan(_application: object | None = None) -> AsyncIterator[None]:
                 decrypt_api_key(master_key, connection_id, ciphertext)
         identity.Client = identity.IdentityClient()
         cleanup.push_async_callback(identity.Client.close)
-        service = session_service.ChatSessionService(
-            limits=_parse_agent_run_limits(),
-            capabilities=CapabilityRegistry(
-                (
-                    GetCollectionContextCapability(),
-                    BrowseCollectionPapersCapability(),
-                    InspectDocumentSourcesCapability(),
-                    SearchSourcesCapability(),
-                    InspectTableCapability(),
-                    ReadSourceCapability(),
-                    InspectResearchProcessCapability(),
-                    StartResearchProcessCapability(),
-                    QueryPublishedFindingsCapability(),
-                    InspectPublishedFindingCapability(),
-                    RecordFindingFeedbackCapability(),
-                    CurateFindingCapability(),
-                    CreateFindingDraftCapability(),
-                    CreateFindingVersionCapability(),
-                    ProposePaperExperimentDraftCapability(),
-                    CreatePaperExperimentRevisionCapability(),
-                    ProposeObjectiveDraftsCapability(),
-                    PreviewResearchScopeCapability(),
-                    CreateObjectiveCandidateCapability(),
-                    ConfirmObjectiveCapability(),
-                    StartObjectiveAnalysisCapability(),
-                    InspectObjectiveAnalysisCapability(),
-                    AssessObjectiveQualityCapability(),
-                    DeriveObjectiveCapability(),
-                    ProposeResearchPlanCapability(),
-                    CreateResearchPlanCapability(),
-                    InspectResearchPlansCapability(),
-                    ReviseResearchPlanCapability(),
-                )
-            ),
-        )
-        cleanup.push_async_callback(service.close)
-        session_service.ChatService = service
         yield
 
 
@@ -286,32 +183,22 @@ def register_routes(app: FastAPI) -> None:
     """Register the public Lens API routers."""
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    app.include_router(collections.collection_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(workspaces.workspace_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(objective_routes.research_objective_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(work_item_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(references.reference_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(goals.goal_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(
-        experiment_plans.experiment_plan_router, prefix=PUBLIC_API_V1_PREFIX
-    )
-    app.include_router(chat_sessions.chat_session_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(conversation_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(agent_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(training_data_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(
         model_connections.model_connection_router, prefix=PUBLIC_API_V1_PREFIX
     )
-    from controllers.models.admin_assignment_routes import admin_assignment_router
-    from controllers.models.admin_connection_routes import admin_model_router
+    from model_connections.controllers.admin_assignment_routes import admin_assignment_router
+    from model_connections.controllers.admin_connection_routes import admin_model_router
     app.include_router(admin_model_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(admin_assignment_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(feedback_cases.feedback_case_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(
-        task_datasets.feedback_dataset_router, prefix=PUBLIC_API_V1_PREFIX
-    )
-    app.include_router(pipeline_runs.pipeline_run_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(document_preparation.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(documents.document_router, prefix=PUBLIC_API_V1_PREFIX)
-    app.include_router(
-        research_objectives.research_objective_router, prefix=PUBLIC_API_V1_PREFIX
-    )
-    app.include_router(
-        finding_review.finding_review_router, prefix=PUBLIC_API_V1_PREFIX
-    )
     app.include_router(
         paper_experiments.paper_experiment_router, prefix=PUBLIC_API_V1_PREFIX
     )
@@ -337,6 +224,22 @@ def create_app() -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, request_validation_handler)
     app.add_exception_handler(Exception, general_exception_handler)
+    for error in (
+        ConversationNotFound,
+        ConversationPathConflict,
+        ConversationWriteConflict,
+        FeedbackTargetInvalid,
+        ConversationInputError,
+    ):
+        app.add_exception_handler(error, conversation_error_handler)
+    for error in (
+        TaskNotFound,
+        CheckpointConflict,
+        OperationDecisionConflict,
+        TaskResumeConflict,
+        TaskBusyError,
+    ):
+        app.add_exception_handler(error, task_error_handler)
     register_routes(app)
     return app
 

@@ -50,9 +50,9 @@
 		line-height: 1;
 		font-size: 22px;
 		transition:
-			background-color 140ms ease,
-			color 140ms ease,
-			border-color 140ms ease;
+			background-color var(--motion-fast) var(--ease-standard),
+			color var(--motion-fast) var(--ease-standard),
+			border-color var(--motion-fast) var(--ease-standard);
 	}
 	.icon-button:hover:not(:disabled) {
 		background: var(--bg-subtle);
@@ -84,6 +84,7 @@
 	.icon-button:focus-visible {
 		outline: 2px solid var(--brand-primary);
 		outline-offset: 3px;
+		box-shadow: var(--focus-ring);
 	}
 	.icon-tooltip {
 		position: absolute;
@@ -105,7 +106,7 @@
 		pointer-events: none;
 		visibility: hidden;
 		opacity: 0;
-		transition: opacity 140ms ease;
+		transition: opacity var(--motion-fast) var(--ease-standard);
 	}
 	.icon-control:focus-within .icon-tooltip {
 		visibility: visible;

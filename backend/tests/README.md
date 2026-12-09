@@ -1,7 +1,8 @@
 Backend test layout:
 
 - `unit/` covers isolated behavior by module boundary such as services, repositories, routers, and support utilities.
-- `integration/` covers multi-module flows such as API wiring, Pipeline Run execution, and processing pipelines.
+- `integration/` covers multi-module flows such as API wiring, Agent Task
+  recovery, document preparation, and Research publication.
 - `e2e/` is reserved for transport-level and websocket scenarios.
 - `load/` holds performance and traffic simulation entry points.
 - `fixtures/` holds small tracked fixture guidance and local-only fixture
@@ -10,29 +11,31 @@ Backend test layout:
 
 The directory structure mirrors the target test module layout so new tests can be added without growing a single flat bucket.
 
-Objective workflow tests follow their application responsibilities under
-`unit/application/`:
+Research workflow tests follow their application responsibilities under
+`unit/` and `integration/research/`:
 
-- `test_paper_research_map_service.py` covers per-document research maps.
-- `test_objective_candidate_service.py` covers collection-level candidate
-  discovery and validation.
-- `test_objective_evidence_comparison.py`,
-  `test_objective_evidence_extraction.py`, and
-  `test_objective_evidence_routing.py` cover confirmed-objective analysis.
-- `test_objective_analysis_workflow.py` covers persistence and model-failure
-  fallbacks.
+- `tests/unit/research/discovery/` covers per-document research maps and
+  prepared input resolution.
+- The discovery tests also cover candidate formation.
+- `tests/unit/research/test_paper_experiment_service.py` covers incremental
+  PaperExperiment drafts and revision handoff.
+- `tests/unit/research/test_task_execution_service.py` covers completed Task
+  output acceptance and Work Item stage handoff.
+- `tests/integration/research/` covers Work Item ownership, discovery, Task
+  association, and PostgreSQL revision lineage.
 
-Reusable Objective service builders and model doubles live under `support/`;
-test modules should not import helpers from other test modules.
+The retired objective-scoped evidence and review tests were removed with their
+runtime owners. Historical migration tests remain under `integration/migration`
+and assert only that old databases can reach the current schema.
 
 ## Run A Focused Check
 
 Run commands from `backend/` with the existing development environment:
 
 ```bash
-.venv/bin/python -m pytest -q tests/unit/services/test_document_preparation_service.py
-.venv/bin/python -m pytest -q tests/unit/application/test_paper_research_map_service.py
-.venv/bin/python -m pytest -q tests/unit/application/test_research_agent_runner.py
+.venv/bin/python -m pytest -q tests/unit/research/discovery/test_input_service.py
+.venv/bin/python -m pytest -q tests/unit/research/test_paper_experiment_service.py
+.venv/bin/python -m pytest -q tests/unit/research/test_task_execution_service.py
 ```
 
 For the complete suite, use `.venv/bin/python -m pytest -q tests`. Database-backed

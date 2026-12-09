@@ -15,7 +15,7 @@ from utils.logger import (
 
 
 def test_log_formatter_prioritizes_request_context_and_short_component() -> None:
-    logger = setup_logger("application.core.objectives.llm.structured_response")
+    logger = setup_logger("research.discovery.application.structured_response")
     handler = next(
         handler
         for handler in logging.getLogger().handlers
@@ -28,7 +28,7 @@ def test_log_formatter_prioritizes_request_context_and_short_component() -> None
         record = logger.makeRecord(
             logger.name,
             logging.INFO,
-            "/app/application/core/objectives/llm/structured_response.py",
+            "/app/research/discovery/application/structured_response.py",
             1,
             "user-scoped event",
             (),
@@ -47,13 +47,13 @@ def test_log_formatter_prioritizes_request_context_and_short_component() -> None
         "structured_response",
         "user-scoped event",
     ]
-    assert "application.core.objectives.llm.structured_response" not in rendered
+    assert "research.discovery.application.structured_response" not in rendered
     assert get_user_id() is None
 
 
 def test_log_formatter_renders_china_standard_time_with_offset(monkeypatch) -> None:
     monkeypatch.setattr(logging.Formatter, "converter", time.gmtime)
-    logger = setup_logger("application.source.collection_service")
+    logger = setup_logger("workspace.application.workspace_service")
     handler = next(
         handler
         for handler in logging.getLogger().handlers
@@ -63,9 +63,9 @@ def test_log_formatter_renders_china_standard_time_with_offset(monkeypatch) -> N
     record = logger.makeRecord(
         logger.name,
         logging.INFO,
-        "/app/application/source/collection_service.py",
+        "/app/workspace/application/workspace_service.py",
         1,
-        "collection event",
+        "workspace event",
         (),
         None,
     )
@@ -99,7 +99,7 @@ def test_setup_logger_suppresses_docling_page_profiling() -> None:
     docling_logger.setLevel(logging.DEBUG)
 
     try:
-        lens_logger = setup_logger("application.source.document_parsing")
+        lens_logger = setup_logger("document.application.source_reading")
 
         assert docling_logger.getEffectiveLevel() == logging.WARNING
         assert lens_logger.getEffectiveLevel() == logging.DEBUG

@@ -422,7 +422,8 @@ class ReportedInterpretationORM(Base):
     __tablename__ = "reported_interpretation"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('result_summary', 'mechanism_hypothesis', 'limitation')",
+            "kind IN ('result_summary', 'study_aim', 'study_context', 'hypothesis', "
+            "'mechanism_hypothesis', 'limitation')",
             name="kind_valid",
         ),
         UniqueConstraint(

@@ -175,7 +175,7 @@ def test_to_documents_removes_nul_from_all_source_text(caplog):
     ],
 )
 def test_source_block_page_is_parsed_before_profile_content(raw_page, expected):
-    from application.core.document_profiles import service as document_profile_service
+    from document.application import profile_service as document_profile_service
 
     bundle = SourceArtifactBundle(
         documents=pd.DataFrame([{"id": "doc_1"}]),
@@ -198,9 +198,9 @@ def test_source_block_page_is_parsed_before_profile_content(raw_page, expected):
         figure_assets={},
     )
     document = bundle.to_documents()[0]
-    document_profile_service.collection_service = None
-    document_profile_service.SourceArtifactRepo = None
-    document_profile_service.DocumentProfileRepo = None
+    document_profile_service.workspace_service = None
+    document_profile_service.SourceRepo = None
+    document_profile_service.ProfileRepo = None
     content = document_profile_service._build_document_content_blocks(
         "", list(document.blocks)
     )

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from application.chat.capabilities import paper_experiment_authoring
+from research.agent.capabilities import paper_experiment_authoring
 
 import json
 from contextlib import asynccontextmanager
@@ -11,25 +11,25 @@ from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
-from application.chat.capabilities.contracts import CapabilityExecutionContext
-from application.chat.capabilities.paper_experiment_authoring import (
+from agent_core.tools.registry import ToolExecutionContext
+from research.agent.capabilities.paper_experiment_authoring import (
     CreatePaperExperimentRevisionCapability,
     PaperExperimentDraftToolRequest,
     PaperExperimentRevisionToolRequest,
     ProposePaperExperimentDraftCapability,
 )
-from application.core.objectives import paper_experiment_authoring_service
-from application.core.objectives.analysis.paper_experiment_contract import (
+from research.application.authoring import paper_experiment_authoring_service
+from research.application.results.paper_experiment_contract import (
     PaperExperimentDraftValidationError,
 )
-from domain.chat import (
+from agent_core.domain.chat import (
     ChatMessage,
     ChatMessageRole,
     ChatToolRequest,
     ChatToolResult,
     ToolResultStatus,
 )
-from domain.core.paper_experiment import PaperExperimentRevision
+from research.domain.paper_experiment import PaperExperimentRevision
 from pydantic import ValidationError
 
 pytestmark = pytest.mark.anyio
@@ -83,7 +83,7 @@ def _draft() -> dict:
 
 
 def test_agent_request_schema_describes_structured_test_parameters() -> None:
-    schema = ProposePaperExperimentDraftCapability.spec.model_schema()
+    schema = ProposePaperExperimentDraftCapability().spec.model_schema()
     serialized = str(schema)
     assert "Structured test parameters" in serialized
     assert "strain_rate" in serialized
@@ -153,7 +153,7 @@ def test_agent_request_allows_omitted_protocol_completeness() -> None:
 
 
 def test_agent_request_schema_describes_the_complete_scientific_graph() -> None:
-    tool_schema = ProposePaperExperimentDraftCapability.spec.model_schema()
+    tool_schema = ProposePaperExperimentDraftCapability().spec.model_schema()
     schema = tool_schema["function"]["parameters"]
     description = tool_schema["function"]["description"]
     assert "label and scope_description" in description
@@ -161,7 +161,7 @@ def test_agent_request_schema_describes_the_complete_scientific_graph() -> None:
         phrase in description
         for phrase in (
             "statement",
-            "kind (result_summary, mechanism_hypothesis, or limitation)",
+            "kind (result_summary, study_aim, study_context, hypothesis, mechanism_hypothesis, or limitation)",
             "source_labels",
         )
     )
@@ -192,6 +192,14 @@ def test_agent_request_schema_describes_the_complete_scientific_graph() -> None:
         "binding_source_labels",
     }.issubset(comparison_schema["required"])
     assert interpretation_schema["additionalProperties"] is False
+    assert set(interpretation_schema["properties"]["kind"]["enum"]) == {
+        "result_summary",
+        "study_aim",
+        "study_context",
+        "hypothesis",
+        "mechanism_hypothesis",
+        "limitation",
+    }
     assert {"statement", "kind", "source_labels"}.issubset(
         interpretation_schema["required"]
     )
@@ -244,13 +252,13 @@ async def test_authoring_prepare_rejects_measurement_without_a_reported_result(
     request = PaperExperimentDraftToolRequest(
         objective_id="objective-1", document_id="paper-1", **draft
     )
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = _SourceRepository()
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = _SourceRepository()
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
     with pytest.raises(PaperExperimentDraftValidationError, match="has no result"):
         await service.prepare_paper_experiment_draft(
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             user_id="user-1",
             document_id=request.document_id,
             raw_draft=request.raw_draft(),
@@ -305,12 +313,12 @@ async def test_agent_request_parameters_survive_authoring_prepare() -> None:
     request = PaperExperimentDraftToolRequest(
         objective_id="objective-1", document_id="paper-1", **draft
     )
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = _SourceRepository()
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = _SourceRepository()
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
     prepared = await service.prepare_paper_experiment_draft(
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         user_id="user-1",
         document_id=request.document_id,
         raw_draft=request.raw_draft(),
@@ -353,14 +361,14 @@ async def test_prepare_reports_comparison_outcome_validation_as_repairable_error
             "binding_source_labels": ["S001"],
         }
     ]
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = _SourceRepository()
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = _SourceRepository()
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
 
     with pytest.raises(PaperExperimentDraftValidationError) as error:
         await service.prepare_paper_experiment_draft(
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             user_id="user-1",
             document_id="paper-1",
             raw_draft=draft,
@@ -371,32 +379,30 @@ async def test_prepare_reports_comparison_outcome_validation_as_repairable_error
     assert "comparison outcome does not match" in str(error.value)
 
 
-class _CollectionService:
-    async def get_collection_for_user(self, collection_id, user_id):
-        return {"collection_id": collection_id, "owner_user_id": user_id}
+class _WorkspaceService:
+    async def get_workspace_for_user(self, workspace_id, user_id):
+        return {"workspace_id": workspace_id, "owner_user_id": user_id}
 
-    async def get_document(self, collection_id, document_id):
+    async def get_document(self, workspace_id, document_id):
         return SimpleNamespace(
-            document=SimpleNamespace(
-                preparation_fingerprint="prep-1",
-                source_fingerprint=None,
-            )
+            preparation_fingerprint="prep-1",
+            source_fingerprint=None,
         )
 
 
 async def test_review_digest_is_stable_without_objective_context():
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = _SourceRepository()
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = _SourceRepository()
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
     first = await service.prepare_paper_experiment_draft(
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         user_id="user-1",
         document_id="paper-1",
         raw_draft=_draft(),
     )
     second = await service.prepare_paper_experiment_draft(
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         user_id="user-1",
         document_id="paper-1",
         raw_draft=_draft(),
@@ -407,7 +413,7 @@ async def test_review_digest_is_stable_without_objective_context():
 class _SourceRepository:
     text = "The control treatment was measured."
 
-    async def read_document(self, collection_id, document_id):
+    async def read_document(self, workspace_id, document_id):
         return SimpleNamespace(
             metadata={},
             blocks=(
@@ -432,15 +438,15 @@ class _Writer:
         return SimpleNamespace(revisions=(), selections=(), groups=(), findings=())
 
 
-@pytest.mark.parametrize("change", ["source", "payload", "collection"])
+@pytest.mark.parametrize("change", ["source", "payload", "workspace"])
 async def test_review_digest_invalidated_by_content_or_scope_change(change):
     sources = _SourceRepository()
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = sources
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = sources
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
     arguments = dict(
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         user_id="user-1",
         document_id="paper-1",
         raw_draft=_draft(),
@@ -451,24 +457,24 @@ async def test_review_digest_invalidated_by_content_or_scope_change(change):
     elif change == "payload":
         arguments["raw_draft"]["experiments"][0]["measurements"][0]["value"] = 2
     else:
-        arguments["collection_id"] = "collection-2"
+        arguments["workspace_id"] = "workspace-2"
     second = await service.prepare_paper_experiment_draft(**arguments)
     assert first.source_fingerprint == second.source_fingerprint
     assert first.draft_digest != second.draft_digest
 
 
-async def test_prepare_rejects_foreign_collection_before_reading_sources():
-    class DeniedCollection(_CollectionService):
-        async def get_collection_for_user(self, collection_id, user_id):
-            raise PermissionError("not the collection owner")
+async def test_prepare_rejects_foreign_workspace_before_reading_sources():
+    class DeniedWorkspace(_WorkspaceService):
+        async def get_workspace_for_user(self, workspace_id, user_id):
+            raise PermissionError("not the workspace owner")
 
-    paper_experiment_authoring_service.collection_service = DeniedCollection()
-    paper_experiment_authoring_service.SourceArtifactRepo = object()
+    paper_experiment_authoring_service.workspace_service = DeniedWorkspace()
+    paper_experiment_authoring_service.SourceRepo = object()
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
     with pytest.raises(PermissionError):
         await service.prepare_paper_experiment_draft(
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             user_id="other-user",
             document_id="paper-1",
             raw_draft=_draft(),
@@ -508,15 +514,15 @@ async def test_write_saves_paper_experiment_without_objective_analysis(
     writer = _Writer()
     transactions = _TransactionFactory()
     monkeypatch.setattr(
-        "application.core.objectives.paper_experiment_authoring_service.AsyncSessionLocal",
+        "research.application.authoring.paper_experiment_authoring_service.AsyncSessionLocal",
         transactions,
     )
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = _SourceRepository()
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = _SourceRepository()
     paper_experiment_authoring_service.experiment_analysis_writer = writer
     service = paper_experiment_authoring_service
     prepared = await service.prepare_paper_experiment_draft(
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         user_id="user-1",
         document_id="paper-1",
         raw_draft=_draft(),
@@ -524,7 +530,7 @@ async def test_write_saves_paper_experiment_without_objective_analysis(
 
     result = await service.write_prepared_paper_experiments(
         prepared=prepared,
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         created_by="user-1",
     )
 
@@ -537,12 +543,12 @@ async def test_write_saves_paper_experiment_without_objective_analysis(
 
 @pytest.mark.anyio
 async def test_prepare_reloads_source_context_and_rejects_formal_ids():
-    paper_experiment_authoring_service.collection_service = _CollectionService()
-    paper_experiment_authoring_service.SourceArtifactRepo = _SourceRepository()
+    paper_experiment_authoring_service.workspace_service = _WorkspaceService()
+    paper_experiment_authoring_service.SourceRepo = _SourceRepository()
     paper_experiment_authoring_service.experiment_analysis_writer = object()
     service = paper_experiment_authoring_service
     prepared = await service.prepare_paper_experiment_draft(
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         user_id="user-1",
         document_id="paper-1",
         raw_draft=_draft(),
@@ -555,7 +561,7 @@ async def test_prepare_reloads_source_context_and_rejects_formal_ids():
     invalid["experiments"][0]["experiment_id"] = "model-owned-id"
     with pytest.raises(ValueError, match="formal identity"):
         await service.prepare_paper_experiment_draft(
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             user_id="user-1",
             document_id="paper-1",
             raw_draft=invalid,
@@ -587,12 +593,19 @@ class _AuthoringStub:
         return SimpleNamespace(revisions=(revision,), selections=(), findings=())
 
 
-class _ChatRepository:
+class _TaskRepository:
     def __init__(self, messages=()):
         self.messages = tuple(messages)
 
-    async def read_messages(self, session_id):
-        return self.messages
+    async def read_successful_results(self, *, task_id, user_id, names):
+        return tuple(
+            (
+                "propose_paper_experiment_draft" if message.tool_result.data.get("draft_id") else "read_source",
+                asdict(message.tool_result),
+            )
+            for message in self.messages
+            if message.tool_result is not None
+        )
 
 
 def _prepared_for_capability(draft):
@@ -667,13 +680,14 @@ async def test_experiment_draft_requires_current_complete_read_for_every_cited_s
     draft = _draft()
     authoring = _AuthoringStub(_prepared_for_capability(draft))
     paper_experiment_authoring.paper_experiment_authoring_service = authoring
-    paper_experiment_authoring.ChatRepo = _ChatRepository(_read_messages(content, complete))
+    paper_experiment_authoring.task_repository = _TaskRepository(_read_messages(content, complete))
     capability = ProposePaperExperimentDraftCapability()
     result = await capability.execute(
-        CapabilityExecutionContext(
-            session_id="session-1",
+        ToolExecutionContext(
+            operation_id="operation",
+            task_id="session-1",
             user_id="user-1",
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             tool_call_id="draft-1",
         ),
         PaperExperimentDraftToolRequest(
@@ -704,12 +718,13 @@ async def test_experiment_draft_does_not_treat_one_read_as_coverage_for_another_
     prepared.source_digests["text_window", "results-1"] = sha256(b"Results").hexdigest()
     draft["experiments"][0]["measurements"][0]["source_labels"] = ["S002"]
     paper_experiment_authoring.paper_experiment_authoring_service = _AuthoringStub(prepared)
-    paper_experiment_authoring.ChatRepo = _ChatRepository(_read_messages())
+    paper_experiment_authoring.task_repository = _TaskRepository(_read_messages())
     result = await ProposePaperExperimentDraftCapability().execute(
-        CapabilityExecutionContext(
-            session_id="session-1",
+        ToolExecutionContext(
+            operation_id="operation",
+            task_id="session-1",
             user_id="user-1",
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             tool_call_id="draft-1",
         ),
         PaperExperimentDraftToolRequest(
@@ -726,18 +741,46 @@ async def test_experiment_draft_does_not_treat_one_read_as_coverage_for_another_
     ]
 
 
+async def test_experiment_draft_validation_is_returned_as_a_repairable_tool_failure():
+    async def reject_draft(**kwargs):
+        raise PaperExperimentDraftValidationError(
+            "comparison outcome does not match its measurements",
+            validation_path="experiments[0].comparisons[0]",
+        )
+
+    paper_experiment_authoring.paper_experiment_authoring_service = SimpleNamespace(
+        prepare_paper_experiment_draft=reject_draft,
+    )
+    result = await ProposePaperExperimentDraftCapability().execute(
+        ToolExecutionContext(
+            operation_id="operation",
+            task_id="session-1",
+            user_id="user-1",
+            workspace_id="workspace-1",
+            tool_call_id="draft-1",
+        ),
+        PaperExperimentDraftToolRequest(
+            objective_id="objective-1", document_id="paper-1", **_draft()
+        ),
+    )
+    assert result.status is ToolResultStatus.FAILED
+    assert result.error_code == "draft_validation_failed"
+    assert result.data["validation_path"] == "experiments[0].comparisons[0]"
+
+
 @pytest.mark.anyio
 async def test_agent_experiment_draft_can_only_be_saved_from_stored_digest():
     draft = _draft()
     authoring = _AuthoringStub(_prepared_for_capability(draft))
-    context = CapabilityExecutionContext(
-        session_id="session-1",
+    context = ToolExecutionContext(
+        operation_id="operation",
+        task_id="session-1",
         user_id="user-1",
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         tool_call_id="call-propose",
     )
     paper_experiment_authoring.paper_experiment_authoring_service = authoring
-    paper_experiment_authoring.ChatRepo = _ChatRepository(_read_messages())
+    paper_experiment_authoring.task_repository = _TaskRepository(_read_messages())
     proposed = await ProposePaperExperimentDraftCapability().execute(
         context,
         PaperExperimentDraftToolRequest(document_id="paper-1", **draft),
@@ -758,14 +801,15 @@ async def test_agent_experiment_draft_can_only_be_saved_from_stored_digest():
         tool_call_id=proposed.tool_call_id,
         tool_result=proposed,
     )
-    repository = _ChatRepository((message,))
+    repository = _TaskRepository((message,))
     paper_experiment_authoring.paper_experiment_authoring_service = authoring
-    paper_experiment_authoring.ChatRepo = repository
+    paper_experiment_authoring.task_repository = repository
     created = await CreatePaperExperimentRevisionCapability().execute(
         context.__class__(
-            session_id="session-1",
+            operation_id="operation-create",
+            task_id="session-1",
             user_id="user-1",
-            collection_id="collection-1",
+            workspace_id="workspace-1",
             tool_call_id="call-create",
         ),
         PaperExperimentRevisionToolRequest(
@@ -784,14 +828,15 @@ async def test_agent_experiment_draft_can_only_be_saved_from_stored_digest():
 async def test_agent_save_rejects_stale_or_unapproved_draft(change):
     prepared = _prepared_for_capability(_draft())
     authoring = _AuthoringStub(prepared)
-    context = CapabilityExecutionContext(
-        session_id="session-1",
+    context = ToolExecutionContext(
+        operation_id="operation",
+        task_id="session-1",
         user_id="user-1",
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         tool_call_id="call-1",
     )
     paper_experiment_authoring.paper_experiment_authoring_service = authoring
-    paper_experiment_authoring.ChatRepo = _ChatRepository(_read_messages())
+    paper_experiment_authoring.task_repository = _TaskRepository(_read_messages())
     proposed = await ProposePaperExperimentDraftCapability().execute(
         context, PaperExperimentDraftToolRequest(document_id="paper-1", **_draft())
     )
@@ -822,7 +867,7 @@ async def test_agent_save_rejects_stale_or_unapproved_draft(change):
     )
     with pytest.raises(ValueError, match="digest|expired"):
         paper_experiment_authoring.paper_experiment_authoring_service = authoring
-        paper_experiment_authoring.ChatRepo = _ChatRepository((message,))
+        paper_experiment_authoring.task_repository = _TaskRepository((message,))
         await CreatePaperExperimentRevisionCapability().execute(context, arguments)
     assert authoring.write_calls == []
 
@@ -830,12 +875,13 @@ async def test_agent_save_rejects_stale_or_unapproved_draft(change):
 async def test_agent_experiment_revision_rejects_unknown_or_changed_draft():
     authoring = _AuthoringStub(_prepared_for_capability(_draft()))
     paper_experiment_authoring.paper_experiment_authoring_service = authoring
-    paper_experiment_authoring.ChatRepo = _ChatRepository()
+    paper_experiment_authoring.task_repository = _TaskRepository()
     capability = CreatePaperExperimentRevisionCapability()
-    context = CapabilityExecutionContext(
-        session_id="session-1",
+    context = ToolExecutionContext(
+        operation_id="operation",
+        task_id="session-1",
         user_id="user-1",
-        collection_id="collection-1",
+        workspace_id="workspace-1",
         tool_call_id="call-create",
     )
     with pytest.raises(ValueError, match="not found"):

@@ -1,1 +1,0 @@
-"""Research Objective discovery responsibilities."""

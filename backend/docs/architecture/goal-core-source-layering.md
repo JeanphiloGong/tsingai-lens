@@ -2,90 +2,82 @@
 
 ## Summary
 
-Lens supports paper-first and question-first research while preserving one
-evidence-backed Core. The layers are:
+Lens supports paper-first and question-first research through one traceable
+Research flow. The layers are:
 
-1. Goal Brief
-2. Collection and Document Source
-3. Research Intelligence Core
-4. Goal Consumer and expert decision
-5. Derived views and follow-up work
+1. Goal brief and Work Item intake
+2. Workspace and Document Source
+3. Research discovery and paper facts
+4. Objective comparison and expert decision
+5. Published results and optional follow-up work
 
-## Layer Responsibilities
+## Layer responsibilities
 
-### Goal Brief
+### Goal brief and Work Item intake
 
-Captures what the researcher wants to decide, the material/process/outcome
-scope, constraints, and uncertainty. It may create an empty Collection or draft
-an Objective. It cannot claim Evidence or a Finding.
+Captures the decision, document scope, current stage, and uncertainty. Intake
+creates a `workspace_analysis` Work Item. Discovery can materialize several
+Research Objectives and one `objective_research` child Work Item for each valid
+candidate. Intake cannot claim a scientific result.
 
-### Collection and Document Source
+### Workspace and Document Source
 
-A Collection assembles papers. Each Document keeps its current file metadata and
-readiness. Its preparation Pipeline Run produces a separate format-neutral Source
-tree, coarse Profile, and lightweight Paper Map. Adding one paper does not
-rebuild existing papers.
+A Workspace assembles papers. Each Document keeps current file metadata and
+readiness. Preparation produces a format-neutral Source tree, Profile, and
+lightweight Paper Map. Adding one paper does not rebuild prepared peers.
 
-### Research Intelligence Core
+### Research discovery and paper facts
 
-The Core receives an explicit selection of ready Documents. It forms or accepts
-an Objective, extracts Source-local facts, reconstructs within-paper
-experiments, preserves non-comparability, and synthesizes published Findings
-only from grounded Evidence.
+Discovery uses Profiles and Paper Maps for navigation, then reads exact Sources.
+The Research Agent reconstructs a paper-local PaperExperiment revision and keeps
+SourceReferences on every accepted fact. It does not create a separate evidence
+stage or let a Paper Map become a scientific conclusion.
 
-### Goal Consumer and expert decision
+### Objective comparison and expert decision
 
-The researcher reviews Findings, exact Evidence, conflicts, gaps, and limits.
-The Agent may organize these records and propose next Objectives, but user
-approval controls Objective creation and analysis start.
+An Objective Work Item selects experiment outcomes and forms a ComparisonGroup
+only when context is compatible. Finding synthesis consumes these fixed
+Selections and Groups. Insufficient or non-comparable material becomes an
+explicit abstention with limitations. Follow-up Plan generation is an optional
+downstream branch and is deferred after the current Finding endpoint.
 
 ### Derived views and follow-up
 
-Comparison pages, Evidence Maps, exports, and experiment plans consume the same
-published Objective analysis. They do not create another scientific truth.
+Workbench and export views consume Work Item state, PaperExperiment revisions,
+Selections, ComparisonGroups, and Findings. A SourceReference can be rendered
+as an evidence card, but no derived view creates another scientific identity.
 
-## Two Entry Paths
+## Two entry paths
 
 Paper-first exploration:
 
 ```text
 upload papers
   -> independently prepare papers
-  -> select ready papers
-  -> discover Objective candidates
-  -> user confirms one
-  -> analyze selected papers
+  -> admit a workspace_analysis Work Item
+  -> run Discovery
+  -> materialize objective_research Work Items
 ```
 
 Question-first work:
 
 ```text
 researcher question
-  -> Objective candidate
-  -> inspect/select relevant ready papers
-  -> user confirms exact scope
-  -> analyze selected papers
+  -> admit a workspace_analysis Work Item
+  -> run Discovery or create an Objective in its timeline
+  -> continue the objective_research Work Item
 ```
 
-Both paths converge on the same ObjectiveAnalysis, Evidence, and Finding
-records.
+Both paths converge on the same Work Item, PaperExperiment, Selection,
+ComparisonGroup, and Finding records.
 
 ## Invariants
 
-- Relevance means a paper should be inspected, not that it proves an outcome.
-- Paper Map relationships are proposal context, not Evidence.
-- Source/Profile/PaperMap belong to one Document.
-- Objective scope is explicit and records preparation fingerprints.
-- Evidence must be grounded in the cited Source before normalization or
-  comparison.
-- Explicit Source claims about jointly varied factors remain joint effects;
-  deterministic row-derived multi-factor contrasts remain association-only.
+- Relevance means a paper should be inspected. It does not prove an outcome.
+- Paper Map relationships are proposal context, not scientific facts.
+- Source, Profile, and Paper Map belong to one Document.
+- A Research Task can read only the Work Item's intake scope.
+- Every accepted PaperExperiment fact has a valid SourceReference.
+- Explicit Source claims about jointly varied factors remain joint effects.
 - Missing or incompatible conditions remain visible.
 - Provider failure is technical failure, not scientific absence.
-
-## Related Docs
-
-- [`overview.md`](overview.md)
-- [`domain-architecture.md`](domain-architecture.md)
-- [`../specs/api.md`](../specs/api.md)
-- [`../../../docs/architecture/lens-v1-architecture-boundary.md`](../../../docs/architecture/lens-v1-architecture-boundary.md)

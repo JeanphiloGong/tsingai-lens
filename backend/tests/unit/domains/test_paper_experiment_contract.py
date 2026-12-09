@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from domain.core.paper_experiment import (
+from research.domain.paper_experiment import (
     ExperimentComparison,
     ExperimentMeasurementResult,
     ExperimentTestCondition,

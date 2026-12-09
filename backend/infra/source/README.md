@@ -18,23 +18,23 @@ Document bytes
 
 `SourceArtifactBundle` is the parser interchange type. The Document preparation
 service converts and persists its output as the current Source aggregate owned
-by the same `document_id`. There is no collection-wide Source snapshot and no
+by the same `document_id`. There is no workspace-wide Source snapshot and no
 `build_id` in Source reads or writes.
 
 A parser failure is technical failure for that Document. It does not claim that
 the paper lacks scientific evidence, and it does not block preparation or
 research over other ready Documents.
 
-`document_preparation_service.execute_document_preparation_job()` owns user-visible preparation progress through
-`PipelineRunService`. The Source parser returns the bundle directly and raises
-parsing errors to that service. It has no workflow registry, factory, or generic
-pipeline runner. Its scratch output includes the seven artifact tables and
+`document/application/preparation_runner.py:execute_document_preparation` owns
+user-visible preparation progress through the Document Preparation row. The
+Source parser returns the bundle directly and raises parsing errors to that
+runner. It has no workflow registry, factory, or generic execution runner. Its scratch output includes the seven artifact tables and
 figure bytes; `context.json` records input and document failures for the current
 parse, and `stats.json` records document count and elapsed time. These files do
 not control preparation state or retries.
 
 Preparation reuses persisted Source and Profile artifacts through their
-fingerprints in `document_preparation_service.execute_document_preparation_job()`. Parsing has no cache.
+fingerprints in the preparation runner. Parsing has no cache.
 
 ## Source Artifacts
 
@@ -45,6 +45,13 @@ fingerprints in `document_preparation_service.execute_document_preparation_job()
 - `tables`: complete normalized table matrix, Markdown, caption, and headers.
 - `table_rows`: row-level extraction and traceback anchors.
 - `table_cells`: cell coordinates, header paths, units, spans, and stable IDs.
+
+PDF text collection removes Docling `page_header` and `page_footer` items before
+text units and blocks are created, while caption references and unlabelled
+numeric content remain available. A table-overlapping text item that contains a
+recognizable section heading followed by body text is split into heading and
+body items before Source mapping. Items without sufficient page, bbox, table,
+or heading evidence remain unchanged.
 
 Complete normalized Markdown is preferred for model and reader context. An
 explicit `header_row_count: 0` preserves every matrix row as data under the
@@ -72,6 +79,6 @@ loggers and does not install its own handlers or logging namespace configuration
 
 Related authorities:
 
-- [`../../application/source/README.md`](../../application/source/README.md)
-- [`../../domain/source/README.md`](../../domain/source/README.md)
+- [`../../document/application/README.md`](../../document/application/README.md)
+- [`../../document/domain/README.md`](../../document/domain/README.md)
 - [`../../docs/architecture/persistence-model.md`](../../docs/architecture/persistence-model.md)

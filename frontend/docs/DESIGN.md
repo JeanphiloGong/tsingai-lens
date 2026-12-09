@@ -40,6 +40,11 @@ spacing:
   control: '12px'
   group: '16px'
   panel: '20px'
+runtimeTokens:
+  spacing: '--space-1 through --space-6'
+  focus: '--focus-ring'
+  motion: '--motion-fast, --motion-normal, --ease-standard'
+  evidence: '--evidence-verified-*, --evidence-preview-*, --evidence-unconfirmed-*, --evidence-failed-*, --evidence-active-*'
 components:
   button-primary:
     backgroundColor: '{colors.brand-primary}'
@@ -69,10 +74,9 @@ source locations carry the product's character; the application shell should
 make those artifacts easy to reach.
 
 This is an extraction from the current implementation, not a new visual identity.
-[layout.css](../src/routes/layout.css) owns runtime tokens and global primitives;
-this document records their use. The frontmatter records observed values, not an
-additional stylesheet. Spacing names describe recurring measurements rather than
-new CSS variables. The [component sidecar](.impeccable/design.json) contains
+`layout.css` owns the runtime spacing, focus, motion and evidence-state tokens
+listed in the frontmatter, and this document records their use. The frontmatter
+records observed values, not an additional stylesheet. The [component sidecar](.impeccable/design.json) contains
 illustrative snippets; application code remains in its existing owning files.
 
 ## Colors
@@ -112,15 +116,14 @@ The current Collection is the research workspace boundary. Papers are files
 inside it; Objectives describe questions over an explicit ready-paper scope;
 Findings belong to a published Objective analysis. These are not nested
 collections. The route ownership and detailed behavior remain in the
-[collection route guide](../src/routes/collections/README.md).
+[collection route guide](../src/routes/workspaces/README.md).
 
 The shared shell places brand and collection context on the left, with the
 Research Agent and an avatar/name disclosure on the right. The disclosure shows
 identity, account settings, appearance, language, permission-gated administration
 and logout. Narrow screens retain one action row and show only the avatar. Primary
-navigation exposes Overview, Papers, Objectives, and AI Copilot. More contains
-Evidence Map, Feedback, and Settings. Objective screens use compact collection
-context so the question and result receive space.
+navigation exposes Overview, Papers, Objectives, and AI Copilot. Objective screens
+use compact collection context so the question and result receive space.
 
 Keep actions within the viewport down to 320px. Home cards shrink and wrap action
 rows; long names wrap without increasing the page width. Wide comparison tables

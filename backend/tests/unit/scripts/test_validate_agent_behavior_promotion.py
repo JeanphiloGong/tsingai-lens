@@ -122,7 +122,7 @@ def _record(tmp_path: Path) -> dict:
             "scientific_invariant": (
                 "A group definition and result remain separate source-local facts."
             ),
-            "target_fast_path_stage": "objective_evidence_extraction",
+            "target_fast_path_stage": "paper_experiment_reconstruction",
             "excluded_shortcuts": [
                 "Do not encode a paper-local label as a global alias."
             ],

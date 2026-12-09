@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pandas as pd
 
-from domain.source import (
+from document.domain.source import (
     SourceBlock,
     update_heading_stack,
 )
@@ -14,8 +15,14 @@ from infra.source.contracts.artifact_schemas import BLOCKS_FINAL_COLUMNS
 from infra.source.mapping.layout_binding import (
     first_bbox,
     first_page,
+    normalize_label,
 )
 from infra.source.mapping.text_quality import is_garbled_pdf_text
+
+_SECTION_HEADER_MARKER = re.compile(
+    r"(?P<heading>\b\d+(?:\.\d+)+\.\s+[A-Za-z][^.!?\n]{1,100}?)"
+    r"(?=\s+(?:The|This|These|In|For|Figure|Table|A|An)\b)"
+)
 
 
 def build_pdf_blocks(
@@ -129,26 +136,105 @@ def collect_pdf_text_items(document: Any) -> list[dict[str, Any]]:
     figure_caption_refs, table_caption_refs = collect_caption_ref_sets(document)
     caption_refs = figure_caption_refs | table_caption_refs
     figure_regions = _collect_figure_regions(document)
+    table_regions = _collect_table_regions(document)
     for index, item in enumerate(getattr(document, "texts", []) or []):
         text = str(getattr(item, "text", "") or "").strip()
         if not text or is_garbled_pdf_text(text):
             continue
         ref = f"#/texts/{index}"
+        label = (normalize_label(getattr(item, "label", None)) or "").lower()
+        if label in {"page_header", "page_footer"} and ref not in caption_refs:
+            continue
         provenance = getattr(item, "prov", None)
         page = first_page(provenance)
         bbox = first_bbox(provenance)
         if ref not in caption_refs and _is_inside_figure(page, bbox, figure_regions):
             continue
-        rows.append(
-            {
-                "index": index,
-                "ref": ref,
-                "text": text,
-                "label": str(getattr(item, "label", "") or ""),
-                "page": page,
-            }
+        rows.extend(
+            _split_table_mixed_item(
+                item={
+                    "index": index,
+                    "ref": ref,
+                    "text": text,
+                    "label": label,
+                    "page": page,
+                    "bbox": bbox,
+                },
+                table_regions=table_regions,
+                caption_refs=caption_refs,
+            )
         )
     return rows
+
+
+def _collect_table_regions(document: Any) -> list[tuple[int, Any]]:
+    regions: list[tuple[int, Any]] = []
+    for table in getattr(document, "tables", []) or []:
+        provenance = getattr(table, "prov", None)
+        page = first_page(provenance)
+        bbox = first_bbox(provenance)
+        if page is not None and bbox is not None:
+            regions.append((page, bbox))
+    return regions
+
+
+def _split_table_mixed_item(
+    *,
+    item: dict[str, Any],
+    table_regions: list[tuple[int, Any]],
+    caption_refs: set[str],
+) -> list[dict[str, Any]]:
+    if item["ref"] in caption_refs or not _overlaps_table_region(item, table_regions):
+        return [item]
+    match = _SECTION_HEADER_MARKER.search(item["text"])
+    if match is None or match.start() == 0:
+        return [item]
+    heading = match.group("heading").strip()
+    body = item["text"][match.end() :].strip()
+    if not heading or not body:
+        return [item]
+    source_ref = item["ref"]
+    return [
+        {
+            **item,
+            "ref": f"{source_ref}:heading",
+            "text": heading,
+            "label": "section_header",
+            "source_ref": source_ref,
+        },
+        {
+            **item,
+            "ref": f"{source_ref}:body",
+            "text": body,
+            "source_ref": source_ref,
+        },
+    ]
+
+
+def _overlaps_table_region(
+    item: dict[str, Any],
+    table_regions: list[tuple[int, Any]],
+) -> bool:
+    page = item.get("page")
+    bbox_coords = _bbox_coords(item.get("bbox"))
+    if page is None or bbox_coords is None:
+        return False
+    left, top, right, bottom = bbox_coords
+    for table_page, table_bbox in table_regions:
+        if table_page != page:
+            continue
+        table_coords = _bbox_coords(table_bbox)
+        if table_coords is None:
+            continue
+        table_left, table_top, table_right, table_bottom = table_coords
+        if not (
+            max(left, right) < min(table_left, table_right)
+            or max(table_left, table_right) < min(left, right)
+            or max(top, bottom) < min(table_top, table_bottom)
+            or max(table_top, table_bottom) < min(top, bottom)
+        ):
+            return True
+    return False
 
 
 def _collect_figure_regions(

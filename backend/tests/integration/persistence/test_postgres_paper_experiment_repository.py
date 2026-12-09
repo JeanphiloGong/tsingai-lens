@@ -5,8 +5,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
-from application.core.objectives.analysis import experiment_analysis_writer
-from domain.core.paper_experiment import (
+from research.application.results import experiment_analysis_writer
+from research.domain.paper_experiment import (
     ExperimentalVariant,
     ExperimentComparison,
     ExperimentMeasurementResult,
@@ -15,19 +15,20 @@ from domain.core.paper_experiment import (
     ReportedInterpretation,
     SourceReference,
 )
-from domain.source import Collection, Document
+from workspace.domain.workspace import Workspace
+from document.domain.document import Document
 from infra.persistence import database
-from repositories.collection_repository import (
-    CollectionRepository,
-    StoredCollection,
+from workspace.repositories.workspace_repository import (
+    WorkspaceRepository,
+    StoredWorkspace,
     StoredDocument,
 )
-from repositories.paper_experiment_repository import (
+from research.repositories.paper_experiment_repository import (
     PaperExperimentRepository,
 )
 from exceptions import ResourceConflictException
 from sqlalchemy.exc import IntegrityError
-from tests.unit.application.test_experiment_analysis_writer import (
+from tests.unit.research.test_experiment_analysis_writer import (
     _physical_split_experiment,
 )
 
@@ -39,33 +40,31 @@ NOW = datetime(2026, 9, 24, tzinfo=timezone.utc)
 
 @pytest.fixture
 async def paper_experiment_repository(postgres_session_factory):
-    collections = CollectionRepository()
-    collection = StoredCollection(
-        collection=Collection(
-            collection_id="experiment-collection",
+    workspaces = WorkspaceRepository()
+    workspace = StoredWorkspace(
+        workspace=Workspace(
+            workspace_id="experiment-workspace",
             owner_user_id="experiment-owner",
-            name="Experiment collection",
+            name="Experiment workspace",
             description=None,
             status="idle",
         ),
         created_at=NOW.isoformat(),
         updated_at=NOW.isoformat(),
     )
-    await collections.add_collection(collection)
-    await collections.add_documents(
-        collection.collection.collection_id,
+    await workspaces.add_workspace(workspace)
+    await workspaces.add_documents(
+        workspace.workspace.workspace_id,
         (
             StoredDocument(
                 document=Document(
                     document_id="paper-experiment-doc",
-                    original_filename="paper.pdf",
+                    filename="paper.pdf",
                     sha256="a" * 64,
                     media_type="application/pdf",
-                    status="ready",
                     size_bytes=10,
                 ),
-                stored_filename="paper.pdf",
-                storage_key="experiment-collection/paper.pdf",
+                storage_key="experiment-workspace/input/paper-1",
                 created_at=NOW.isoformat(),
                 updated_at=NOW.isoformat(),
             ),

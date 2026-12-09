@@ -1,0 +1,299 @@
+import type { ConversationMessage } from '$lib/conversation/api';
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+export function capabilityName(toolName: string | null, translate: Translate) {
+	switch (toolName) {
+		case 'discover_research_tools':
+			return translate('researchAgent.capability.discoverResearchTools');
+		case 'get_workspace_context':
+			return translate('researchAgent.capability.workspace');
+		case 'browse_workspace_papers':
+			return translate('researchAgent.capability.browseWorkspacePapers');
+		case 'search_sources':
+			return translate('researchAgent.capability.searchSources');
+		case 'read_source':
+			return translate('researchAgent.capability.readSource');
+		case 'inspect_table':
+			return translate('researchAgent.capability.inspectTable');
+		case 'inspect_document_sources':
+			return translate('researchAgent.capability.documentSources');
+		case 'inspect_research_process':
+			return translate('researchAgent.capability.researchProcess');
+		case 'start_research_process':
+			return translate('researchAgent.capability.startResearchProcess');
+		case 'propose_paper_experiment_draft':
+			return translate('researchAgent.capability.paperExperimentDraft');
+		case 'create_paper_experiment_revision':
+			return translate('researchAgent.capability.paperExperimentRevision');
+		case 'propose_objective_drafts':
+			return translate('researchAgent.capability.proposals');
+		case 'create_objective_candidate':
+			return translate('researchAgent.capability.createObjective');
+		case 'confirm_objective':
+			return translate('researchAgent.capability.confirmObjective');
+		case 'derive_objective':
+			return translate('researchAgent.capability.deriveObjective');
+		case 'preview_research_scope':
+			return translate('researchAgent.capability.previewResearchScope');
+		case 'propose_research_plan':
+			return translate('researchAgent.capability.researchPlanDraft');
+		case 'create_research_plan':
+			return translate('researchAgent.capability.researchPlanAuthoring');
+		case 'inspect_research_plans':
+			return translate('researchAgent.capability.inspectResearchPlans');
+		case 'revise_research_plan':
+			return translate('researchAgent.capability.reviseResearchPlan');
+		case 'start_objective_analysis':
+			return translate('researchAgent.capability.startObjectiveAnalysis');
+		case 'inspect_objective_analysis':
+			return translate('researchAgent.capability.inspectObjectiveAnalysis');
+		case 'assess_objective_quality':
+			return translate('researchAgent.capability.objectiveQuality');
+		default:
+			return translate('researchAgent.capability.unknown');
+	}
+}
+export function capabilityRequestLabel(toolName: string | null, translate: Translate) {
+	if (toolName === 'inspect_research_process') {
+		return translate('researchAgent.capability.researchProcessRequested');
+	}
+	return translate('researchAgent.capability.requested', {
+		name: capabilityName(toolName, translate)
+	});
+}
+export function numberValue(data: Record<string, unknown>, key: string) {
+	const value = data[key];
+	return typeof value === 'number' && Number.isFinite(value) ? value : '--';
+}
+
+export function paperSourceIssues(message: ConversationMessage | null) {
+	const result = message?.tool_result;
+	if (!Array.isArray(result?.data.papers)) return [];
+	return result.data.papers.flatMap((value) => {
+		if (!value || typeof value !== 'object') return [];
+		const paper = value as Record<string, unknown>;
+		const status = paper.source_status;
+		if (
+			typeof status !== 'string' ||
+			!['preparing', 'not_prepared', 'preparation_failed', 'unavailable', 'read_failed'].includes(
+				status
+			)
+		) {
+			return [];
+		}
+		const documentId = paper.document_id as string;
+		const resource = result.resource_refs.find(
+			(ref) => ref.resource_type === 'document' && ref.resource_id === documentId
+		);
+		const title = [paper.title, paper.filename].find(
+			(text) => typeof text === 'string' && text.trim() && text !== documentId
+		);
+		return [
+			{
+				documentId,
+				title: typeof title === 'string' ? title : '',
+				status,
+				failed: ['preparation_failed', 'unavailable', 'read_failed'].includes(status),
+				href: resource?.href?.startsWith('/workspaces/')
+					? (resource.href as `/workspaces/${string}`)
+					: null
+			}
+		];
+	});
+}
+
+export function resultSummary(message: ConversationMessage, toolName: string | null, translate: Translate) {
+	const result = message.tool_result;
+	if (!result) return '';
+	const name = toolName;
+	if (result.status === 'failed') {
+		if (result.error_code === 'document_sources_not_ready') {
+			return translate('researchAgent.capability.paperSourceUnavailable');
+		}
+		return translate('researchAgent.capability.failed', { name: capabilityName(name, translate) });
+	}
+	if (result.status === 'queued') {
+		return translate('researchAgent.capability.queuedDescription');
+	}
+	if (name === 'get_workspace_context') {
+		const workspace = result.data.workspace;
+		const papers =
+			workspace && typeof workspace === 'object' && 'paper_count' in workspace
+				? numberValue(workspace as Record<string, unknown>, 'paper_count')
+				: '--';
+		return translate('researchAgent.capability.paperCount', {
+			papers,
+			objectives: numberValue(result.data, 'objective_count')
+		});
+	}
+	if (name === 'browse_workspace_papers') {
+		const count = numberValue(result.data, 'returned_paper_count');
+		if (count === 0 && result.data.query) {
+			return translate('researchAgent.capability.paperQueryNoMatch');
+		}
+		return translate(
+			typeof result.data.next_offset === 'number'
+				? 'researchAgent.capability.paperBrowseMore'
+				: 'researchAgent.capability.paperBrowseCount',
+			{
+				count,
+				remaining:
+					typeof result.data.paper_total === 'number' && typeof result.data.next_offset === 'number'
+						? result.data.paper_total - result.data.next_offset
+						: '--'
+			}
+		);
+	}
+	if (name === 'inspect_document_sources') {
+		return translate('researchAgent.capability.documentSourceCount', {
+			count: numberValue(result.data, 'match_total')
+		});
+	}
+	if (name === 'search_sources') {
+		return translate('researchAgent.capability.documentSourceCount', {
+			count: numberValue(result.data, 'match_total')
+		});
+	}
+	if (name === 'read_source') {
+		const document = result.data.document;
+		const documentTitle =
+			(typeof result.data.document_title === 'string' && result.data.document_title.trim()) ||
+			(typeof result.data.title === 'string' && result.data.title.trim()) ||
+			(document &&
+			typeof document === 'object' &&
+			'title' in document &&
+			typeof document.title === 'string'
+				? document.title.trim()
+				: '');
+		const location =
+			(typeof result.data.heading_path === 'string' && result.data.heading_path.trim()) ||
+			(typeof result.data.source_kind === 'string' && result.data.source_kind.trim()) ||
+			'';
+		const page = typeof result.data.page === 'number' ? ` · p. ${result.data.page}` : '';
+		return translate('researchAgent.capability.sourceReadSummary', {
+			source:
+				[documentTitle, location].filter(Boolean).join(' · ') + page ||
+				translate('researchAgent.capability.sourcePassage')
+		});
+	}
+	if (name === 'inspect_table') {
+		return translate('researchAgent.capability.tableSummary', {
+			rows: numberValue(result.data, 'data_row_count'),
+			columns: numberValue(result.data, 'column_count')
+		});
+	}
+	if (name === 'inspect_research_process') {
+		const process = result.data.process;
+		if (!process || typeof process !== 'object' || !('status' in process)) {
+			return translate('researchAgent.capability.researchProcessUnavailable');
+		}
+		switch (process.status) {
+			case 'not_started':
+				return translate('researchAgent.researchProcess.notStartedSummary');
+			case 'queued':
+				return translate('researchAgent.researchProcess.queuedSummary');
+			case 'running':
+				return translate('researchAgent.researchProcess.runningSummary');
+			case 'completed':
+				return translate('researchAgent.researchProcess.completedSummary');
+			case 'partial_success':
+				return translate('researchAgent.researchProcess.partialSummary');
+			case 'failed':
+				return translate('researchAgent.researchProcess.failedSummary');
+			default:
+				return translate('researchAgent.capability.researchProcessUnavailable');
+		}
+	}
+	if (name === 'propose_paper_experiment_draft') {
+		return translate('researchAgent.capability.paperExperimentDraftReady');
+	}
+	if (name === 'create_paper_experiment_revision') {
+		return translate('researchAgent.capability.paperExperimentRevisionSaved');
+	}
+	if (name === 'propose_objective_drafts') {
+		return translate('researchAgent.capability.draftCount', {
+			count: numberValue(result.data, 'draft_count')
+		});
+	}
+	if (name === 'create_objective_candidate') {
+		return translate('researchAgent.capability.objectiveCreated');
+	}
+	if (name === 'confirm_objective') {
+		return translate('researchAgent.capability.objectiveConfirmed');
+	}
+	if (name === 'derive_objective') {
+		return translate('researchAgent.capability.derivedDraftCount', {
+			count: numberValue(result.data, 'draft_count')
+		});
+	}
+	if (name === 'propose_research_plan') {
+		return translate('researchAgent.capability.researchPlanDraftReady');
+	}
+	if (name === 'create_research_plan') {
+		return translate('researchAgent.capability.researchPlanSaved');
+	}
+	if (name === 'preview_research_scope') {
+		const counts = result.data.scope_counts as Record<string, unknown> | undefined;
+		return translate('researchAgent.capability.scopeCount', {
+			likely: counts ? numberValue(counts, 'likely_relevant') : '--',
+			review: counts ? numberValue(counts, 'needs_inspection') : '--',
+			excluded: counts ? numberValue(counts, 'confidently_out_of_scope') : '--'
+		});
+	}
+	if (name === 'inspect_objective_analysis' || name === 'start_objective_analysis') {
+		return objectiveAnalysisSummary(result.data, translate);
+	}
+	return translate('researchAgent.capability.succeeded', { name: capabilityName(name, translate) });
+}
+export function resultTitle(message: ConversationMessage, toolName: string | null, translate: Translate) {
+	const result = message.tool_result;
+	if (toolName === 'inspect_research_process' && result?.status === 'succeeded') {
+		return translate('researchAgent.capability.researchProcessStatus');
+	}
+	const name = capabilityName(toolName, translate);
+	if (result?.status === 'failed') return translate('researchAgent.capability.failed', { name });
+	if (result?.status === 'queued') return translate('researchAgent.capability.queued', { name });
+	return translate('researchAgent.capability.succeeded', { name });
+}
+export function resultStatusLabel(message: ConversationMessage, translate: Translate) {
+	switch (message.tool_result?.status) {
+		case 'queued':
+			return translate('researchAgent.capability.statusQueued');
+		case 'failed':
+			return translate('researchAgent.capability.statusFailed');
+		default:
+			return translate('researchAgent.capability.statusSucceeded');
+	}
+}
+function objectiveAnalysisSummary(data: Record<string, unknown>, translate: Translate) {
+	const analysis = data.analysis;
+	if (!analysis || typeof analysis !== 'object' || !('status' in analysis)) {
+		return translate('researchAgent.capability.analysisNotStarted');
+	}
+	switch (analysis.status) {
+		case 'queued':
+			return translate('researchAgent.capability.analysisQueued');
+		case 'running': {
+			const progress =
+				'document_progress' in analysis
+					? (analysis.document_progress as Record<string, unknown> | null)
+					: null;
+			return translate('researchAgent.capability.analysisRunning', {
+				current: progress ? numberValue(progress, 'current') : '--',
+				total: progress ? numberValue(progress, 'total') : '--'
+			});
+		}
+		case 'succeeded':
+			return translate('researchAgent.capability.analysisSucceeded');
+		case 'failed':
+			return translate('researchAgent.capability.analysisFailed');
+		default:
+			return translate('researchAgent.capability.analysisNotStarted');
+	}
+}
+export function formatValue(value: unknown) {
+	if (Array.isArray(value)) return value.map(String).join(', ');
+	if (value && typeof value === 'object') return JSON.stringify(value);
+	if (value === null || value === undefined || value === '') return '--';
+	return String(value);
+}

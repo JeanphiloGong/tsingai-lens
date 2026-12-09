@@ -1,9 +1,14 @@
 import pytest
-from controllers.exception_router import (
+from http_api.exception_handlers import (
     general_exception_handler,
     http_exception_handler,
     project_exception_handler,
     request_validation_handler,
+)
+from conversation.controllers.schemas import (
+    CHAT_MESSAGE_MAX_LENGTH,
+    EditMessageRequest,
+    SendMessageRequest,
 )
 from exceptions import ProjectException, ResourceConflictException
 from fastapi import FastAPI, Query
@@ -30,6 +35,14 @@ def api():
             )
         saved.append(revision)
         return {"confirmed_revision": revision}
+
+    @app.post("/message")
+    async def message(payload: SendMessageRequest):
+        return {"length": len(payload.message)}
+
+    @app.post("/edit-message")
+    async def edit_message(payload: EditMessageRequest):
+        return {"length": len(payload.message)}
 
     @app.get("/fault/{kind}")
     async def fault(kind: str):
@@ -65,6 +78,22 @@ def test_request_validation_stops_before_the_operation(api):
     assert response.json()["code"] == 200100
     assert response.json()["data"]["errors"][0]["loc"] == ["query", "revision"]
     assert saved == []
+
+
+def test_message_length_is_checked_by_the_backend(api):
+    client, _saved = api
+    for path in ("/message", "/edit-message"):
+        accepted = client.post(path, json={"message": "x" * CHAT_MESSAGE_MAX_LENGTH})
+        rejected = client.post(path, json={"message": "x" * (CHAT_MESSAGE_MAX_LENGTH + 1)})
+
+        assert accepted.status_code == 200
+        assert accepted.json()["length"] == CHAT_MESSAGE_MAX_LENGTH
+        assert rejected.status_code == 200
+        assert rejected.json()["code"] == 200100
+        assert rejected.json()["data"] == {
+            "code": "message_too_long",
+            "max_length": CHAT_MESSAGE_MAX_LENGTH,
+        }
 
 
 @pytest.mark.parametrize("kind", ["value", "file", "runtime"])

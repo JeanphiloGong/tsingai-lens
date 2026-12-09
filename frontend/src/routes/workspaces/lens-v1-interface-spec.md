@@ -1,0 +1,57 @@
+# Lens V1 Frontend Interface Spec
+
+## Purpose
+
+This document defines the maintained workspace-facing information architecture
+for document preparation, Objective reads, Research Work Item execution and
+fixed PaperExperiment result inspection.
+
+## Workspace navigation
+
+- /workspaces/[id] owns workspace files and preparation progress.
+- /workspaces/[id]/documents owns paper and Source reading.
+- /workspaces/[id]/objectives lists Objective summaries.
+- /workspaces/[id]/objectives/[objective_id] reads Objective detail and a fixed
+  experiment-analysis projection.
+- /workspaces/[id]/assistant owns Conversation Agent interaction.
+
+The workspace navigation has no Graph page, Evidence Map page, Finding review
+page or legacy Objective Analysis action.
+
+## Objective reads
+
+The Objective list reads the paginated Objective list endpoint. Each row shows
+the question, material scope, variables, outcomes, source count and publication
+version. The row links to Objective detail.
+
+Objective detail reads the Objective detail endpoint. A published analysis
+version is loaded through the fixed experiment-analysis endpoint. The page
+renders Finding projections, PaperExperiment measurements, comparisons,
+comparison groups and SourceReference links. Selecting a Finding filters the
+supporting comparison rows through the same snapshot. Candidate Objectives show
+their current metadata without starting an analysis.
+
+## Research execution
+
+Research execution starts from the Work Item Task API. The browser renders
+committed task events and reloads the persisted Work Item timeline after
+completion. It does not submit formal Research revision identities or create
+Finding records.
+
+## Source navigation
+
+SourceReference values returned inside PaperExperiment fields identify the
+document, preparation fingerprint, Source kind, Source identity and quote.
+Opening a SourceReference navigates to the document reader with the exact Source
+context.
+
+## State and failure handling
+
+- Objective list and detail reads show loading and error states.
+- An absent published version shows an empty result state.
+- A missing fixed analysis projection shows a retryable error.
+- Task execution progress comes from persisted Work Item events.
+- Document preparation progress comes from persisted Document Preparation state.
+
+The browser contract remains same-origin and is implemented through the shared
+request helpers in frontend/src/routes/_shared.

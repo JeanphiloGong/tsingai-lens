@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from application.chat.capabilities import objective_candidate
+from conversation.agent.tools import objective as objective_candidate
 
-from application.core.objectives.analysis import analysis_record_source
 
 import asyncio
 import json
@@ -12,22 +11,20 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from application.chat.capabilities.contracts import CapabilityExecutionContext
-from application.chat.capabilities.objective_candidate import (
+from agent_core.tools.registry import ToolExecutionContext
+from conversation.agent.tools.objective import (
     CreateObjectiveCandidateCapability,
     CreateObjectiveCandidateToolRequest,
 )
-from application.core.objectives import (
-    objective_authoring_service,
-    objective_candidate_service,
-)
-from application.core.objectives.llm.structured_response import (
+from research.application.objectives import objective_authoring_service
+from research.discovery.application import candidate_formation
+from research.discovery.application.structured_response import (
     StructuredOutputSaturatedError,
     StructuredResponseClient,
 )
-from application.core.structured_extraction.json_support import StructuredOutputError
-from domain.core import PaperResearchMap
-from domain.core.research_objective import (
+from infra.llm.structured_output import StructuredOutputError
+from research.discovery.domain import PaperResearchMap
+from research.discovery.domain.objective import (
     PaperResearchSourceRef,
     build_paper_research_relationship,
     build_paper_research_scope,
@@ -100,11 +97,6 @@ def proposal():
                         "source_refs": ["abstract"],
                         "role": "inspect",
                         "reason": "Reports part of the proposed parameter scope.",
-                        "limitation": (
-                            "Joint factors do not establish an isolated effect."
-                            if name == "C"
-                            else "Does not independently study every proposed variable."
-                        ),
                     }
                     for name in ("A", "B", "C")
                 ],
@@ -148,8 +140,8 @@ def model_client(payload, *, finish_reason="stop"):
 
 def form(reading, client, **kwargs):
     maps, texts = reading
-    return objective_candidate_service.propose_candidate_questions(
-        "collection",
+    return candidate_formation.propose_candidate_questions(
+        "workspace",
         paper_maps=maps,
         source_texts=texts,
         response_client=client,
@@ -175,11 +167,10 @@ def test_candidate_request_preserves_paper_id_case_through_actual_authoring():
             side_effect=lambda objective, **kwargs: objective
         ),
     )
-    objective_authoring_service.collection_service = SimpleNamespace(
-        get_collection_for_user=AsyncMock(), get_document=AsyncMock()
+    objective_authoring_service.workspace_service = SimpleNamespace(
+        get_workspace_for_user=AsyncMock(), get_document=AsyncMock()
     )
     objective_authoring_service.ObjectiveRepo = repository
-    analysis_record_source.ObjectiveRepo = objective_authoring_service.ObjectiveRepo
     objective_candidate.objective_authoring_service = objective_authoring_service
     capability = CreateObjectiveCandidateCapability()
     request = CreateObjectiveCandidateToolRequest.model_validate(
@@ -196,10 +187,11 @@ def test_candidate_request_preserves_paper_id_case_through_actual_authoring():
 
     result = asyncio.run(
         capability.execute(
-            CapabilityExecutionContext(
-                session_id="chat-1",
+            ToolExecutionContext(
+                operation_id="operation",
+                task_id="chat-1",
                 user_id="user-1",
-                collection_id="col-1",
+                workspace_id="col-1",
                 tool_call_id="call-1",
             ),
             request,
@@ -240,11 +232,10 @@ def test_distinct_experiments_form_one_reading_question_without_rewriting_them(
         assert selection.source_texts == (
             ("abstract", reading[1][original.document_id, "abstract"]),
         )
-        assert selection.limitation
     assert len(requests) == 1
     assert (
         client.consume_last_trace()["prompt_version"]
-        == "objective_question_formation.v2"
+        == "objective_question_formation.v3"
     )
 
 
@@ -358,12 +349,12 @@ def test_prompt_treats_research_interest_as_scope_not_permission_to_change_topic
     assert '"proposals": []' in prompt
 
 
-def test_prompt_scopes_limitations_to_observed_comparisons(reading, proposal):
+def test_prompt_uses_map_limitations_without_model_limitation_field(reading, proposal):
     client, requests = model_client(proposal)
     form(reading, client)
     prompt = " ".join(requests[0]["messages"][0]["content"].split())
-    assert "Scope each limitation to the inspected comparison" in prompt
-    assert "missing context is an open check, not a paper-wide verdict" in prompt
+    assert "Paper Map limitations are supplied by the backend" in prompt
+    assert "Do not invent a separate limitation field" in prompt
     assert "within-series contrasts" in prompt
     assert "C cannot by itself establish an isolated power effect" not in prompt
 
@@ -463,3 +454,20 @@ def test_budget_disables_sdk_retries(reading, proposal):
     form(reading, client, request_timeout_s=20)
     assert options == [{"timeout": 20, "max_retries": 0}]
     assert len(requests) == 1
+
+
+def test_candidate_provenance_binds_paper_relationships_without_map_diagnostics(reading, proposal):
+    maps, _ = reading
+    for paper, paper_map in zip(proposal["proposals"][0]["papers"], maps):
+        relationship = paper_map.studies[0].relationships[0]
+        paper["relationship_ids"] = [relationship.relationship_id]
+    client, _ = model_client(proposal)
+    result = form(reading, client)
+    objective = result.candidates[0].objective
+    expected_relationships = tuple(
+        paper_map.studies[0].relationships[0].relationship_id for paper_map in maps
+    )
+    assert objective.source_relationship_ids == expected_relationships
+    assert objective.seed_document_ids == ("A", "B", "C")
+    assert [item["document_id"] for item in objective.reading_sources] == ["A", "B", "C"]
+    assert all("map_limitations" not in item for item in objective.reading_sources)

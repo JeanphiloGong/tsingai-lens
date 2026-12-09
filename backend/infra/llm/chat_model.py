@@ -10,24 +10,14 @@ import os
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from math import isfinite
-from typing import Any, Callable, Mapping
+from typing import Any, Awaitable, Callable, Mapping
 
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, AsyncOpenAI
 
-from application.chat.capabilities import ToolSpec
-from application.chat.context_builder import ChatContextBuilder, ChatModelContext
-from application.chat.model import (
-    CHAT_TITLE_SYSTEM_PROMPT,
-    RESEARCH_AGENT_PROMPT_VERSION,
-    RESEARCH_AGENT_SYSTEM_PROMPT,
-    RESEARCH_COMPACTION_SYSTEM_PROMPT,
-    ModelResponseError,
-    ModelToolCall,
-    ModelTurn,
-    ModelUsage,
-)
-from domain.chat import ToolRisk
-from infra.llm.usage import record_llm_completion, record_llm_prompt_version
+from agent_core.tools.registry import ToolSpec
+from agent_core.context.builder import ChatContextBuilder, ChatModelContext
+from agent_core.runtime.model import ModelResponseError, ModelToolCall, ModelTurn, ModelUsage
+from infra.llm.usage import record_llm_completion
 
 logger = logging.getLogger(__name__)
 
@@ -63,35 +53,56 @@ class OpenAIChatModel:
     async def aclose(self) -> None:
         await self.client.close()
 
-    async def generate_title(self, *, question: str, answer: str) -> str:
-        completion = await self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": CHAT_TITLE_SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps({
-                    "question": question[:4000], "answer": answer[:2000],
-                }, ensure_ascii=False)},
+    async def complete_text(
+        self,
+        *,
+        system_prompt: str,
+        user_input: str,
+        max_output_tokens: int,
+        response_format: dict[str, str] | None = None,
+    ) -> str:
+        request: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_input},
             ],
-            max_completion_tokens=1024,
-            timeout=min(45.0, self.request_timeout) if self.request_timeout is not None else 45.0,
+            "max_completion_tokens": max_output_tokens,
+            "timeout": min(45.0, self.request_timeout)
+            if self.request_timeout is not None
+            else 45.0,
+        }
+        if response_format is not None:
+            request["response_format"] = response_format
+        completion = await self.client.chat.completions.create(
+            **request,
         )
         record_llm_completion(completion, requested_model=self.model)
-        choice = completion.choices[0]
-        title = (choice.message.content or "").strip()
-        if (choice.finish_reason != "stop" or choice.message.tool_calls
-                or not title or len(title) > 60
-                or any(char in title for char in "\x00\r\n<>")):
-            raise ValueError("model returned an invalid conversation title")
-        return title
+        return (completion.choices[0].message.content or "").strip()
+
+    async def respond_json(
+        self,
+        *,
+        system_prompt: str,
+        user_input: str,
+        max_output_tokens: int,
+    ) -> str:
+        return await self.complete_text(
+            system_prompt=system_prompt,
+            user_input=user_input,
+            max_output_tokens=max_output_tokens,
+            response_format={"type": "json_object"},
+        )
 
     async def respond(
         self,
         *,
         context: ChatModelContext,
         tool_specs: tuple[ToolSpec, ...],
-        text_delta_callback: Callable[[str], None] | None = None,
+        text_delta_callback: Callable[[str], Awaitable[None] | None] | None = None,
         timeout_seconds: float | None = None,
         max_output_tokens: int = 16_384,
+        system_prompt: str = "",
     ) -> ModelTurn:
         timeout = timeout_seconds
         if self.request_timeout is not None:
@@ -101,10 +112,7 @@ class OpenAIChatModel:
             "temperature": 0.2,
             "timeout": timeout,
             "max_completion_tokens": max_output_tokens,
-            "messages": context.provider_messages(
-                RESEARCH_COMPACTION_SYSTEM_PROMPT if context.compacting else
-                RESEARCH_AGENT_SYSTEM_PROMPT
-            ),
+            "messages": context.provider_messages(system_prompt),
         }
         if self.reasoning_effort is not None:
             request["reasoning_effort"] = self.reasoning_effort
@@ -116,7 +124,7 @@ class OpenAIChatModel:
             request.update(
                 tools=[spec.model_schema() for spec in tool_specs],
                 tool_choice="required" if context.require_tool_call else "auto",
-                parallel_tool_calls=all(spec.risk is ToolRisk.READ for spec in tool_specs),
+                parallel_tool_calls=False,
             )
         request_tokens = ChatContextBuilder.estimate_tokens({
             "messages": request["messages"], "tools": request.get("tools", []),
@@ -136,7 +144,7 @@ class OpenAIChatModel:
             session_id = context.model_call_session_id or next(
                 (message.session_id for message in context.messages), ""
             )
-            if not session_id:
+            if not session_id and not context.model_call_work_item_id:
                 raise ModelResponseError(
                     "The model call has no conversation identity.",
                     reason="model_call_identity_missing",
@@ -144,7 +152,8 @@ class OpenAIChatModel:
                 )
             request_snapshot = _json_snapshot(provider_request)
             call_id = await observer.start(
-                session_id=session_id,
+                session_id=session_id or None,
+                work_item_id=context.model_call_work_item_id,
                 trigger_message_id=context.active_user_message_id,
                 response_message_id=context.model_call_response_message_id,
                 purpose=context.model_call_purpose,
@@ -183,7 +192,10 @@ class OpenAIChatModel:
             try:
                 chunks = await self.client.chat.completions.create(**provider_request)
                 try:
-                    turn = await self._stream_turn(chunks, text_delta_callback)
+                    turn = await self._stream_turn(
+                        chunks,
+                        text_delta_callback,
+                    )
                     usage = turn.usage
                 finally:
                     await chunks.close()
@@ -212,9 +224,6 @@ class OpenAIChatModel:
         usage = None
         try:
             completion = await self.client.chat.completions.create(**provider_request)
-            record_llm_prompt_version(
-                "research_agent", RESEARCH_AGENT_PROMPT_VERSION,
-            )
             record_llm_completion(completion, requested_model=self.model)
             usage = _model_usage(getattr(completion, "usage", None))
             choices = getattr(completion, "choices", None)
@@ -313,7 +322,7 @@ class OpenAIChatModel:
     async def _stream_turn(
         self,
         chunks: Any,
-        text_delta_callback: Callable[[str], None],
+        text_delta_callback: Callable[[str], Awaitable[None] | None],
     ) -> ModelTurn:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
@@ -352,7 +361,9 @@ class OpenAIChatModel:
                 content = str(getattr(delta, "content", None) or "")
                 if content:
                     content_parts.append(content)
-                    text_delta_callback(content)
+                    sent = text_delta_callback(content)
+                    if sent is not None:
+                        await sent
                 reasoning = str(
                     getattr(delta, "reasoning_content", None)
                     or getattr(delta, "reasoning", None)
@@ -392,9 +403,6 @@ class OpenAIChatModel:
         except APIError as exc:
             raise _provider_failure(exc, partial_content=bool(content_parts), usage=usage) from exc
 
-        record_llm_prompt_version(
-            "research_agent", RESEARCH_AGENT_PROMPT_VERSION,
-        )
         record_llm_completion(last_chunk, requested_model=self.model)
         content = "".join(content_parts).strip()
         if finish_reason == "length":

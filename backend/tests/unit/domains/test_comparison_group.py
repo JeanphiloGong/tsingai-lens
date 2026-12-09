@@ -1,9 +1,9 @@
 
 from dataclasses import replace
-from domain.core.comparison_group import ComparisonGroupMember
+from research.domain.comparison_group import ComparisonGroupMember
 import pytest
 
-from domain.core.comparison_group import ComparisonGroup
+from research.domain.comparison_group import ComparisonGroup
 
 
 def _group(status: str = "conditional") -> ComparisonGroup:

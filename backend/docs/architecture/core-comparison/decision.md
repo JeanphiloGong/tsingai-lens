@@ -5,11 +5,11 @@
 This page records why the old comparison-semantic substrate is no longer a
 Lens v1 product surface.
 
-The maintained rule is:
+The maintained research-results rule is:
 
-`Source -> Objective -> published analysis -> Finding -> ObjectiveEvidence`
+`Source -> PaperExperimentRevision -> ObjectiveExperimentSelection -> ComparisonGroup -> Finding`
 
-The retired comparison rows, comparable results, collection overlays, Evidence
+The retired comparison rows, comparable results, workspace overlays, Evidence
 cards, Materials, and Graph projections cannot become a parallel conclusion
 identity.
 
@@ -18,21 +18,26 @@ identity.
 - Source owns parsed paper content and exact locators.
 - Objective analysis owns scientific comparison and uncertainty.
 - Finding owns the published conclusion.
-- ObjectiveEvidence owns versioned support and Source traceback.
+- PaperExperiment owns versioned SourceReference support and Source traceback.
+- Evidence is a read projection over those SourceReferences, not a separate
+  Work Item result stage.
 - Legacy comparison records are removed rather than retained as a second
   persistence model.
 
 ## Current Scientific Objects
 
-- `ObjectiveEvidence` records one versioned, Source-grounded fact relevant to
-  a confirmed research question.
+- `PaperExperimentRevision` records one versioned, Source-grounded experiment
+  reported by a paper and can be reused by multiple Objectives.
+- `ObjectiveExperimentSelection` records the outcome and measurements or
+  comparisons chosen for one Objective analysis version.
+- `ComparisonGroup` records cross-experiment comparability and limitations.
 - `ScientificComparison` records a grounded within-paper comparison and its
   limits as a shared value inside Source observations and formal Evidence.
 - `Finding` records the published cross-paper conclusion and its uncertainty.
 
-Published Finding and ObjectiveEvidence records are the evaluation and export
-inputs. They do not depend on a comparison row, comparable result, collection
-overlay, or material-first reassessment policy.
+Published Finding, Selection, ComparisonGroup, and PaperExperiment records are
+the evaluation and export inputs. They do not depend on a comparison row,
+comparable result, workspace overlay, or material-first reassessment policy.
 
 ## Ownership Rules
 

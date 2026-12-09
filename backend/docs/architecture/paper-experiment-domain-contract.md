@@ -16,7 +16,7 @@ prepared Source
 ```
 
 `PaperExperiment` is reusable paper state. It is not owned by an Objective or
-Collection. An Objective selects experiment content through
+Workspace. An Objective selects experiment content through
 `ObjectiveExperimentSelection`.
 
 One Document may contain multiple independent `PaperExperiment` identities. A
@@ -85,12 +85,12 @@ preserve its scientific content; changed or reduced content requires renewed
 review. The review digest binds the current Source fingerprint and scientific
 payload and canonical Source content, not an Objective analysis version.
 
-Agent Finding inspection preserves the complete Finding and returns only as
-many complete Evidence records as fit the escaped tool-message token budget.
-Continue with `next_evidence_offset` to review the rest. If a complete Finding,
-its reviews, or a single Evidence record cannot fit, inspection returns
-`finding_read_exceeds_budget` without an oversized observation or a false
-claim of complete review; the exact record remains accessible in the workspace.
+Finding synthesis reads fixed ObjectiveExperimentSelections and ComparisonGroups.
+It follows each selection to the PaperExperiment revision and its
+SourceReferences. There is no separate Finding review or retired objective-scoped evidence
+inspection capability. If a selection lacks enough source-grounded context, the
+Research result records an explicit limitation or abstention and leaves the
+experiment revision available for later rereading.
 
 Complete canonical Source reads remain usable across user turns in the same
 session. Before accepting a proposal, the capability compares every cited
@@ -130,7 +130,7 @@ The provider returns content only. Its Draft may use local
 `variant_key`, `test_key`, `measurement_key`, and `comparison_key` values to
 refer to records within that one response. It must not return formal
 `experiment_id`, component/database `id` values, `experiment_version`,
-`collection_id`, `objective_id`, any final `measurement_id`/`result_id`/
+`workspace_id`, `objective_id`, any final `measurement_id`/`result_id`/
 `comparison_id` (including plural ID lists or other formal `*_id` fields),
 source-reference records, or
 `identity_status`/`binding_status`/`relation_status`.
@@ -347,23 +347,11 @@ experiments, and omitted conflicts without weakening the contract.
 
 ## HTTP compatibility matrix
 
-The experiment migration is an internal replacement of the scientific state
-behind the existing Objective endpoints. Until a separately approved API
-change is documented, the following are frozen:
-
-| Surface | Rule during V0--V9 |
-| :--- | :--- |
-| Existing path and method | Keep the same path, HTTP method, operation identity, and authentication dependency. |
-| Existing request | Keep parameter names, required/optional status, validation limits, and task-control semantics. |
-| Existing response | Keep the fields and meanings consumed by current clients; a query projection may obtain them from the new records. |
-| Internal application/repository calls | May change to pass experiment revisions, selections, or groups; these are not public HTTP parameters. |
-| New experiment detail/export capability | Add a new route and schema; do not overload an existing request or silently change its response. |
-
-The implementation check is deliberately mechanical: the migration commits
-must not edit `backend/controllers/` or the existing controller schemas unless
-the chapter explicitly declares an approved API addition, and the final
-checkpoint runs the existing router/schema tests. A database column or domain
-field added for traceability is not by itself an HTTP contract change.
+Research result handoff is exposed through the Work Item Task boundary. A
+Task event stream reports execution progress. After completion, Research Service
+validates the checkpoint and writes a PaperExperiment revision or a downstream
+Selection, ComparisonGroup, or Finding revision. Result reads use the
+experiment-analysis projection documented in the backend API contract.
 
 ## Persistence boundary
 
@@ -372,9 +360,10 @@ multiple `experiment_version` rows. The database primary key is `id`; domain
 keys inside one experiment version use `variant_key`, `test_key`,
 `measurement_key`, and `comparison_key`.
 
-The target persistence tables are introduced incrementally. The old
-`ObjectiveEvidence` path is removed only after the new read/write path and its
-public-contract regression tests are complete.
+The target persistence tables are introduced incrementally. New Work Item
+execution writes PaperExperiment, Selection, ComparisonGroup, and Finding
+identities. Follow-up Plan is deferred. Retired objective-scoped evidence is no longer a supported runtime
+record, Work Item stage, or PaperExperiment handoff target.
 
 ## Checkpoint rule
 

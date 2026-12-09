@@ -14,12 +14,6 @@ LOG_DIR = DATA_DIR / "logs"
 ENV_FILE_PATH = ROOT_DIR / ".env"
 load_dotenv(dotenv_path=ENV_FILE_PATH)
 
-# Storage paths
-DOCUMENTS_DIR = DATA_DIR / "documents"
-IMAGES_DIR = DATA_DIR / "images"
-INDEX_FILE = DOCUMENTS_DIR / "index.json"
-GRAPH_STORE_FILE = DATA_DIR / "graph_store.json"
-
 # LLM configuration (may be adjusted manually when needed)
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1")
 LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4o-mini")

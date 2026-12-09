@@ -1,0 +1,525 @@
+from __future__ import annotations
+
+from workspace.repositories.workspace_repository import StoredWorkspace
+
+import asyncio
+
+import logging
+from asyncio import to_thread
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from document.application.profile_extraction import DOCUMENT_PROFILE_PROMPT_VERSION, DocumentProfileModelOutput, DocumentProfileExtractor
+from workspace.application import workspace_service
+from document.domain.profile import (
+    DocumentProfile,
+    summarize_document_profile_workspace,
+)
+from document.domain.source import SourceBlock, SourceDocument
+from exceptions import ResourceConflictException, ResourceNotFoundException
+
+logger = logging.getLogger(__name__)
+
+
+_TITLE_FIELD_CANDIDATES = (
+    "parsed_title",
+    "document_title",
+    "paper_title",
+    "title",
+)
+
+_SOURCE_FILENAME_FIELD_CANDIDATES = (
+    "source_filename",
+    "filename",
+)
+
+_SOURCE_PATH_FIELD_CANDIDATES = (
+    "source_path",
+    "source_file",
+    "file_path",
+    "filepath",
+    "path",
+    "filename",
+    "file_name",
+    "name",
+)
+
+_PROFILE_HEADINGS_LIMIT = 8
+_PROFILE_LEAD_SECTION_LIMIT = 3
+_PROFILE_LEAD_TEXT_LIMIT = 3000
+_PROFILE_FRONT_MATTER_HEADINGS = (
+    "abstract",
+    "summary",
+    "introduction",
+    "background",
+)
+
+
+class DocumentProfilesNotReadyError(ResourceConflictException):
+    def __init__(self, workspace_id: str) -> None:
+        self.workspace_id = workspace_id
+        super().__init__(
+            "The workspace does not have document profiles yet. Finish preparation first.",
+            data={
+                "code": "document_profiles_not_ready",
+                "workspace_id": workspace_id,
+            },
+        )
+
+
+class DocumentContentNotReadyError(ResourceConflictException):
+    def __init__(self, workspace_id: str) -> None:
+        self.workspace_id = workspace_id
+        super().__init__(
+            "The workspace does not have document content yet. Finish preparation first.",
+            data={"code": "document_content_not_ready", "workspace_id": workspace_id},
+        )
+
+
+class DocumentNotFoundError(ResourceNotFoundException):
+    def __init__(self, workspace_id: str, document_id: str) -> None:
+        self.workspace_id = workspace_id
+        self.document_id = document_id
+        super().__init__(
+            "Document not found in this workspace.",
+            data={
+                "code": "document_not_found",
+                "workspace_id": workspace_id,
+                "document_id": document_id,
+            },
+        )
+
+
+from document.repositories.profile_repository import ProfileRepo
+from document.repositories.source_repository import SourceRepo
+
+async def list_document_profiles(
+    workspace_id: str,
+    offset: int = 0,
+    limit: int = 51,
+    query: str | None = None,
+    doc_type: str | None = None,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    await workspace_service.get_workspace_for_user(workspace_id, user_id)
+    profiles = await ProfileRepo.list_workspace(workspace_id)
+    if not profiles:
+        raise DocumentProfilesNotReadyError(workspace_id)
+    summary = summarize_document_profiles(profiles)
+    normalized_query = (query or "").strip().casefold()
+    normalized_doc_type = (doc_type or "").strip().casefold()
+    matched_profiles = tuple(
+        profile
+        for profile in profiles
+        if (
+            not normalized_query
+            or normalized_query
+            in profile.description.casefold()
+        )
+        and (not normalized_doc_type or profile.doc_type == normalized_doc_type)
+    )
+    items = [
+        asdict(profile)
+        for profile in matched_profiles[offset : offset + limit]
+    ]
+    return {
+        "workspace_id": workspace_id,
+        "total": len(matched_profiles),
+        "count": len(items),
+        "summary": summary,
+        "items": items,
+    }
+
+
+async def get_document_summary(workspace_id: str) -> dict[str, Any]:
+    profiles = await read_document_profiles(workspace_id)
+    return summarize_document_profiles(profiles)
+
+
+async def get_document_profile(
+    workspace_id: str,
+    document_id: str,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    await workspace_service.get_workspace_for_user(workspace_id, user_id)
+    profile = await ProfileRepo.read(workspace_id, document_id)
+    if profile is not None:
+        return asdict(profile)
+    if not await ProfileRepo.list_workspace(workspace_id):
+        raise DocumentProfilesNotReadyError(workspace_id)
+    raise DocumentNotFoundError(workspace_id, document_id)
+
+
+async def get_document_content(
+    workspace_id: str,
+    document_id: str,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    workspace = await workspace_service.get_workspace_for_user(
+        workspace_id, user_id
+    )
+    document = await SourceRepo.read_document(
+        workspace_id,
+        document_id,
+    )
+    if document is None:
+        if not await SourceRepo.has_documents(workspace_id):
+            raise DocumentContentNotReadyError(workspace_id)
+        raise DocumentNotFoundError(workspace_id, document_id)
+
+    file_lookup = _build_workspace_file_lookup(workspace)
+
+    full_text = _document_text(document)
+    block_payload = _build_document_content_blocks(
+        full_text=full_text,
+        blocks=list(document.blocks),
+    )
+    if not full_text and block_payload:
+        full_text = "\n\n".join(
+            block["text"] for block in block_payload if block["text"].strip()
+        ).strip()
+
+    source_filename = _resolve_source_filename(document, file_lookup)
+    title = _resolve_document_title(document, source_filename, file_lookup)
+
+    warnings: list[str] = []
+    if not full_text:
+        warnings.append("missing_document_text")
+    if not block_payload:
+        warnings.append("block_structure_missing")
+
+    return {
+        "workspace_id": workspace_id,
+        "document_id": document_id,
+        "title": title,
+        "source_filename": source_filename,
+        "content_text": full_text,
+        "blocks": block_payload,
+        "warnings": warnings,
+    }
+
+
+async def read_document_profiles(
+    workspace_id: str,
+    document_ids: tuple[str, ...] | None = None,
+) -> tuple[DocumentProfile, ...]:
+    await workspace_service.get_workspace(workspace_id)
+
+    profiles = await ProfileRepo.list_workspace(
+        workspace_id,
+        document_ids,
+    )
+
+    if profiles:
+        return profiles
+    raise DocumentProfilesNotReadyError(workspace_id)
+
+
+async def build_document_profile(
+    workspace_id: str,
+    document_id: str,
+    *,
+    source_fingerprint: str,
+    profile_fingerprint: str,
+    extractor: DocumentProfileExtractor,
+) -> DocumentProfile:
+    workspace = await workspace_service.get_workspace(workspace_id)
+    document = await SourceRepo.read_document(
+        workspace_id,
+        document_id,
+    )
+    if document is None:
+        exc = FileNotFoundError(
+            f"source artifacts not ready: {workspace_id}/{document_id}"
+        )
+        raise DocumentProfilesNotReadyError(workspace_id) from exc
+    file_lookup = _build_workspace_file_lookup(workspace)
+    logger.info(
+        "Document profile build started workspace_id=%s document_id=%s block_count=%s",
+        workspace_id,
+        document_id,
+        len(document.blocks),
+    )
+    profile_task = asyncio.create_task(
+        to_thread(
+            _profile_document,
+            workspace_id=workspace_id,
+            document=document,
+            file_lookup=file_lookup,
+            extractor=extractor,
+        )
+    )
+    try:
+        output = await asyncio.shield(profile_task)
+    except asyncio.CancelledError:
+        await asyncio.gather(profile_task, return_exceptions=True)
+        raise
+    profile = DocumentProfile(
+        document_id=document_id,
+        doc_type=output.doc_type,
+        description=output.description,
+        source_fingerprint=source_fingerprint,
+        profile_version=DOCUMENT_PROFILE_PROMPT_VERSION,
+        profile_fingerprint=profile_fingerprint,
+        generated_at=datetime.now(timezone.utc).isoformat(),
+    )
+    logger.info(
+        "Document profile build finished workspace_id=%s document_id=%s doc_type=%s",
+        workspace_id,
+        document_id,
+        profile.doc_type,
+    )
+    return profile
+
+
+def _document_text(document: SourceDocument) -> str:
+    return (document.text or "").strip() or "\n\n".join(
+        unit.text.strip()
+        for unit in document.text_units
+        if unit.text and unit.text.strip()
+    )
+
+
+def _profile_document(
+    workspace_id: str,
+    document: SourceDocument,
+    file_lookup: dict[str, Any],
+    extractor: DocumentProfileExtractor,
+) -> DocumentProfileModelOutput:
+    source_filename = _resolve_source_filename(document, file_lookup)
+    title = _resolve_document_title(
+        document=document,
+        source_filename=source_filename,
+        file_lookup=file_lookup,
+    )
+    profile_payload = _build_document_profile_payload(
+        title=title,
+        source_filename=source_filename,
+        full_text=_document_text(document),
+        blocks=list(document.blocks),
+    )
+    if _document_profile_payload_is_insufficient(profile_payload):
+        return DocumentProfileModelOutput(
+            doc_type="uncertain",
+            description="The available Source has insufficient text to identify the paper’s purpose.",
+        )
+    return extractor.extract_document_profile(profile_payload)
+
+
+def _build_document_profile_payload(
+    *,
+    title: str | None,
+    source_filename: str | None,
+    full_text: str,
+    blocks: list[SourceBlock],
+) -> dict[str, Any]:
+    return {
+        "title": title,
+        "source_filename": source_filename,
+        "abstract_or_lead_text": _select_document_profile_lead_text(
+            blocks,
+            full_text,
+        ),
+        "headings": _collect_document_profile_headings(blocks),
+    }
+
+
+def _document_profile_payload_is_insufficient(
+    payload: dict[str, Any],
+) -> bool:
+    return payload["abstract_or_lead_text"] is None and not payload["headings"]
+
+
+def _collect_document_profile_headings(
+    blocks: list[SourceBlock],
+) -> list[str]:
+    headings: list[str] = []
+    seen: set[str] = set()
+    for block in _ordered_profile_blocks(blocks):
+        if block.block_type != "heading":
+            continue
+        heading = block.text.strip() or None
+        if heading is None:
+            continue
+        normalized_heading = heading.casefold()
+        if normalized_heading in seen:
+            continue
+        seen.add(normalized_heading)
+        headings.append(heading)
+        if len(headings) >= _PROFILE_HEADINGS_LIMIT:
+            break
+    return headings
+
+
+def _select_document_profile_lead_text(
+    blocks: list[SourceBlock],
+    full_text: str,
+) -> str | None:
+    ordered_blocks = _ordered_profile_blocks(blocks)
+    for block in ordered_blocks:
+        if block.block_type in {"heading", "title"}:
+            continue
+        heading_path = block.heading_path or ""
+        block_text = block.text.strip() or None
+        if block_text is None:
+            continue
+        if any(
+            marker in heading_path.casefold()
+            for marker in _PROFILE_FRONT_MATTER_HEADINGS
+        ):
+            return block_text[:_PROFILE_LEAD_TEXT_LIMIT]
+
+    lead_chunks: list[str] = []
+    total_length = 0
+    for block in ordered_blocks:
+        if block.block_type in {"heading", "title"}:
+            continue
+        block_text = block.text.strip() or None
+        if block_text is None:
+            continue
+        lead_chunks.append(block_text)
+        total_length += len(block_text)
+        if (
+            len(lead_chunks) >= _PROFILE_LEAD_SECTION_LIMIT
+            or total_length >= _PROFILE_LEAD_TEXT_LIMIT
+        ):
+            break
+
+    if lead_chunks:
+        return "\n\n".join(lead_chunks)[:_PROFILE_LEAD_TEXT_LIMIT]
+
+    normalized_full_text = full_text.strip() or None
+    if normalized_full_text is None:
+        return None
+    return normalized_full_text[:_PROFILE_LEAD_TEXT_LIMIT]
+
+
+def _ordered_profile_blocks(
+    blocks: list[SourceBlock],
+) -> list[SourceBlock]:
+    return sorted(blocks, key=lambda block: block.block_order)
+
+
+def summarize_document_profiles(
+    profiles: tuple[DocumentProfile, ...],
+) -> dict[str, Any]:
+    summary = summarize_document_profile_workspace(profiles)
+    return {
+        "total_documents": summary.total_documents,
+        "by_doc_type": dict(summary.by_doc_type),
+        "warnings": list(summary.warnings),
+        "technical_failure_count": summary.technical_failure_count,
+    }
+
+
+def _build_document_content_blocks(
+    full_text: str,
+    blocks: list[SourceBlock],
+) -> list[dict[str, Any]]:
+    ordered_blocks = _ordered_profile_blocks(blocks)
+    payload: list[dict[str, Any]] = []
+
+    for index, block in enumerate(ordered_blocks, start=1):
+        block_text = block.text.strip()
+        if not block_text:
+            continue
+
+        payload.append(
+            {
+                "block_id": block.block_id or f"block_{index}",
+                "block_type": block.block_type,
+                "heading_path": block.heading_path,
+                "heading_level": block.heading_level or 0,
+                "order": block.block_order,
+                "text": block_text,
+                "text_unit_ids": list(block.text_unit_ids),
+                "page": block.page,
+            }
+        )
+
+    if payload:
+        return payload
+
+    if full_text.strip():
+        return [
+            {
+                "block_id": "document_body",
+                "block_type": "full_text",
+                "heading_path": None,
+                "heading_level": 0,
+                "order": 1,
+                "text": full_text,
+                "text_unit_ids": [],
+                "page": None,
+            }
+        ]
+    return []
+
+
+def _build_workspace_file_lookup(
+    workspace: StoredWorkspace,
+) -> dict[str, Any]:
+    stored_to_source: dict[str, str] = {}
+    resolved_sources: list[str] = []
+    for record in workspace.documents:
+        original = (record.document.filename or "").strip() or None
+        stored = (record.storage_key or "").strip() or None
+        if original:
+            resolved_sources.append(original)
+        if original and stored:
+            stored_to_source[stored] = original
+
+    single_source_filename = resolved_sources[0] if len(resolved_sources) == 1 else None
+
+    return {
+        "stored_to_source": stored_to_source,
+        "source_filenames": set(resolved_sources),
+        "single_source_filename": single_source_filename,
+    }
+
+
+def _resolve_document_title(
+    document: SourceDocument,
+    source_filename: str | None,
+    file_lookup: dict[str, Any],
+) -> str | None:
+    for key in _TITLE_FIELD_CANDIDATES:
+        candidate = (document.title or "").strip() or None if key == "title" else None
+        candidate = candidate or (document.metadata.get(key) or "").strip() or None
+        if candidate is None or candidate == document.document_id:
+            continue
+        if source_filename and candidate == source_filename:
+            continue
+        if candidate in file_lookup["stored_to_source"]:
+            continue
+        if candidate in file_lookup["source_filenames"]:
+            continue
+        return candidate
+    return None
+
+
+def _resolve_source_filename(
+    document: SourceDocument,
+    file_lookup: dict[str, Any],
+) -> str | None:
+    stored_to_source = file_lookup["stored_to_source"]
+
+    for key in (
+        *_SOURCE_FILENAME_FIELD_CANDIDATES,
+        *_SOURCE_PATH_FIELD_CANDIDATES,
+    ):
+        candidate = (document.metadata.get(key) or "").strip() or None
+        filename = Path(candidate).name if candidate else None
+        if filename and filename != document.document_id:
+            return stored_to_source.get(filename, filename)
+
+    title_value = (document.title or "").strip() or None
+    if title_value and title_value in stored_to_source:
+        return stored_to_source[title_value]
+
+    return file_lookup["single_source_filename"]

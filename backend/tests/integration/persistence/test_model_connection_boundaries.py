@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from infra.persistence.postgres.models.model_connection import ModelConnectionORM
-from repositories.model_connection_repository import (
+from model_connections.repositories.model_connection_repository import (
     ModelConnectionRepository,
 )
 

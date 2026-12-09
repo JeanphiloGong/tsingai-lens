@@ -2,92 +2,98 @@
 
 ## Purpose
 
-This document records the implemented backend domain boundaries. Code follows
-the research process rather than a collection-wide technical build graph.
+This document records the maintained backend boundaries. Code follows the
+research process rather than a workspace-wide technical build graph.
 
-## Domain Map
+## Domain map
 
 ### Source
 
-Owns Collection membership and one paper's preparation:
+Owns Workspace membership and one paper's preparation:
 
-- create, read, and delete Collections;
+- create, read, and delete Workspaces;
 - upload and list current Documents;
 - prepare one Document into Source, Profile, and Paper Map;
-- expose per-document Pipeline Run status and failure;
+- expose per-document preparation status and failure;
 - provide exact Source content for verification.
 
-### Core
+### Research
 
-Owns scientific records and decisions:
+Owns Work Items and scientific records:
 
-- document triage and Paper Map construction;
-- Objective discovery from an explicit ready-paper selection;
-- Objective confirmation and versioned analysis;
-- per-paper framing, Source routing, extraction, and experiment binding;
-- grounded Evidence, comparability, and cross-paper Findings.
+- admit a fixed document scope and create a Work Item timeline;
+- run Discovery and materialize Research Objectives;
+- reconstruct source-grounded PaperExperiment revisions;
+- select experiment outcomes and form ComparisonGroups;
+- synthesize Findings or explicit scientific abstentions;
+- expose the published Finding graph. Follow-up Plan revisions are a deferred
+  optional branch and are not part of the current runtime.
 
-Paper Maps are scope/navigation artifacts. Only Objective analysis may publish
-Evidence and Findings.
+SourceReference is provenance attached to the scientific record that uses it.
+It is not an independent Objective-stage record.
 
-### Chat
+### Agent Runtime
 
-Owns Research Agent sessions, ordered messages, typed capability calls,
-structured results, and exact approval decisions. It reads and invokes Source
-or Core application services; it does not persist another scientific model.
+Owns Task execution, Operations, ModelCalls, checkpoints, tool results, and
+streaming events. Conversation Agent and Research Agent use separate
+registries. Agent Runtime does not decide whether a scientific result is
+accepted.
 
-### Goal
+### Conversation
 
-Owns initial research brief intake and Objective-scoped experiment plans. Intake
-may create an empty Collection, but it does not manufacture evidence.
+Owns user-visible message paths and the Conversation Agent composition. A Work
+Item timeline may use a Conversation for user messages, while Research Task
+assistant output remains tied to its Task and Work Item identity.
 
-### Derived views
-
-Frontend comparison and Evidence Map routes read published Objective Findings
-and Evidence. They are projections, not alternate conclusion identities.
-
-## Package Shape
+## Package shape
 
 ```text
-controllers/
-  source/       Collection, Document, preparation command, Source reference
-  core/         Document reads, Objectives, Findings, Evidence, review
-  chat/         Research Agent sessions and approval
-  goal/         intake and experiment plans
-
-application/
-  source/       current Document preparation and Source use cases
-  core/         scientific interpretation and Objective analysis
-  chat/         Agent loop and capability handlers
-  goal/         research brief and plan use cases
-
-domain/
-  pipeline.py   Pipeline Run and node execution state
-  source/       Collection, Document, Source
-  core/         Profile, Paper Map, Objective, Evidence, Finding
-  chat/         trajectory and approval records
-
+http_api/       shared HTTP authentication, responses, and exception handling
+document/
+  controllers/  Document, preparation, and Source reference routes
+  application/  preparation and Source orchestration
+workspace/
+  controllers/  Workspace routes
+  application/  Workspace lifecycle
+research/
+  controllers/  Objective, Work Item, and PaperExperiment HTTP boundaries
+  application/  Discovery, task handoff, result validation
+  discovery/    Paper Maps and candidate formation
+  agent/        Research Agent registry and capabilities
+  repositories/ Work Item and research associations
+conversation/
+  controllers/  Conversation and feedback routes
+  agent/        Conversation Agent registry and capabilities
+model_connections/
+  controllers/  Provider connection and assignment routes
+  application/  Configuration and connectivity operations
+  repositories/ Provider configuration persistence
+agent_training_data/
+  controllers/  SFT candidate and export routes
+  repositories/ Training-data persistence
+agent_core/     shared Agent Runtime, Task, Operation, checkpoint, and events
 infra/
-  source/       parsers and Source infrastructure
-  persistence/  PostgreSQL connections, ORM tables, transactions and file storage
+  persistence/  PostgreSQL connections, ORM tables, transactions, file storage
 ```
 
-## Boundary Rules
+## Boundary rules
 
-- Controllers call owning application services; they do not assemble scientific
+- Controllers translate HTTP input and output. They do not assemble scientific
   state from repository internals.
-- Collection groups Documents but does not own preparation readiness.
-- Document preparation performs no Objective-specific Evidence extraction.
-- Objective discovery and analysis accept explicit ready `document_ids`.
-- Analysis freezes preparation fingerprints and rejects stale inputs.
-- Agent writes stop for exact user approval and then call the same application
-  service as the HTTP flow.
+- Workspace groups Documents but does not own scientific conclusions.
+- Document preparation produces structural Source, Profile, and Paper Map data.
+- Discovery and Research Tasks may inspect only Documents in the Work Item scope.
+- A model proposes facts and judgments. Research Service owns identity,
+  provenance, validation, persistence, and stage transitions.
+- A Task completion event does not itself publish a Research revision.
 - Technical retry state remains separate from scientific absence or uncertainty.
-- Do not add compatibility shims or generic service layers.
+- No retired objective-scoped evidence API, repository, capability, or
+  compatibility read path remains in the runtime.
 
-## Related Docs
+## Related docs
 
 - [`overview.md`](overview.md)
 - [`persistence-model.md`](persistence-model.md)
 - [`goal-core-source-layering.md`](goal-core-source-layering.md)
 - [`../specs/api.md`](../specs/api.md)
+- [`../specs/research-work-item/README.md`](../specs/research-work-item/README.md)

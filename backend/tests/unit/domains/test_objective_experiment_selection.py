@@ -1,6 +1,6 @@
 import pytest
 
-from domain.core.objective_experiment_selection import ObjectiveExperimentSelection
+from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 
 
 def test_selection_keeps_fixed_version_and_explicit_result_keys() -> None:

@@ -1,1 +1,0 @@
-"""Confirmed ResearchObjective analysis responsibilities."""

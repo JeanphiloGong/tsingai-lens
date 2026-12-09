@@ -10,7 +10,7 @@ from infra.execution_stats import ExecutionStats, ModelUsage, TokenUsage
 
 
 class LLMUsageCollector:
-    """Collect provider-reported usage for one pipeline node or analysis run."""
+    """Collect provider-reported usage for one model operation or analysis run."""
 
     def __init__(self) -> None:
         self._lock = Lock()

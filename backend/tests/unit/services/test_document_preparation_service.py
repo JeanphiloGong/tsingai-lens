@@ -1,11 +1,9 @@
 import pytest
-from application.core.document_profiles.extraction import (
+from document.application.profile_extraction import (
     DOCUMENT_PROFILE_PROMPT_VERSION,
 )
-from application.source import (
-    reference_extraction_service as source_reference_extraction_service,
-)
-from application.source.document_preparation_service import (
+from document.application import references as source_reference_extraction_service
+from document.application.preparation_runner import (
     DOCUMENT_ANALYSIS_VERSION,
     profile_fingerprint,
     source_fingerprint,

@@ -1,0 +1,360 @@
+"""Serve and package original paper files for reproducible review."""
+
+from __future__ import annotations
+
+from infra.persistence.file import object_store as object_store_module
+
+from workspace.repositories.workspace_repository import StoredDocument
+
+import asyncio
+import json
+from pathlib import Path, PurePosixPath
+from tempfile import SpooledTemporaryFile
+from typing import Any
+from zipfile import ZIP_STORED, ZipFile
+
+from exceptions import (
+    RequestInvalidException,
+    ResourceConflictException,
+    ResourceNotFoundException,
+)
+from infra.persistence.object_store import ObjectStore
+
+_SOURCE_ARCHIVE_MAX_MIB = 256
+_SOURCE_ARCHIVE_MAX_BYTES = _SOURCE_ARCHIVE_MAX_MIB * 1024 * 1024
+
+
+class DocumentSourceUnavailableError(ResourceConflictException):
+    """Raised when a document exists but its original source is unavailable."""
+
+    def __init__(
+        self,
+        workspace_id: str,
+        document_id: str,
+        *,
+        code: str = "document_source_unavailable",
+        message: str = "The original source file is not available for this document.",
+    ) -> None:
+        self.workspace_id = workspace_id
+        self.document_id = document_id
+        super().__init__(
+            message,
+            data={
+                "code": code,
+                "workspace_id": workspace_id,
+                "document_id": document_id,
+            },
+        )
+
+
+class WorkspaceSourceArchiveError(ResourceConflictException):
+    """Raised when selected original files cannot form a safe archive."""
+
+    def __init__(
+        self,
+        workspace_id: str,
+        *,
+        code: str,
+        message: str,
+        document_id: str | None = None,
+    ) -> None:
+        self.workspace_id = workspace_id
+        self.document_id = document_id
+        super().__init__(
+            message,
+            data={
+                "code": code,
+                "workspace_id": workspace_id,
+                "document_id": document_id,
+            },
+        )
+
+
+from workspace.application import workspace_service
+
+
+async def build_source_archive(
+    workspace_id: str,
+    document_ids: list[str],
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    """Build a bounded ZIP of original uploads for failure reproduction."""
+    object_store = object_store_module.Store
+
+    normalized_document_ids = document_ids
+    if not normalized_document_ids or any(
+        not document_id for document_id in normalized_document_ids
+    ):
+        raise ValueError("source archive requires at least one document_id")
+    if len(normalized_document_ids) > 100:
+        raise ValueError("source archive supports at most 100 document_ids")
+    if len(set(normalized_document_ids)) != len(normalized_document_ids):
+        raise ValueError("source archive document_ids must be unique")
+
+    workspace = await workspace_service.get_workspace_for_user(
+        workspace_id, user_id
+    )
+    records = workspace.documents
+    records_by_document_id = {record.document.document_id: record for record in records}
+    selected_records: list[tuple[str, StoredDocument]] = []
+    for document_id in normalized_document_ids:
+        record = records_by_document_id.get(document_id)
+        if record is None:
+            raise ResourceNotFoundException(
+                "A requested source document does not exist in this workspace.",
+                data={
+                    "code": "workspace_source_document_not_found",
+                    "workspace_id": workspace_id,
+                    "document_id": document_id,
+                },
+            )
+        selected_records.append((document_id, record))
+
+    selected_size_bytes = sum(
+        max(int(record.document.size_bytes or 0), 0)
+        for _document_id, record in selected_records
+    )
+    if selected_size_bytes > _SOURCE_ARCHIVE_MAX_BYTES:
+        raise RequestInvalidException(
+            f"Selected source files exceed the {_SOURCE_ARCHIVE_MAX_MIB} MiB archive limit.",
+            data={
+                "code": "workspace_source_archive_too_large",
+                "workspace_id": workspace_id,
+            },
+        )
+
+    return await asyncio.to_thread(
+        _write_source_archive,
+        workspace_id,
+        selected_records,
+        object_store=object_store,
+    )
+
+
+async def resolve_document_source_file(
+    workspace_id: str,
+    document_id: str,
+    *,
+    user_id: str,
+    source_filename: str | None = None,
+) -> dict[str, Any]:
+    object_store = object_store_module.Store
+    workspace = await workspace_service.get_workspace_for_user(
+        workspace_id, user_id
+    )
+    document_key = document_id
+    if not document_key:
+        raise DocumentSourceUnavailableError(workspace_id, document_key)
+
+    match_keys = _source_match_keys(document_key, source_filename)
+    document_matches = [
+        record
+        for record in workspace.documents
+        if _source_file_record_matches(record, match_keys)
+    ]
+    if len(document_matches) == 1:
+        return _build_source_file_payload(
+            workspace_id=workspace_id,
+            document_id=document_key,
+            record=document_matches[0],
+            object_store=object_store,
+        )
+    if len(document_matches) > 1:
+        raise DocumentSourceUnavailableError(
+            workspace_id,
+            document_key,
+            code="document_source_ambiguous",
+            message="More than one stored source file matches this document.",
+        )
+    raise ResourceNotFoundException(
+        "Document not found in this workspace.",
+        data={
+            "code": "document_not_found",
+            "workspace_id": workspace_id,
+            "document_id": document_key,
+        },
+    )
+
+
+def _write_source_archive(
+    workspace_id: str,
+    selected_records: list[tuple[str, StoredDocument]],
+    *,
+    object_store: ObjectStore,
+) -> dict[str, Any]:
+    """Verify source bytes and write the archive outside the event loop."""
+
+    archive_file = SpooledTemporaryFile(max_size=16 * 1024 * 1024, mode="w+b")
+    try:
+        manifest_files: list[dict[str, Any]] = []
+        with ZipFile(
+            archive_file,
+            mode="w",
+            compression=ZIP_STORED,
+            allowZip64=True,
+        ) as archive:
+            for position, (document_id, record) in enumerate(
+                selected_records,
+                start=1,
+            ):
+                try:
+                    source = _build_source_file_payload(
+                        workspace_id=workspace_id,
+                        document_id=document_id,
+                        record=record,
+                        object_store=object_store,
+                    )
+                except DocumentSourceUnavailableError as exc:
+                    raise WorkspaceSourceArchiveError(
+                        workspace_id,
+                        code=_source_archive_error_code(exc.data["code"]),
+                        message=exc.message,
+                        document_id=document_id,
+                    ) from exc
+
+                archive_path = (
+                    f"sources/{position:03d}-"
+                    f"{_safe_archive_filename(source['filename'])}"
+                )
+                content = source["content"]
+                archive.writestr(archive_path, content)
+                manifest_files.append(
+                    {
+                        "document_id": document_id,
+                        "archive_path": archive_path,
+                        "filename": source["filename"],
+                        "media_type": source.get("media_type"),
+                        "size_bytes": len(content),
+                        "sha256": record.document.sha256,
+                        "status": record.status,
+                        "created_at": record.created_at,
+                    }
+                )
+
+            archive.writestr(
+                "manifest.json",
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "workspace_id": workspace_id,
+                        "documents": manifest_files,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ).encode("utf-8"),
+            )
+        archive_file.seek(0)
+    except Exception:
+        archive_file.close()
+        raise
+
+    return {
+        "file": archive_file,
+        "filename": _safe_archive_filename(f"workspace-{workspace_id}-sources.zip"),
+    }
+
+
+def _source_file_record_matches(
+    record: StoredDocument,
+    match_keys: set[str],
+) -> bool:
+    candidates = (
+        record.document.document_id,
+        record.document.filename,
+        record.storage_key,
+        Path(record.storage_key or "").name,
+    )
+    return any(_source_match_value(candidate) in match_keys for candidate in candidates)
+
+
+def _source_match_keys(
+    document_id: str,
+    source_filename: str | None,
+) -> set[str]:
+    keys = {
+        _source_match_value(document_id),
+        _source_match_value(source_filename),
+        _source_match_value(Path(source_filename or "").name),
+    }
+    return {key for key in keys if key}
+
+
+def _source_match_value(value: str | None) -> str:
+    return (value or "").strip()
+
+
+def _build_source_file_payload(
+    *,
+    workspace_id: str,
+    document_id: str,
+    record: StoredDocument,
+    object_store: ObjectStore,
+) -> dict[str, Any]:
+    storage_key = record.storage_key
+    expected_sha256 = record.document.sha256
+    if not storage_key or not expected_sha256:
+        raise DocumentSourceUnavailableError(workspace_id, document_id)
+    if not storage_key or not _valid_input_storage_key(workspace_id, storage_key):
+        raise DocumentSourceUnavailableError(
+            workspace_id,
+            document_id,
+            code="document_source_path_invalid",
+            message="The stored source file path is not safe to serve.",
+        )
+    try:
+        content = object_store.read(storage_key, expected_sha256)
+    except FileNotFoundError as exc:
+        raise DocumentSourceUnavailableError(workspace_id, document_id) from exc
+    except ValueError as exc:
+        if str(exc) == "invalid storage key":
+            raise DocumentSourceUnavailableError(
+                workspace_id,
+                document_id,
+                code="document_source_path_invalid",
+                message="The stored source file path is not safe to serve.",
+            ) from exc
+        raise DocumentSourceUnavailableError(
+            workspace_id,
+            document_id,
+            code="document_source_integrity_failed",
+            message="The stored source file failed its integrity check.",
+        ) from exc
+    filename = (
+        record.document.filename or storage_key or Path(storage_key).name
+    )
+    return {
+        "content": content,
+        "filename": filename,
+        "media_type": record.document.media_type,
+        "source_document_id": document_id,
+    }
+
+
+def _valid_input_storage_key(workspace_id: str, storage_key: str) -> bool:
+    parts = str(storage_key).split("/")
+    return len(parts) >= 3 and parts[0] == workspace_id and parts[1] == "input" and all(parts[2:])
+
+
+def _safe_archive_filename(value: str) -> str:
+    filename = PurePosixPath(value.replace("\\", "/")).name
+    filename = "".join(
+        "_" if ord(character) < 32 or character in '<>:"|?*' else character
+        for character in filename
+    ).strip(" .")
+    return filename or "source.bin"
+
+
+def _source_archive_error_code(document_source_code: str) -> str:
+    return {
+        "document_source_path_invalid": "workspace_source_path_invalid",
+        "document_source_integrity_failed": "workspace_source_integrity_failed",
+    }.get(document_source_code, "workspace_source_file_unavailable")
+
+
+__all__ = [
+    "WorkspaceSourceArchiveError",
+    "DocumentSourceUnavailableError",
+    "build_source_archive",
+    "resolve_document_source_file",
+]

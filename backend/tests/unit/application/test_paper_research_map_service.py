@@ -7,24 +7,24 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from application.core.objectives import paper_research_map_service
-from application.core.objectives.discovery.paper_understanding.paper_map_outputs import (
+from research.discovery.application import paper_map_service as paper_research_map_service
+from research.discovery.application.paper_understanding.paper_map_outputs import (
     ExperimentalPaperMapModelOutput,
 )
-from application.core.objectives.discovery.paper_understanding.paper_map_results import (
+from research.discovery.application.paper_understanding.paper_map_results import (
     StructuredPaperResearchMap,
 )
-from application.core.objectives import paper_map_aggregation
-from application.core.objectives import paper_map_extraction
-from domain.core import PaperResearchMap, PaperResearchScope
-from domain.core.research_objective import (
+from research.discovery.application import paper_map_aggregation
+from research.discovery.application import paper_map_extraction
+from research.discovery.domain import PaperResearchMap, PaperResearchScope
+from research.discovery.domain.objective import (
     PaperResearchRelationship,
     PaperResearchSourceRef,
     build_paper_research_relationship,
     build_paper_research_scope,
     build_paper_research_scope_id,
 )
-from domain.source import (
+from document.domain.source import (
     SourceDocument,
     build_source_document_tree,
 )
@@ -243,7 +243,7 @@ def _artifacts(
         blocks=document.blocks,
         tables=document.tables,
         figures=document.figures,
-        collection_id="collection-test",
+        workspace_id="workspace-test",
     )
     return artifacts, tree
 
@@ -291,8 +291,8 @@ def _build_skims(
     *,
     progress: list[dict[str, Any]] | None = None,
 ) -> tuple[PaperResearchMap, ...]:
-    return paper_research_map_service.build_collection_paper_maps(
-        "collection-test",
+    return paper_research_map_service.build_workspace_paper_maps(
+        "workspace-test",
         documents=artifacts,
         profiles_by_document_id={},
         document_trees_by_document_id={artifacts[0].document_id: tree},
@@ -1371,13 +1371,13 @@ def test_broad_microstructure_theme_is_not_retained_as_a_relationship():
             }
         ],
     }
-    from application.core.objectives.discovery.paper_understanding.workflow import (
+    from research.discovery.application.paper_understanding.workflow import (
         PaperResearchMapExtractor,
     )
-    from application.core.objectives.llm.structured_response import (
+    from research.discovery.application.structured_response import (
         StructuredResponseClient,
     )
-    from tests.unit.services.test_domain_model_extractors import _FakeOpenAIClient
+    from tests.support.fake_openai import _FakeOpenAIClient
 
     client = _FakeOpenAIClient(
         json.dumps(
@@ -1679,14 +1679,13 @@ def test_review_skim_retains_author_synthesis_but_discards_cited_studies():
             )
 
     extractor = ReviewExtractor()
-    skim = paper_research_map_service.build_collection_paper_maps(
-        "collection-test",
+    skim = paper_research_map_service.build_workspace_paper_maps(
+        "workspace-test",
         documents=artifacts,
         profiles_by_document_id={
             "paper-1": SimpleNamespace(
                 doc_type="review",
-                profile_warnings=(),
-                confidence=0.95,
+                    description="Review of preheating.",
             )
         },
         document_trees_by_document_id={"paper-1": tree},

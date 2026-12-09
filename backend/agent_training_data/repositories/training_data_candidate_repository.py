@@ -187,6 +187,7 @@ class TrainingDataCandidateRepository:
         completed_to: datetime | None,
         task_families: tuple[str, ...],
         status: str | None,
+        newest_first: bool,
         offset: int,
         limit: int,
     ) -> CandidateQueryPage:
@@ -199,10 +200,11 @@ class TrainingDataCandidateRepository:
             scope = scope.where(TrainingDataCandidateORM.task_family.in_(task_families))
         if status is not None:
             scope = scope.where(TrainingDataCandidateORM.status == status)
+        order = TrainingDataCandidateORM.completed_at
         rows = (
             await db.scalars(
                 scope.order_by(
-                    TrainingDataCandidateORM.completed_at,
+                    order.desc() if newest_first else order.asc(),
                     TrainingDataCandidateORM.candidate_id,
                 )
                 .offset(offset)
@@ -221,6 +223,8 @@ class TrainingDataCandidateRepository:
         completed_from: datetime | None,
         completed_to: datetime | None,
         task_families: tuple[str, ...],
+        status: str | None,
+        candidate_ids: tuple[str, ...],
     ) -> tuple[TrainingDataCandidateORM, ...]:
         statement = select(TrainingDataCandidateORM)
         if completed_from is not None:
@@ -229,6 +233,10 @@ class TrainingDataCandidateRepository:
             statement = statement.where(TrainingDataCandidateORM.completed_at < completed_to)
         if task_families:
             statement = statement.where(TrainingDataCandidateORM.task_family.in_(task_families))
+        if status is not None:
+            statement = statement.where(TrainingDataCandidateORM.status == status)
+        if candidate_ids:
+            statement = statement.where(TrainingDataCandidateORM.candidate_id.in_(candidate_ids))
         rows = await db.scalars(
             statement.order_by(
                 TrainingDataCandidateORM.completed_at,

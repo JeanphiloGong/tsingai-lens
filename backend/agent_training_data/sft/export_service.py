@@ -122,6 +122,8 @@ async def preview_export(
     completed_from: datetime | None,
     completed_to: datetime | None,
     task_families: tuple[str, ...],
+    status: str | None,
+    candidate_ids: tuple[str, ...],
 ) -> ExportPreview:
     async with database.AsyncSessionLocal() as db:
         candidates = await training_data_candidate_repository.list_for_export(
@@ -129,6 +131,8 @@ async def preview_export(
             completed_from=completed_from,
             completed_to=completed_to,
             task_families=task_families,
+            status=status,
+            candidate_ids=candidate_ids,
         )
     rows, _ = _select_rows(candidates)
     counts = dict.fromkeys(SPLITS, 0)
@@ -145,6 +149,8 @@ async def create_export(
     completed_from: datetime | None,
     completed_to: datetime | None,
     task_families: tuple[str, ...],
+    status: str | None,
+    candidate_ids: tuple[str, ...],
 ) -> ExportRunView:
     async with database.AsyncSessionLocal.begin() as db:
         now = datetime.now(UTC)
@@ -153,6 +159,8 @@ async def create_export(
             completed_from=completed_from,
             completed_to=completed_to,
             task_families=task_families,
+            status=status,
+            candidate_ids=candidate_ids,
         )
         rows, excluded = _select_rows(candidates)
         payload = await run_in_threadpool(

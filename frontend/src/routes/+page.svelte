@@ -646,7 +646,7 @@
 					<p>{$t(`home.future.${card.key}.desc`)}</p>
 					<span>{$t('home.openExtension')}</span>
 				</a>
-			{:else}
+			{:else if card.key !== 'dataset'}
 				<article class="future-card">
 					<div class="future-card__icon" aria-hidden="true">{card.icon}</div>
 					<h3>{$t(`home.future.${card.key}.title`)}</h3>

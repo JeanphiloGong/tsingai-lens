@@ -20,14 +20,18 @@ export type SftCandidatePage = {
 	limit: number;
 };
 
+export type SftCandidateStatus = 'ready' | 'excluded' | 'failed';
+
 export type SftExportFilters = {
 	completed_from?: string;
 	completed_to?: string;
 	task_families?: string[];
+	status?: SftCandidateStatus;
+	candidate_ids?: string[];
 };
 
-export type SftCandidateFilters = SftExportFilters & {
-	status?: 'ready' | 'excluded' | 'failed';
+export type SftCandidateFilters = Omit<SftExportFilters, 'candidate_ids'> & {
+	sort?: 'oldest' | 'newest';
 	offset?: number;
 	limit?: number;
 };
@@ -87,6 +91,7 @@ export async function listSftCandidates(
 	if (filters.completed_to) params.set('completed_to', filters.completed_to);
 	for (const taskFamily of filters.task_families ?? []) params.append('task_families', taskFamily);
 	if (filters.status) params.set('status', filters.status);
+	if (filters.sort) params.set('sort', filters.sort);
 	return requestJson(`/sft/candidates?${params.toString()}`) as Promise<SftCandidatePage>;
 }
 
@@ -101,8 +106,12 @@ export async function readSftExportPreview(filters: SftExportFilters): Promise<S
 	if (filters.completed_from) params.set('completed_from', filters.completed_from);
 	if (filters.completed_to) params.set('completed_to', filters.completed_to);
 	for (const family of filters.task_families ?? []) params.append('task_families', family);
+	if (filters.status) params.set('status', filters.status);
+	for (const id of filters.candidate_ids ?? []) params.append('candidate_ids', id);
 	const query = params.toString();
-	return requestJson('/sft/exports/preview' + (query ? '?' + query : '')) as Promise<SftExportPreview>;
+	return requestJson(
+		'/sft/exports/preview' + (query ? '?' + query : '')
+	) as Promise<SftExportPreview>;
 }
 
 export async function createSftExport(filters: SftExportFilters): Promise<SftExport> {

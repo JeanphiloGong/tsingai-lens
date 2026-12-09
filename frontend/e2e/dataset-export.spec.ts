@@ -5,10 +5,21 @@ test('previews filters before freezing an export and downloads only when ready',
 }) => {
 	const origin = process.env.DATASET_TEST_ORIGIN ?? 'http://localhost:4173';
 	const postedFilters: unknown[] = [];
-	const previewFamilies: string[][] = [];
+	const previewScopes: URLSearchParams[] = [];
 	let statusReads = 0;
 	let downloads = 0;
 	let exportFails = false;
+	const candidates = ['candidate-a', 'candidate-b'].map((candidate_id) => ({
+		candidate_id,
+		task_id: 'task-a',
+		output_id: 'output-a',
+		task_family: 'evidence_qa',
+		completed_at: '2026-12-06T00:00:00Z',
+		feedback: [],
+		annotation: { satisfaction: 'positive' },
+		decision: { status: 'eligible' },
+		split: 'train'
+	}));
 	const run = {
 		export_id: 'sft_export_fixture',
 		mode: 'stream',
@@ -32,18 +43,30 @@ test('previews filters before freezing an export and downloads only when ready',
 		route.fulfill(
 			respond({
 				summary: { waiting_count: 1, processed_count: 3, failed_count: 0, exportable_count: 3 },
-				items: [],
-				total_count: 0,
+				items: candidates,
+				total_count: candidates.length,
 				offset: 0,
 				limit: 25
 			})
 		)
 	);
+	await page.route('**/api/v1/sft/candidates/candidate-*', (route) => {
+		const id = new URL(route.request().url()).pathname.split('/').at(-1);
+		return route.fulfill(
+			respond({
+				...candidates.find((candidate) => candidate.candidate_id === id),
+				processing_state: 'processed',
+				operations: [],
+				messages: [],
+				citations: []
+			})
+		);
+	});
 	await page.route('**/api/v1/sft/exports**', (route) => {
 		const url = new URL(route.request().url());
 		if (url.pathname.endsWith('/preview')) {
 			const families = url.searchParams.getAll('task_families');
-			previewFamilies.push(families);
+			previewScopes.push(url.searchParams);
 			return route.fulfill(
 				respond({
 					exportable_count: families.length ? 2 : 3,
@@ -76,7 +99,7 @@ test('previews filters before freezing an export and downloads only when ready',
 	await page.setViewportSize({ width: 390, height: 780 });
 	await page.goto(`${origin}/dataset`);
 	const trigger = page.getByRole('button', { name: 'Export matching data' });
-	const dialog = page.getByRole('dialog', { name: 'Export matching data' });
+	const dialog = page.getByRole('dialog', { name: 'Export dataset' });
 	const confirm = dialog.getByRole('button', { name: 'Confirm export' });
 
 	await trigger.click();
@@ -87,28 +110,85 @@ test('previews filters before freezing an export and downloads only when ready',
 	await expect(trigger).toBeFocused();
 	expect(postedFilters).toEqual([]);
 
-	await trigger.click();
+	const list = page.getByRole('region', { name: 'Candidate records' });
+	const first = list.getByRole('button', { name: /candidate-a/ });
+	await first.focus();
+	await expect(first).toBeFocused();
+	await first.press('Enter');
+	const drawer = page.getByRole('dialog', { name: 'evidence_qa' });
+	await expect(drawer.getByRole('button', { name: 'Close details' })).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	expect(
+		await page.evaluate(
+			() =>
+				!document.activeElement ||
+				document.activeElement === document.body ||
+				!!document.activeElement.closest('#candidate-drawer')
+		)
+	).toBe(true);
+	await drawer.getByRole('button', { name: 'Next' }).click();
+	await expect(drawer.getByText('candidate-b')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(drawer).toBeHidden();
+	await expect(first).toBeFocused();
+
+	const from = page.locator('.filters input[type="datetime-local"]').first();
+	const to = page.locator('.filters input[type="datetime-local"]').last();
+	await from.fill('2026-12-07T00:00');
+	await to.fill('2026-12-06T00:00');
+	await page.getByRole('button', { name: 'Apply filters' }).click();
+	await expect(page.getByRole('alert')).toContainText('The end time must be later');
+	await expect(page).not.toHaveURL(/completed_from/);
+	await from.fill('');
+	await to.fill('');
+	await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('ready');
+	await page.getByRole('button', { name: 'Apply filters' }).click();
+	await expect(page).toHaveURL(/status=ready/);
+	await page.getByRole('button', { name: 'Completed', exact: true }).click();
+	await expect(page).toHaveURL(/sort=newest/);
+	await page.reload();
+	await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveValue('ready');
+	await expect(page.getByRole('columnheader', { name: 'Completed', exact: true })).toHaveAttribute(
+		'aria-sort',
+		'descending'
+	);
+
+	await list.getByRole('checkbox', { name: 'Select all candidates on this page' }).check();
+	await page.getByRole('button', { name: 'Export selected (2)' }).click();
 	await expect(confirm).toBeEnabled();
 	await dialog.getByRole('textbox', { name: 'Task family' }).fill('evidence_qa');
 	await expect(confirm).toBeDisabled();
 	await dialog.getByRole('button', { name: 'Update preview' }).click();
 	await expect(confirm).toBeEnabled();
-	expect(previewFamilies.at(-1)).toEqual(['evidence_qa']);
+	expect(previewScopes.at(-1)?.getAll('task_families')).toEqual(['evidence_qa']);
+	expect(previewScopes.at(-1)?.getAll('candidate_ids')).toEqual(['candidate-a', 'candidate-b']);
+	expect(previewScopes.at(-1)?.get('status')).toBe('ready');
 
-	const download = page.waitForEvent('download');
 	await confirm.click();
-	expect((await download).suggestedFilename()).toBe('sft-sft_export_fixture.zip');
 	await expect(dialog.getByText('Export ready')).toBeVisible();
-	expect(postedFilters).toEqual([{ task_families: ['evidence_qa'] }]);
+	expect(postedFilters).toEqual([
+		{
+			task_families: ['evidence_qa'],
+			status: 'ready',
+			candidate_ids: ['candidate-a', 'candidate-b']
+		}
+	]);
 	expect(statusReads).toBe(1);
-	expect(downloads).toBe(1);
-	await expect(dialog.getByRole('button', { name: 'Download ZIP' })).toBeVisible();
-
+	expect(downloads).toBe(0);
 	await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+	await page.getByRole('button', { name: 'Export selected (2)' }).click();
+	await expect(dialog.getByText('Export ready')).toBeVisible();
+	const download = page.waitForEvent('download');
+	await dialog.getByRole('button', { name: 'Download ZIP' }).click();
+	expect((await download).suggestedFilename()).toBe('sft-sft_export_fixture.zip');
+
 	exportFails = true;
-	await trigger.click();
+	await dialog.getByRole('button', { name: 'Start new export' }).click();
 	await expect(confirm).toBeEnabled();
 	await confirm.click();
 	await expect(dialog.getByRole('alert')).toContainText('The ZIP could not be prepared.');
 	expect(downloads).toBe(1);
+	exportFails = false;
+	await dialog.getByRole('button', { name: 'Start new export' }).click();
+	await expect(confirm).toBeEnabled();
 });

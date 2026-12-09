@@ -28,6 +28,7 @@ async def list_workbench_page(
     completed_to: datetime | None,
     task_families: tuple[str, ...],
     status: str | None,
+    newest_first: bool,
     offset: int,
     limit: int,
 ) -> CandidateWorkbenchPage:
@@ -38,6 +39,7 @@ async def list_workbench_page(
             completed_to=completed_to,
             task_families=task_families,
             status=status,
+            newest_first=newest_first,
             offset=offset,
             limit=limit,
         )

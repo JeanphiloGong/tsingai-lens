@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { tick } from 'svelte';
+	import { page } from '$app/stores';
+	import { ArrowDown, ArrowUp } from '@lucide/svelte';
+	import { afterUpdate, tick } from 'svelte';
+	import { SvelteURL } from 'svelte/reactivity';
 	import { errorMessage } from '../_shared/api';
 	import {
 		listSftCandidates,
@@ -9,6 +12,7 @@
 		type SftCandidate,
 		type SftCandidateDetail,
 		type SftCandidateFilters,
+		type SftCandidateStatus,
 		type SftSummary
 	} from '../_shared/trainingData';
 	import { t } from '../_shared/i18n';
@@ -25,54 +29,80 @@
 	let completedFrom = '';
 	let completedTo = '';
 	let taskFamily = '';
-	let status: SftCandidateFilters['status'] | '' = '';
+	let status: SftCandidateStatus | '' = '';
+	let sort: NonNullable<SftCandidateFilters['sort']> = 'oldest';
+	let appliedSearch: string | undefined;
+	let appliedFilters: SftCandidateFilters = {};
+	let selectedIds: string[] = [];
+	let filterError = '';
+	const statuses = ['ready', 'excluded', 'failed'] as const;
 	let listRequestToken = 0;
 	let detailRequestToken = 0;
 	let exportPanelOpen = false;
-	let hasLoaded = false;
 	let accessRedirected = false;
 	let selectedCandidateId: string | null = null;
 	let selectedCandidate: SftCandidateDetail | null = null;
 	let detailLoading = false;
 	let detailError = '';
+	let detailDialog: HTMLDialogElement | undefined;
 	let detailCloseButton: HTMLButtonElement | undefined;
+	let detailTriggerId = '';
+	let pendingDetailFocusId = '';
 
 	$: permissionsReady = $permissionState.status !== 'loading';
 	$: canReadDataset =
-		$permissionState.status === 'ready' &&
-		$permissionState.codes.includes('training_data.read');
+		$permissionState.status === 'ready' && $permissionState.codes.includes('training_data.read');
 	$: canExportDataset = canReadDataset && $permissionState.codes.includes('training_data.export');
 	$: if (!canExportDataset && $permissionState.status === 'ready') exportPanelOpen = false;
 	$: if (permissionsReady && !canReadDataset && !accessRedirected) {
 		accessRedirected = true;
 		void goto(resolve('/'), { replaceState: true });
 	}
-	$: if (permissionsReady && canReadDataset && !hasLoaded) {
-		hasLoaded = true;
-		void loadCandidates();
-	}
+	$: if (canReadDataset && $page.url.search !== appliedSearch) restoreFilters($page.url);
+	$: detailIndex = candidates.findIndex(
+		(candidate) => candidate.candidate_id === selectedCandidateId
+	);
+	$: detailRow = candidates[detailIndex];
+	afterUpdate(() => {
+		if (!canReadDataset || loading || !pendingDetailFocusId) return;
+		document.getElementById(`dataset-candidate-${pendingDetailFocusId}`)?.focus({
+			preventScroll: true
+		});
+		pendingDetailFocusId = '';
+	});
 
 	$: pageStart = totalCount ? offset + 1 : 0;
 	$: pageEnd = Math.min(offset + PAGE_SIZE, totalCount);
 	$: hasPrevious = offset > 0;
 	$: hasNext = offset + PAGE_SIZE < totalCount;
-	function isoDate(value: string) {
-		return value ? new Date(value).toISOString() : undefined;
+	function localInputTime(value: string | null) {
+		if (!value || !Number.isFinite(Date.parse(value))) return '';
+		const date = new Date(value);
+		return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 	}
 
-	function filters(): SftCandidateFilters {
-		const families = taskFamily
-			.split(',')
-			.map((value) => value.trim())
-			.filter(Boolean);
-		return {
-			completed_from: isoDate(completedFrom),
-			completed_to: isoDate(completedTo),
-			task_families: families,
-			status: status || undefined,
-			offset,
-			limit: PAGE_SIZE
+	function restoreFilters(url: URL) {
+		const params = url.searchParams;
+		const from = params.get('completed_from');
+		const to = params.get('completed_to');
+		const storedStatus = statuses.find((value) => value === params.get('status'));
+		completedFrom = localInputTime(from);
+		completedTo = localInputTime(to);
+		taskFamily = params.getAll('task_families').join(', ');
+		status = storedStatus ?? '';
+		sort = params.get('sort') === 'newest' ? 'newest' : 'oldest';
+		appliedSearch = url.search;
+		appliedFilters = {
+			completed_from: completedFrom && from ? new Date(from).toISOString() : undefined,
+			completed_to: completedTo && to ? new Date(to).toISOString() : undefined,
+			task_families: params.getAll('task_families'),
+			status: storedStatus,
+			sort
 		};
+		filterError = '';
+		offset = 0;
+		selectedIds = [];
+		void loadCandidates();
 	}
 
 	async function loadCandidates() {
@@ -81,15 +111,18 @@
 		loading = true;
 		error = '';
 		try {
-			const result = await listSftCandidates(filters());
+			const result = await listSftCandidates({ ...appliedFilters, offset, limit: PAGE_SIZE });
 			if (token !== listRequestToken) return;
 			candidates = result.items;
+			const visibleIds = new Set(candidates.map((candidate) => candidate.candidate_id));
+			selectedIds = selectedIds.filter((id) => visibleIds.has(id));
 			summary = result.summary;
 			totalCount = result.total_count;
 			offset = result.offset;
 		} catch (err) {
 			if (token === listRequestToken) {
 				candidates = [];
+				selectedIds = [];
 				summary = null;
 				totalCount = 0;
 				error = errorMessage(err);
@@ -99,16 +132,20 @@
 		}
 	}
 
-	async function openCandidate(candidateId: string) {
+	async function openCandidate(candidateId: string, fromList = false) {
 		if (!candidateId.trim()) return;
 		const token = ++detailRequestToken;
+		if (fromList) detailTriggerId = candidateId;
 		selectedCandidateId = candidateId;
 		selectedCandidate = null;
 		detailLoading = true;
 		detailError = '';
 		await tick();
 		if (token !== detailRequestToken) return;
-		detailCloseButton?.focus();
+		if (detailDialog && !detailDialog.open) {
+			detailDialog.showModal();
+			detailCloseButton?.focus();
+		}
 		try {
 			const detail = await readSftCandidate(candidateId);
 			if (token !== detailRequestToken) return;
@@ -122,24 +159,26 @@
 
 	function closeCandidate() {
 		detailRequestToken += 1;
+		const triggerId = detailTriggerId;
+		detailTriggerId = '';
 		selectedCandidateId = null;
 		selectedCandidate = null;
 		detailLoading = false;
 		detailError = '';
+		if (detailDialog?.open) detailDialog.close();
+		pendingDetailFocusId = triggerId;
+	}
+
+	function handleDrawerClose() {
+		if (selectedCandidateId) closeCandidate();
+	}
+
+	function handleDrawerBackdropClick(event: MouseEvent) {
+		if (event.target === detailDialog) closeCandidate();
 	}
 
 	function retryCandidate() {
 		if (selectedCandidateId) void openCandidate(selectedCandidateId);
-	}
-
-	function handleCandidateKeydown(event: KeyboardEvent, candidateId: string) {
-		if (event.key !== 'Enter' && event.key !== ' ') return;
-		event.preventDefault();
-		void openCandidate(candidateId);
-	}
-
-	function handleWindowKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && selectedCandidateId) closeCandidate();
 	}
 
 	function artifactText(artifact: Record<string, unknown>, key: string) {
@@ -157,31 +196,58 @@
 	}
 
 	function applyFilters() {
-		closeCandidate();
-		offset = 0;
-		void loadCandidates();
+		const from = completedFrom ? new Date(completedFrom) : undefined;
+		const to = completedTo ? new Date(completedTo) : undefined;
+		if (from && to && from >= to) {
+			filterError = $t('workspace.dataset.invalidRange');
+			return;
+		}
+		const url = new SvelteURL($page.url);
+		url.search = '';
+		if (from) url.searchParams.set('completed_from', from.toISOString());
+		if (to) url.searchParams.set('completed_to', to.toISOString());
+		for (const family of taskFamily
+			.split(',')
+			.map((value) => value.trim())
+			.filter(Boolean)) {
+			url.searchParams.append('task_families', family);
+		}
+		if (status) url.searchParams.set('status', status);
+		if (sort === 'newest') url.searchParams.set('sort', sort);
+		if (url.search === $page.url.search) restoreFilters(url);
+		else void navigateToFilters(url.search);
 	}
 
 	function clearFilters() {
-		closeCandidate();
 		completedFrom = '';
 		completedTo = '';
 		taskFamily = '';
 		status = '';
-		offset = 0;
-		void loadCandidates();
+		applyFilters();
+	}
+
+	function toggleSort() {
+		const url = new SvelteURL($page.url);
+		if (sort === 'newest') url.searchParams.delete('sort');
+		else url.searchParams.set('sort', 'newest');
+		void navigateToFilters(url.search);
+	}
+
+	function navigateToFilters(search: string) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- The query is appended to the resolved Dataset route.
+		return goto(`${resolve('/dataset')}${search}`, { keepFocus: true, noScroll: true });
 	}
 
 	function previousPage() {
 		if (!hasPrevious || loading) return;
-		closeCandidate();
+		selectedIds = [];
 		offset = Math.max(0, offset - PAGE_SIZE);
 		void loadCandidates();
 	}
 
 	function nextPage() {
 		if (!hasNext || loading) return;
-		closeCandidate();
+		selectedIds = [];
 		offset += PAGE_SIZE;
 		void loadCandidates();
 	}
@@ -190,218 +256,271 @@
 		return new Date(value).toLocaleString();
 	}
 
-	function annotationSummary(candidate: SftCandidate) {
-		const annotation = candidate.annotation;
-		if (!annotation) return $t('workspace.dataset.pending');
-		const satisfaction = typeof annotation.satisfaction === 'string' ? annotation.satisfaction : '';
-		const family = typeof annotation.task_family === 'string' ? annotation.task_family : '';
-		return [satisfaction, family].filter(Boolean).join(' · ') || $t('workspace.dataset.ready');
+	function datasetLabel(group: string, value: unknown) {
+		if (typeof value !== 'string' || !value) return $t('workspace.dataset.pending');
+		const key = `workspace.dataset.${group}.${value}`;
+		const label = $t(key);
+		return label === key ? value : label;
 	}
 
-	function decisionSummary(candidate: SftCandidate) {
-		const decision = candidate.decision;
-		if (!decision) return $t('workspace.dataset.pending');
-		return typeof decision.status === 'string' ? decision.status : $t('workspace.dataset.pending');
+	function closeExportPanel() {
+		exportPanelOpen = false;
 	}
 </script>
 
 <svelte:head><title>{$t('workspace.dataset.title')}</title></svelte:head>
 
-<svelte:window on:keydown={handleWindowKeydown} />
-
 {#if !permissionsReady}
 	<section class="dataset-access-state" aria-live="polite">
-		<div class="state-mark">•••</div>
-		<p class="eyebrow">{$t('workspace.dataset.eyebrow')}</p>
 		<h2>{$t('workspace.dataset.permissionLoading')}</h2>
 	</section>
 {:else if !canReadDataset}
 	<section class="dataset-access-state" aria-live="polite">
-		<div class="state-mark">×</div>
-		<p class="eyebrow">{$t('workspace.dataset.eyebrow')}</p>
 		<h2>{$t('workspace.dataset.permissionDenied')}</h2>
 		<p>{$t('workspace.dataset.permissionDeniedDescription')}</p>
 	</section>
 {:else}
-<section class="dataset-page" aria-labelledby="dataset-title">
-	<header class="page-heading">
-		<div class="heading-copy">
-			<p class="eyebrow">{$t('workspace.dataset.eyebrow')}</p>
-			<h2 id="dataset-title">{$t('workspace.dataset.title')}</h2>
-			<p>{$t('workspace.dataset.description')}</p>
+	<section aria-describedby="dataset-scope" class="dataset-page" aria-labelledby="dataset-title">
+		<header class="page-heading">
+			<div class="heading-copy">
+				<h2 id="dataset-title">{$t('workspace.dataset.title')}</h2>
+				<p id="dataset-scope">{$t('workspace.dataset.description')}</p>
+			</div>
+			{#if canExportDataset}
+				<button
+					class="btn btn--primary"
+					type="button"
+					aria-haspopup="dialog"
+					aria-controls="dataset-export-dialog"
+					on:click={() => (exportPanelOpen = true)}
+				>
+					{selectedIds.length
+						? $t('workspace.dataset.exportSelected', { count: selectedIds.length })
+						: $t('workspace.dataset.export')}
+				</button>
+			{/if}
+		</header>
+		<div class="dataset-summary" aria-label={$t('workspace.dataset.summaryLabel')}>
+			<div>
+				<span>{$t('workspace.dataset.waiting')}</span>
+				<strong>{summary?.waiting_count ?? '—'}</strong>
+			</div>
+			<div>
+				<span>{$t('workspace.dataset.processed')}</span>
+				<strong>{summary?.processed_count ?? '—'}</strong>
+			</div>
+			<div>
+				<span>{$t('workspace.dataset.failed')}</span>
+				<strong>{summary?.failed_count ?? '—'}</strong>
+			</div>
+			<div>
+				<span>{$t('workspace.dataset.exportable')}</span>
+				<strong>{summary?.exportable_count ?? '—'}</strong>
+			</div>
 		</div>
-		{#if canExportDataset}
-			<button
-				class="btn btn--primary"
-				type="button"
-				aria-haspopup="dialog"
-				on:click={() => (exportPanelOpen = true)}
-			>
-				{$t('workspace.dataset.export')}
-			</button>
-		{/if}
-	</header>
-	<div class="dataset-summary" aria-label={$t('workspace.dataset.summaryLabel')}>
-		<div>
-			<span>{$t('workspace.dataset.waiting')}</span>
-			<strong>{summary?.waiting_count ?? '—'}</strong>
+		<div class="status-guide" aria-label={$t('workspace.dataset.statusGuideLabel')}>
+			<strong>{$t('workspace.dataset.statusGuideTitle')}</strong>
+			<span>{$t('workspace.dataset.statusGuidePath')}</span>
+			<p>{$t('workspace.dataset.statusGuideDescription')}</p>
 		</div>
-		<div>
-			<span>{$t('workspace.dataset.processed')}</span>
-			<strong>{summary?.processed_count ?? '—'}</strong>
-		</div>
-		<div>
-			<span>{$t('workspace.dataset.failed')}</span>
-			<strong>{summary?.failed_count ?? '—'}</strong>
-		</div>
-		<div>
-			<span>{$t('workspace.dataset.exportable')}</span>
-			<strong>{summary?.exportable_count ?? '—'}</strong>
-		</div>
-	</div>
-	<form class="filters" on:submit|preventDefault={applyFilters}>
-		<label>
-			<span>{$t('workspace.dataset.completedFrom')}</span>
-			<input type="datetime-local" bind:value={completedFrom} />
-		</label>
-		<label>
-			<span>{$t('workspace.dataset.completedTo')}</span>
-			<input type="datetime-local" bind:value={completedTo} />
-		</label>
-		<label>
-			<span>{$t('workspace.dataset.taskFamily')}</span>
-			<input bind:value={taskFamily} placeholder={$t('workspace.dataset.taskFamilyHint')} />
-		</label>
-		<label>
-			<span>{$t('workspace.dataset.status')}</span>
-			<select bind:value={status}>
-				<option value="">{$t('workspace.dataset.allStatuses')}</option>
-				<option value="ready">ready</option>
-				<option value="excluded">excluded</option>
-				<option value="failed">failed</option>
-			</select>
-		</label>
-		<div class="filter-actions">
-			<button class="btn btn--primary" type="submit" disabled={loading}
-				>{$t('workspace.dataset.apply')}</button
-			>
-			<button class="btn btn--ghost" type="button" on:click={clearFilters} disabled={loading}
-				>{$t('workspace.dataset.clear')}</button
-			>
-		</div>
-	</form>
+		<form class="filters" on:submit|preventDefault={applyFilters}>
+			<label>
+				<span>{$t('workspace.dataset.completedFrom')}</span>
+				<input type="datetime-local" bind:value={completedFrom} />
+			</label>
+			<label>
+				<span>{$t('workspace.dataset.completedTo')}</span>
+				<input type="datetime-local" bind:value={completedTo} />
+			</label>
+			<label>
+				<span>{$t('workspace.dataset.taskFamily')}</span>
+				<input bind:value={taskFamily} placeholder={$t('workspace.dataset.taskFamilyHint')} />
+			</label>
+			<label>
+				<span>{$t('workspace.dataset.status')}</span>
+				<select bind:value={status}>
+					<option value="">{$t('workspace.dataset.allStatuses')}</option>
+					<option value="ready">{datasetLabel('candidateStatuses', 'ready')}</option>
+					<option value="excluded">{datasetLabel('candidateStatuses', 'excluded')}</option>
+					<option value="failed">{datasetLabel('candidateStatuses', 'failed')}</option>
+				</select>
+			</label>
+			<div class="filter-actions">
+				<button class="btn btn--primary" type="submit" disabled={loading}
+					>{$t('workspace.dataset.apply')}</button
+				>
+				<button class="btn btn--ghost" type="button" on:click={clearFilters} disabled={loading}
+					>{$t('workspace.dataset.clear')}</button
+				>
+			</div>
+			<p class="filter-note">{$t('workspace.dataset.timeZone')}</p>
+			{#if filterError}<p class="filter-error" role="alert">{filterError}</p>{/if}
+		</form>
 
-	{#if error}
-		<div class="status status--error" role="alert">{error}</div>
-	{:else if loading}
-		<div class="dataset-loading" role="status" aria-busy="true">
-			{$t('workspace.dataset.loading')}
-		</div>
-	{:else if !candidates.length}
-		<div class="dataset-empty" role="status">
-			<h3>{$t('workspace.dataset.emptyTitle')}</h3>
-			<p>{$t('workspace.dataset.emptyDescription')}</p>
-		</div>
-	{:else}
-		<div class="table-shell">
-			<table>
-				<thead>
-					<tr>
-						<th>{$t('workspace.dataset.completedAt')}</th>
-						<th>{$t('workspace.dataset.taskFamily')}</th>
-						<th>{$t('workspace.dataset.feedback')}</th>
-						<th>{$t('workspace.dataset.annotation')}</th>
-						<th>{$t('workspace.dataset.decision')}</th>
-						<th>{$t('workspace.dataset.split')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each candidates as candidate (candidate.candidate_id)}
-						<tr
-							class="candidate-row"
-							class:selected={selectedCandidateId === candidate.candidate_id}
-							role="button"
-							tabindex="0"
-							aria-expanded={selectedCandidateId === candidate.candidate_id}
-							aria-label={`${candidate.candidate_id} · ${$t('workspace.dataset.openDetails')}`}
-							on:click={() => void openCandidate(candidate.candidate_id)}
-							on:keydown={(event) => handleCandidateKeydown(event, candidate.candidate_id)}
-						>
-							<td
-								><time datetime={candidate.completed_at}>{formatDate(candidate.completed_at)}</time
-								></td
-							>
-							<td>{candidate.task_family || '—'}</td>
-						<td><span class="value-chip">{candidate.feedback.length ? `${candidate.feedback.length} ${$t('workspace.dataset.feedbackItems')}` : $t('workspace.dataset.noFeedback')}</span></td>
-						<td><span class="value-chip">{annotationSummary(candidate)}</span></td>
-						<td><span class="value-chip value-chip--decision">{decisionSummary(candidate)}</span></td>
-							<td><span class={`split split--${candidate.split}`}>{candidate.split}</span></td>
+		{#if error}
+			<div class="status status--error" role="alert">{error}</div>
+		{:else if loading}
+			<div class="dataset-loading" role="status" aria-busy="true">
+				{$t('workspace.dataset.loading')}
+			</div>
+		{:else if !candidates.length}
+			<div class="dataset-empty" role="status">
+				<h3>{$t('workspace.dataset.emptyTitle')}</h3>
+				<p>{$t('workspace.dataset.emptyDescription')}</p>
+			</div>
+		{:else}
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div
+				class="table-shell"
+				role="region"
+				tabindex="0"
+				aria-label={$t('workspace.dataset.tableLabel')}
+			>
+				<table>
+					<thead>
+						<tr>
+							{#if canExportDataset}
+								<th scope="col">
+									<input
+										type="checkbox"
+										aria-label={$t('workspace.dataset.selectPage')}
+										checked={selectedIds.length === candidates.length}
+										indeterminate={selectedIds.length > 0 && selectedIds.length < candidates.length}
+										on:change={(event) =>
+											(selectedIds = event.currentTarget.checked
+												? candidates.map((candidate) => candidate.candidate_id)
+												: [])}
+									/>
+								</th>
+							{/if}
+							<th scope="col" aria-sort={sort === 'newest' ? 'descending' : 'ascending'}>
+								<button type="button" class="table-sort" on:click={toggleSort}>
+									{$t('workspace.dataset.completedAt')}
+									{#if sort === 'newest'}<ArrowDown size={14} aria-hidden="true" />{:else}<ArrowUp
+											size={14}
+											aria-hidden="true"
+										/>{/if}
+								</button>
+							</th>
+							<th>{$t('workspace.dataset.taskFamily')}</th>
+							<th>{$t('workspace.dataset.feedback')}</th>
+							<th>{$t('workspace.dataset.annotation')}</th>
+							<th>{$t('workspace.dataset.decision')}</th>
+							<th>{$t('workspace.dataset.split')}</th>
 						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
+					</thead>
+					<tbody>
+						{#each candidates as candidate (candidate.candidate_id)}
+							<tr
+								class="candidate-row"
+								class:selected={selectedCandidateId === candidate.candidate_id}
+							>
+								{#if canExportDataset}
+									<td
+										><input
+											type="checkbox"
+											bind:group={selectedIds}
+											value={candidate.candidate_id}
+											aria-label={$t('workspace.dataset.selectCandidate', {
+												id: candidate.candidate_id
+											})}
+										/></td
+									>
+								{/if}
+								<td
+									><time datetime={candidate.completed_at}
+										>{formatDate(candidate.completed_at)}</time
+									></td
+								>
+								<td>
+									<button
+										id={`dataset-candidate-${candidate.candidate_id}`}
+										type="button"
+										class="candidate-trigger"
+										aria-haspopup="dialog"
+										aria-controls="candidate-drawer"
+										aria-label={`${candidate.candidate_id} · ${$t('workspace.dataset.openDetails')}`}
+										on:click={() => void openCandidate(candidate.candidate_id, true)}
+									>
+										{candidate.task_family || $t('workspace.dataset.unknownTaskFamily')}
+									</button>
+								</td>
+								<td
+									>{candidate.feedback.length
+										? `${candidate.feedback.length} ${$t('workspace.dataset.feedbackItems')}`
+										: $t('workspace.dataset.noFeedback')}</td
+								>
+								<td>{datasetLabel('satisfaction', candidate.annotation?.satisfaction)}</td>
+								<td>{datasetLabel('decisions', candidate.decision?.status)}</td>
+								<td>{datasetLabel('exportSplits', candidate.split)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
 
-	<footer class="pagination">
-		<span
-			>{$t('workspace.dataset.pageRange', {
-				start: pageStart,
-				end: pageEnd,
-				total: totalCount
-			})}</span
-		>
-		<div>
-			<button
-				class="btn btn--ghost btn--small"
-				type="button"
-				on:click={previousPage}
-				disabled={!hasPrevious || loading}
+		<footer class="pagination">
+			<span
+				>{$t('workspace.dataset.pageRange', {
+					start: pageStart,
+					end: pageEnd,
+					total: totalCount
+				})}</span
 			>
-				{$t('workspace.dataset.previous')}
-			</button>
-			<button
-				class="btn btn--ghost btn--small"
-				type="button"
-				on:click={nextPage}
-				disabled={!hasNext || loading}
-			>
-				{$t('workspace.dataset.next')}
-			</button>
-		</div>
-	</footer>
-</section>
+			<div>
+				<button
+					class="btn btn--ghost btn--small"
+					type="button"
+					on:click={previousPage}
+					disabled={!hasPrevious || loading}
+				>
+					{$t('workspace.dataset.previous')}
+				</button>
+				<button
+					class="btn btn--ghost btn--small"
+					type="button"
+					on:click={nextPage}
+					disabled={!hasNext || loading}
+				>
+					{$t('workspace.dataset.next')}
+				</button>
+			</div>
+		</footer>
+	</section>
 {/if}
 
-{#if exportPanelOpen}
+{#if canExportDataset || ($permissionState.status === 'loading' && $permissionState.userId)}
 	<DatasetExportPanel
-		initialFrom={completedFrom}
-		initialTo={completedTo}
-		initialFamily={taskFamily}
-		onClose={() => (exportPanelOpen = false)}
+		open={exportPanelOpen}
+		initialFrom={localInputTime(appliedFilters.completed_from ?? null)}
+		initialTo={localInputTime(appliedFilters.completed_to ?? null)}
+		initialFamily={appliedFilters.task_families?.join(', ') ?? ''}
+		initialStatus={appliedFilters.status}
+		initialIds={selectedIds}
+		onClose={closeExportPanel}
+		onCompleted={() => void loadCandidates()}
 	/>
 {/if}
 
-{#if selectedCandidateId}
-	<button
-		class="drawer-backdrop"
-		type="button"
-		aria-label={$t('workspace.dataset.closeDetails')}
-		on:click={closeCandidate}
-	></button>
-	<dialog
-		open
-		class="candidate-drawer"
-		aria-modal="true"
-		aria-labelledby="candidate-drawer-title"
-		aria-busy={detailLoading}
-	>
+<dialog
+	id="candidate-drawer"
+	class="candidate-drawer"
+	aria-modal="true"
+	aria-labelledby="candidate-drawer-title"
+	aria-busy={detailLoading}
+	bind:this={detailDialog}
+	on:cancel|preventDefault={closeCandidate}
+	on:close={handleDrawerClose}
+	on:click={handleDrawerBackdropClick}
+>
+	<div class="candidate-drawer-panel">
 		<header class="drawer-header">
 			<div>
-				<p class="eyebrow">{$t('workspace.dataset.detailsEyebrow')}</p>
 				<h2 id="candidate-drawer-title">
-					{selectedCandidate?.candidate_id ?? selectedCandidateId}
+					{detailRow?.task_family || $t('workspace.dataset.detailsEyebrow')}
 				</h2>
+				<p class="drawer-meta">{selectedCandidateId}</p>
 			</div>
 			<button
 				class="btn btn--ghost btn--small"
@@ -412,6 +531,25 @@
 				{$t('workspace.dataset.closeDetails')}
 			</button>
 		</header>
+		{#if candidates.length > 1}
+			<nav class="drawer-navigation" aria-label={$t('workspace.dataset.detailsEyebrow')}>
+				<button
+					class="btn btn--ghost btn--small"
+					type="button"
+					disabled={detailIndex <= 0}
+					on:click={() => void openCandidate(candidates[detailIndex - 1].candidate_id)}
+					>{$t('workspace.dataset.previous')}</button
+				>
+				<span>{detailIndex + 1} / {candidates.length}</span>
+				<button
+					class="btn btn--ghost btn--small"
+					type="button"
+					disabled={detailIndex >= candidates.length - 1}
+					on:click={() => void openCandidate(candidates[detailIndex + 1].candidate_id)}
+					>{$t('workspace.dataset.next')}</button
+				>
+			</nav>
+		{/if}
 
 		{#if detailLoading}
 			<div class="drawer-state" role="status">
@@ -431,14 +569,17 @@
 				<section class="detail-section" aria-labelledby="candidate-messages-title">
 					<div class="detail-section-heading">
 						<h3 id="candidate-messages-title">{$t('workspace.dataset.messages')}</h3>
-						<span>{selectedCandidate.processing_state}</span>
+						<span>{datasetLabel('processingStatuses', selectedCandidate.processing_state)}</span>
 					</div>
 					{#if selectedCandidate.messages.length}
 						<div class="detail-messages">
 							{#each selectedCandidate.messages as message (message.message_id)}
-								<article class:detail-message--assistant={message.role === 'assistant'} class="detail-message">
+								<article
+									class:detail-message--assistant={message.role === 'assistant'}
+									class="detail-message"
+								>
 									<div class="detail-message-meta">
-										<strong>{message.role}</strong>
+										<strong>{datasetLabel('messageRoles', message.role)}</strong>
 										<time datetime={message.created_at}>{formatDate(message.created_at)}</time>
 									</div>
 									<p>{message.content}</p>
@@ -461,10 +602,14 @@
 								<details class="detail-operation">
 									<summary>
 										<strong>{operation.name}</strong>
-										<span class:operation-failed={operation.status === 'failed'}>{operation.status}</span>
+										<span class:operation-failed={operation.status === 'failed'}
+											>{datasetLabel('operationStatuses', operation.status)}</span
+										>
 									</summary>
 									{#if operation.summary}<p>{operation.summary}</p>{/if}
-									{#if operation.safe_output}<p class="operation-output">{operation.safe_output}</p>{/if}
+									{#if operation.safe_output}<p class="operation-output">
+											{operation.safe_output}
+										</p>{/if}
 									{#if operation.artifacts.length}
 										<ul class="operation-artifacts">
 											{#each operation.artifacts as artifact (String(artifact.artifact_id))}
@@ -472,10 +617,16 @@
 													{#if typeof artifact.href === 'string'}
 														<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Backend validates this internal artifact URL. -->
 														<a href={artifactHref(artifact.href)}>
-															{artifactText(artifact, 'title') || artifactText(artifact, 'kind') || $t('workspace.dataset.artifact')}
+															{artifactText(artifact, 'title') ||
+																artifactText(artifact, 'kind') ||
+																$t('workspace.dataset.artifact')}
 														</a>
 													{:else}
-														<span>{artifactText(artifact, 'title') || artifactText(artifact, 'kind') || $t('workspace.dataset.artifact')}</span>
+														<span
+															>{artifactText(artifact, 'title') ||
+																artifactText(artifact, 'kind') ||
+																$t('workspace.dataset.artifact')}</span
+														>
 													{/if}
 												</li>
 											{/each}
@@ -499,12 +650,17 @@
 							{#each selectedCandidate.citations as citation, index (String(citation.source_ref ?? index))}
 								<li>
 									{#if citationText(citation, 'href')}
-																<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Backend validates this internal citation URL. -->
+										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Backend validates this internal citation URL. -->
 										<a href={artifactHref(citationText(citation, 'href'))}>
-											{citationText(citation, 'document_title') || citationText(citation, 'source_ref') || `${$t('workspace.dataset.citation')} ${index + 1}`}
+											{citationText(citation, 'document_title') ||
+												citationText(citation, 'source_ref') ||
+												`${$t('workspace.dataset.citation')} ${index + 1}`}
 										</a>
 									{:else}
-										<span>{citationText(citation, 'source_ref') || `${$t('workspace.dataset.citation')} ${index + 1}`}</span>
+										<span
+											>{citationText(citation, 'source_ref') ||
+												`${$t('workspace.dataset.citation')} ${index + 1}`}</span
+										>
 									{/if}
 								</li>
 							{/each}
@@ -519,8 +675,8 @@
 				<p>{$t('workspace.dataset.noDetails')}</p>
 			</div>
 		{/if}
-	</dialog>
-{/if}
+	</div>
+</dialog>
 
 <style>
 	.dataset-access-state {
@@ -529,8 +685,7 @@
 		padding: 48px;
 		border: 1px solid var(--border-default);
 		border-radius: 20px;
-		background: linear-gradient(145deg, var(--surface-raised), var(--surface-default));
-		box-shadow: 0 18px 50px rgb(24 39 58 / 8%);
+		background: var(--surface-card);
 		text-align: center;
 	}
 	.dataset-access-state h2 {
@@ -539,18 +694,6 @@
 	.dataset-access-state p:last-child {
 		margin: 0;
 		color: var(--text-secondary);
-	}
-	.state-mark {
-		display: grid;
-		place-items: center;
-		width: 52px;
-		height: 52px;
-		margin: 0 auto 20px;
-		border-radius: 16px;
-		background: var(--surface-accent, #e8f0f5);
-		color: var(--text-accent);
-		font-size: 24px;
-		font-weight: 700;
 	}
 	.dataset-page {
 		display: grid;
@@ -565,7 +708,6 @@
 		gap: 20px;
 		padding-bottom: 16px;
 		border-bottom: 1px solid var(--border-default);
-		background: radial-gradient(circle at 0% 0%, rgb(61 126 137 / 12%), transparent 42%);
 	}
 	.heading-copy h2 {
 		margin-top: 8px;
@@ -582,12 +724,6 @@
 		margin-top: 6px;
 		color: var(--text-secondary);
 	}
-	.eyebrow {
-		color: var(--text-secondary);
-		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-	}
 	.dataset-summary {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -598,8 +734,8 @@
 		gap: 4px;
 		padding: 14px 16px;
 		border: 1px solid var(--border-default);
-		border-radius: 14px;
-		background: var(--surface-raised);
+		border-radius: var(--radius-md);
+		background: var(--surface-card);
 	}
 	.dataset-summary span {
 		color: var(--text-secondary);
@@ -609,6 +745,31 @@
 		font-size: 22px;
 		letter-spacing: -0.03em;
 	}
+	.status-guide {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: baseline;
+		column-gap: 10px;
+		row-gap: 2px;
+		padding: 12px 14px;
+		border: 1px solid var(--info-border);
+		border-radius: var(--radius-md);
+		background: var(--info-bg);
+		color: var(--text-primary);
+		font-size: 13px;
+	}
+	.status-guide strong {
+		font-size: 12px;
+		color: var(--info-text);
+	}
+	.status-guide span {
+		font-weight: 600;
+	}
+	.status-guide p {
+		grid-column: 1 / -1;
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
 	.filters {
 		display: flex;
 		flex-wrap: wrap;
@@ -616,9 +777,8 @@
 		gap: 12px;
 		padding: 16px;
 		border: 1px solid var(--border-default);
-		border-radius: 14px;
-		background: var(--surface-raised);
-		box-shadow: 0 8px 22px rgb(24 39 58 / 5%);
+		border-radius: var(--radius-md);
+		background: var(--surface-card);
 	}
 	.filters label {
 		display: grid;
@@ -632,8 +792,8 @@
 		min-height: 36px;
 		padding: 7px 9px;
 		border: 1px solid var(--border-default);
-		border-radius: 5px;
-		background: var(--surface-default);
+		border-radius: var(--radius-sm);
+		background: var(--bg-subtle);
 		color: var(--text-primary);
 		font: inherit;
 	}
@@ -656,7 +816,7 @@
 		overflow-x: auto;
 		border: 1px solid var(--border-default);
 		border-radius: 8px;
-		background: var(--surface-raised);
+		background: var(--surface-card);
 	}
 	table {
 		width: 100%;
@@ -681,46 +841,33 @@
 	tbody tr:last-child td {
 		border-bottom: 0;
 	}
-	.candidate-row {
-		cursor: pointer;
-		outline: none;
-		transition: background-color var(--motion-fast) var(--ease-standard);
-	}
 	.candidate-row:hover,
-	.candidate-row:focus-visible,
+	.candidate-row:focus-within,
 	.candidate-row.selected {
-		background: color-mix(in srgb, var(--surface-accent, #e8f0f5) 45%, transparent);
+		background: var(--brand-soft);
 	}
-	.candidate-row:focus-visible {
-		box-shadow: inset var(--focus-ring, 0 0 0 2px var(--text-accent));
-	}
-	.value-chip {
-		display: block;
-		max-width: 260px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		padding: 5px 8px;
-		border: 1px solid var(--border-default);
-		border-radius: 999px;
-		background: var(--surface-default);
-		color: var(--text-secondary);
-		font-size: 12px;
-	}
-	.value-chip--decision {
-		color: var(--text-primary);
-	}
-	.split {
+	.candidate-trigger,
+	.table-sort {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		cursor: pointer;
 		font-weight: 600;
+		text-align: start;
 	}
-	.split--test {
-		color: var(--text-accent);
+	.candidate-trigger {
+		color: var(--brand-primary);
+		text-decoration: underline;
+		text-underline-offset: 0.18em;
 	}
-	.split--validation {
-		color: var(--text-warning);
+	.filter-note,
+	.filter-error {
+		width: 100%;
+		color: var(--text-secondary);
+		font-size: 0.85rem;
 	}
-	.split--train {
-		color: var(--text-success);
+	.filter-error {
+		color: var(--danger-text);
 	}
 	.pagination {
 		display: flex;
@@ -734,30 +881,33 @@
 		display: flex;
 		gap: 8px;
 	}
-	.drawer-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 20;
-		border: 0;
-		background: rgb(15 23 32 / 24%);
-		cursor: pointer;
-	}
 	.candidate-drawer {
 		position: fixed;
-		top: 0;
-		right: 0;
-		bottom: 0;
-		z-index: 21;
-		display: flex;
-		width: min(480px, 100vw);
+		inset: 0;
+		width: 100vw;
+		height: 100dvh;
 		max-width: none;
+		max-height: none;
 		margin: 0;
 		padding: 0;
-		flex-direction: column;
 		border: 0;
+		background: transparent;
+		color: inherit;
+		justify-content: flex-end;
+	}
+	.candidate-drawer[open] {
+		display: flex;
+	}
+	.candidate-drawer::backdrop {
+		background: rgb(15 23 32 / 34%);
+	}
+	.candidate-drawer-panel {
+		display: flex;
+		width: min(480px, 100vw);
+		height: 100%;
+		flex-direction: column;
 		border-left: 1px solid var(--border-default);
-		background: var(--surface-default);
-		box-shadow: -18px 0 48px rgb(24 39 58 / 18%);
+		background: linear-gradient(var(--surface-card), var(--surface-card)), var(--bg-page);
 		color: var(--text-primary);
 	}
 	.drawer-header {
@@ -767,12 +917,27 @@
 		gap: 16px;
 		padding: 22px 24px;
 		border-bottom: 1px solid var(--border-default);
-		background: var(--surface-raised);
+		background: var(--surface-card);
 	}
 	.drawer-header h2 {
 		margin-top: 6px;
 		font-size: 18px;
 		word-break: break-word;
+	}
+	.drawer-meta {
+		margin-top: 4px;
+		color: var(--text-secondary);
+		font-size: 12px;
+		word-break: break-word;
+	}
+	.drawer-navigation {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: var(--space-2) var(--space-6);
+		border-bottom: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		font-size: 0.85rem;
 	}
 	.drawer-content {
 		display: grid;
@@ -788,7 +953,7 @@
 		color: var(--text-secondary);
 	}
 	.drawer-state--error {
-		color: var(--text-danger, var(--text-primary));
+		color: var(--danger-text);
 	}
 	.drawer-state small {
 		color: var(--text-secondary);
@@ -798,7 +963,7 @@
 		width: 18px;
 		height: 18px;
 		border: 2px solid var(--border-default);
-		border-top-color: var(--text-accent);
+		border-top-color: var(--brand-primary);
 		border-radius: 50%;
 		animation: dataset-spin 700ms linear infinite;
 	}
@@ -830,11 +995,11 @@
 		padding: 12px 14px;
 		border: 1px solid var(--border-default);
 		border-radius: 10px;
-		background: var(--surface-raised);
+		background: var(--surface-card);
 	}
 	.detail-message--assistant {
-		border-color: color-mix(in srgb, var(--text-accent) 28%, var(--border-default));
-		background: color-mix(in srgb, var(--surface-accent, #e8f0f5) 45%, var(--surface-raised));
+		border-color: color-mix(in srgb, var(--brand-primary) 28%, var(--border-default));
+		background: color-mix(in srgb, var(--brand-soft) 45%, var(--surface-card));
 	}
 	.detail-message-meta {
 		display: flex;
@@ -857,7 +1022,7 @@
 	.detail-operation {
 		border: 1px solid var(--border-default);
 		border-radius: 9px;
-		background: var(--surface-raised);
+		background: var(--surface-card);
 	}
 	.detail-operation summary {
 		display: flex;
@@ -869,12 +1034,12 @@
 		font-size: 12px;
 	}
 	.detail-operation summary > span {
-		color: var(--text-success, var(--text-secondary));
+		color: var(--success-text);
 		font-size: 11px;
 		text-transform: uppercase;
 	}
 	.detail-operation summary > span.operation-failed {
-		color: var(--text-danger, var(--text-secondary));
+		color: var(--danger-text);
 	}
 	.detail-operation > p,
 	.operation-artifacts {
@@ -894,7 +1059,7 @@
 	}
 	.operation-artifacts a,
 	.citation-list a {
-		color: var(--text-accent);
+		color: var(--brand-primary);
 		text-decoration: none;
 	}
 	.operation-artifacts a:hover,
@@ -914,7 +1079,6 @@
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.candidate-row,
 		.drawer-spinner {
 			animation: none;
 			transition: none;
@@ -929,6 +1093,16 @@
 		.dataset-summary {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
+		.filters label {
+			flex: 1 1 170px;
+			min-width: 0;
+		}
+		.filters input,
+		.filters select {
+			width: 100%;
+			min-width: 0;
+			font-size: 1rem;
+		}
 		.filter-actions {
 			width: 100%;
 		}
@@ -939,6 +1113,9 @@
 		.drawer-content {
 			padding-left: 18px;
 			padding-right: 18px;
+		}
+		.candidate-drawer-panel {
+			width: 100vw;
 		}
 	}
 	@media (max-width: 380px) {

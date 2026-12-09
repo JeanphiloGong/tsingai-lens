@@ -25,7 +25,7 @@ ANSWER = "Paper A reports a higher scan speed."
 
 class ExportIdentity:
     async def check(self, token, permission_code):
-        return token == "exporter" and permission_code == "training_data.export"
+        return token == "exporter" and permission_code in {"training_data.export", "training_data.read"}
 
     async def resolve_session(self, token):
         return {"user_id": token, "email": "operator@example.test"}
@@ -94,6 +94,27 @@ async def test_preview_freeze_and_download(
 
         async with postgres_session_factory() as db:
             assert await db.scalar(select(func.count()).select_from(SftExportRunORM)) == 0
+
+        newest = await client.get(
+            "/api/v1/sft/candidates", params={"sort": "newest", "limit": 1}
+        )
+        assert newest.json()["data"]["items"][0]["candidate_id"] == "outside-time-range"
+        selected = {**filters, "status": "ready", "candidate_ids": ["eligible-b", "excluded"]}
+        assert (await client.get(f"{EXPORT_API}/preview", params=selected)).json()[
+            "data"
+        ]["exportable_count"] == 1
+        assert (await client.get(
+            f"{EXPORT_API}/preview", params={**selected, "status": "excluded"}
+        )).json()["data"]["exportable_count"] == 0
+        selection = (await client.post(EXPORT_API, json=selected)).json()["data"]
+        selected_download = await client.get(f"{EXPORT_API}/{selection['export_id']}/download")
+        with ZipFile(BytesIO(selected_download.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            assert manifest["filters"]["status"] == "ready"
+            assert manifest["filters"]["candidate_ids"] == ["eligible-b", "excluded"]
+            rows = archive.read("audit/dataset.jsonl").splitlines()
+            assert [json.loads(row)["candidate_id"] for row in rows] == ["eligible-b"]
+        assert selection["download_expires_at"] is None
 
         created = (await client.post(EXPORT_API, json=filters)).json()["data"]
         assert (created["status"], created["mode"], created["row_count"]) == ("completed", mode, 2)

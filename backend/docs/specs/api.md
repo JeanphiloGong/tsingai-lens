@@ -125,6 +125,7 @@ Optional filters:
   bound exclusive;
 - repeated `task_families` values filter task families;
 - `status` accepts `ready`, `excluded`, or `failed`;
+- `sort` accepts `oldest` (default) or `newest` by completion time;
 - `offset` defaults to `0` and `limit` defaults to `50`, with a maximum limit
   of `200`.
 
@@ -156,10 +157,14 @@ SFT export requires the global `training_data.export` permission.
   historical stream export without a stored file, returns
   `data.code=export_artifact_unavailable` in the HTTP 200 error envelope.
 
-Preview accepts `completed_from`, exclusive `completed_to`, and repeated
-`task_families` query values. Creation takes the same timestamps and a
-`task_families` array in its JSON body. Preview is read-only and its counts
-reflect the data at the time of the request.
+Preview accepts `completed_from`, exclusive `completed_to`, repeated
+`task_families` query values, optional `status` using the Candidate list values,
+and up to 25 repeated `candidate_ids` values to restrict an export to selected
+rows. Creation takes the same filters in its JSON body. Preview is read-only
+and reports eligible records at the time of the request. Creation reapplies
+dataset eligibility within the supplied scope and freezes the resulting records.
+Export status includes nullable `download_expires_at`. Current exports have no
+scheduled expiry.
 
 New ZIPs contain `audit/dataset.jsonl`, `training/train.jsonl`,
 `training/validation.jsonl`, `training/test.jsonl`, `manifest.json`, and

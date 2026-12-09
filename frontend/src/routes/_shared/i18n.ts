@@ -622,6 +622,12 @@ const translations: Record<Language, Translations> = {
 				feedback: 'Feedback',
 				settings: 'Settings'
 			},
+			settings: {
+				title: 'Workspace settings',
+				description: 'Configure how the Research Agent may act in this workspace.',
+				agentTitle: 'Research Agent permissions',
+				agentDescription: 'These defaults apply to new Agent Tasks started in this workspace.'
+			},
 			dataset: {
 				eyebrow: 'Training data',
 				title: 'SFT Dataset',
@@ -3931,6 +3937,12 @@ const translations: Record<Language, Translations> = {
 				assistant: 'AI 助手',
 				feedback: '反馈工作台',
 				settings: '设置'
+			},
+			settings: {
+				title: '工作区设置',
+				description: '配置 Research Agent 在此工作区中的操作方式。',
+				agentTitle: 'Research Agent 权限',
+				agentDescription: '这些默认设置适用于此工作区中新启动的 Agent Task。'
 			},
 			dataset: {
 				eyebrow: '训练数据',

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import AgentPermissionSettings from './AgentPermissionSettings.svelte';
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
@@ -659,9 +658,6 @@
 				{/each}
 			</div>
 		</details>
-	{/if}
-	{#if workspaceId}
-		{#key workspaceId}<AgentPermissionSettings {workspaceId} />{/key}
 	{/if}
 </section>
 

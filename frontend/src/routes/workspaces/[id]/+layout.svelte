@@ -121,7 +121,7 @@
 	class:workspace-tabs--compact={isFindingRoute}
 	aria-label={$t('workspace.tabsLabel')}
 >
-	{#each [['', 'overview'], ['/documents', 'papers'], ['/objectives', 'objectives'], ['/assistant', 'assistant']] as [suffix, label] (suffix)}
+	{#each [['', 'overview'], ['/documents', 'papers'], ['/objectives', 'objectives'], ['/assistant', 'assistant'], ['/settings', 'settings']] as [suffix, label] (suffix)}
 		{@const href = `/workspaces/${workspaceId}${suffix}`}
 		{@const active = suffix ? currentPath.startsWith(href) : currentPath === href}
 		<a

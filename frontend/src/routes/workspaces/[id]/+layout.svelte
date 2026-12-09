@@ -45,7 +45,6 @@
 		}
 	});
 
-
 	function formatDate(value?: string | null) {
 		if (!value) return '--';
 		const date = new Date(value);
@@ -130,7 +129,6 @@
 			aria-current={active ? 'page' : undefined}>{$t(`workspace.tabs.${label}`)}</a
 		>
 	{/each}
-
 </nav>
 
 <div class="workspace-panel">

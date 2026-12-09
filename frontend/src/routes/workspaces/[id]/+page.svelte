@@ -9,10 +9,7 @@
 		type WorkspaceDocument
 	} from '../../_shared/workspaceDocuments';
 	import { t } from '../../_shared/i18n';
-	import {
-		fetchWorkspaceObjectives,
-		type ObjectiveList
-	} from '../../_shared/researchView';
+	import { fetchWorkspaceObjectives, type ObjectiveList } from '../../_shared/researchView';
 	import {
 		formWorkspaceResearchQuestions,
 		getDocumentPreparation,
@@ -174,7 +171,9 @@
 	async function loadPreparations() {
 		const requestedWorkspaceId = workspaceId;
 		const states = await Promise.all(
-			documents.map((document) => getDocumentPreparation(requestedWorkspaceId, document.document_id))
+			documents.map((document) =>
+				getDocumentPreparation(requestedWorkspaceId, document.document_id)
+			)
 		);
 		if (requestedWorkspaceId === workspaceId) preparations = states;
 	}
@@ -195,7 +194,7 @@
 		error = '';
 		notice = '';
 		try {
-				const queued: DocumentPreparationState[] = [];
+			const queued: DocumentPreparationState[] = [];
 			const failures: unknown[] = [];
 			let nextTarget = 0;
 			const worker = async () => {
@@ -214,16 +213,16 @@
 				)
 			);
 			if (!queued.length && failures.length) throw failures[0];
-				const queuedIds = new Set(queued.map((state) => state.document_id));
-				preparations = [
-					...queued,
-					...preparations.filter((state) => !queuedIds.has(state.document_id))
-				];
+			const queuedIds = new Set(queued.map((state) => state.document_id));
+			preparations = [
+				...queued,
+				...preparations.filter((state) => !queuedIds.has(state.document_id))
+			];
 			await loadDocuments();
 			if (failures.length) {
 				error = errorMessage(failures[0]);
 			}
-				notice = $t('overview.currentModel.preparationQueued', { count: queued.length });
+			notice = $t('overview.currentModel.preparationQueued', { count: queued.length });
 			schedulePoll();
 		} catch (err) {
 			error = errorMessage(err);
@@ -253,7 +252,7 @@
 				blocked_reason: null
 			};
 			notice = $t('overview.currentModel.discoveryQueued');
-		schedulePoll();
+			schedulePoll();
 		} catch (err) {
 			error = errorMessage(err);
 		} finally {
@@ -341,8 +340,9 @@
 		const total = Math.max(items.length, ready + active.length);
 		const activeProgress = active.reduce((sum, state) => sum + state.progress_percent / 100, 0);
 		const percent = Math.round(((ready + activeProgress) / total) * 100);
-		const message =
-			String(active.find((state) => state.progress_detail?.message)?.progress_detail?.message ?? '');
+		const message = String(
+			active.find((state) => state.progress_detail?.message)?.progress_detail?.message ?? ''
+		);
 
 		return {
 			ready,

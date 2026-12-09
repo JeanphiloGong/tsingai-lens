@@ -114,11 +114,13 @@ export function conversationPath(sessionId = '') {
 }
 
 export async function createConversation(workspaceId: string, signal?: AbortSignal) {
-	return toConversation(await requestJson(conversationPath(), {
-		signal,
-		method: 'POST',
-		body: JSON.stringify({ workspace_id: workspaceId })
-	}));
+	return toConversation(
+		await requestJson(conversationPath(), {
+			signal,
+			method: 'POST',
+			body: JSON.stringify({ workspace_id: workspaceId })
+		})
+	);
 }
 
 export async function listConversations(
@@ -128,18 +130,20 @@ export async function listConversations(
 	const params = new URLSearchParams({ workspace_id: workspaceId });
 	if (options.limit !== undefined) params.set('limit', String(options.limit));
 	if (options.offset !== undefined) params.set('offset', String(options.offset));
-	const page = await requestJson(`${conversationPath()}?${params.toString()}`, {
+	const page = (await requestJson(`${conversationPath()}?${params.toString()}`, {
 		signal: options.signal,
 		method: 'GET'
-	}) as { items: unknown[]; limit: number; offset: number };
+	})) as { items: unknown[]; limit: number; offset: number };
 	return { ...page, items: page.items.map(toConversation) };
 }
 
 export async function fetchConversation(sessionId: string, signal?: AbortSignal) {
-	return toConversation(await requestJson(conversationPath(sessionId), {
-		signal,
-		method: 'GET'
-	}));
+	return toConversation(
+		await requestJson(conversationPath(sessionId), {
+			signal,
+			method: 'GET'
+		})
+	);
 }
 
 export async function deleteConversation(sessionId: string, signal?: AbortSignal) {
@@ -151,19 +155,23 @@ export async function setConversationPin(
 	isPinned: boolean,
 	signal?: AbortSignal
 ) {
-	return toConversation(await requestJson(`${conversationPath(sessionId)}/pin`, {
-		signal,
-		method: 'PUT',
-		body: JSON.stringify({ is_pinned: isPinned })
-	}));
+	return toConversation(
+		await requestJson(`${conversationPath(sessionId)}/pin`, {
+			signal,
+			method: 'PUT',
+			body: JSON.stringify({ is_pinned: isPinned })
+		})
+	);
 }
 
 export async function setConversationTitle(sessionId: string, title: string, signal?: AbortSignal) {
-	return toConversation(await requestJson(`${conversationPath(sessionId)}/title`, {
-		signal,
-		method: 'PUT',
-		body: JSON.stringify({ title })
-	}));
+	return toConversation(
+		await requestJson(`${conversationPath(sessionId)}/title`, {
+			signal,
+			method: 'PUT',
+			body: JSON.stringify({ title })
+		})
+	);
 }
 
 export type AcceptedTask = {
@@ -181,7 +189,8 @@ export async function sendConversationMessage(
 	signal?: AbortSignal
 ) {
 	return (await requestJson(`${conversationPath(conversationId)}/messages`, {
-		signal, method: 'POST',
+		signal,
+		method: 'POST',
 		body: JSON.stringify({
 			request_id: crypto.randomUUID(),
 			parent_message_id: parentMessageId,
@@ -205,7 +214,8 @@ export async function branchChatMessage(
 	return (await requestJson(
 		`${conversationPath(conversationId)}/messages/${encodeURIComponent(messageId)}/${action}`,
 		{
-			signal, method: 'POST',
+			signal,
+			method: 'POST',
 			body: JSON.stringify({
 				request_id: requestId,
 				model_connection_id: modelConnectionId,
@@ -215,22 +225,39 @@ export async function branchChatMessage(
 	)) as AcceptedTask;
 }
 
-export async function forkConversation(conversationId: string, messageId: string, signal?: AbortSignal) {
-	return toConversation(await requestJson(`${conversationPath(conversationId)}/forks`, {
-		signal, method: 'POST', body: JSON.stringify({ message_id: messageId })
-	}));
+export async function forkConversation(
+	conversationId: string,
+	messageId: string,
+	signal?: AbortSignal
+) {
+	return toConversation(
+		await requestJson(`${conversationPath(conversationId)}/forks`, {
+			signal,
+			method: 'POST',
+			body: JSON.stringify({ message_id: messageId })
+		})
+	);
 }
 
 export async function selectConversationPath(
-	conversationId: string, revision: number, target: { task_id: string } | { tip_message_id: string },
+	conversationId: string,
+	revision: number,
+	target: { task_id: string } | { tip_message_id: string },
 	signal?: AbortSignal
 ) {
-	return toConversation(await requestJson(`${conversationPath(conversationId)}/active-path`, {
-		signal, method: 'PUT', body: JSON.stringify({ expected_path_revision: revision, ...target })
-	}));
+	return toConversation(
+		await requestJson(`${conversationPath(conversationId)}/active-path`, {
+			signal,
+			method: 'PUT',
+			body: JSON.stringify({ expected_path_revision: revision, ...target })
+		})
+	);
 }
 
-export async function fetchConversationTree(sessionId: string, signal?: AbortSignal): Promise<ConversationTreeData> {
+export async function fetchConversationTree(
+	sessionId: string,
+	signal?: AbortSignal
+): Promise<ConversationTreeData> {
 	const value = await requestJson(`${conversationPath(sessionId)}/tree`, {
 		signal,
 		method: 'GET'
@@ -245,9 +272,7 @@ export async function fetchConversationTree(sessionId: string, signal?: AbortSig
 		active_path: tree.active_path,
 		nodes: tree.nodes.map((node) => {
 			const messageId =
-				typeof node.message_id === 'string'
-					? node.message_id
-					: String(node.node_id);
+				typeof node.message_id === 'string' ? node.message_id : String(node.node_id);
 			const role = node.kind === 'task' ? 'assistant' : 'user';
 			return {
 				kind: node.kind as ConversationTreeNode['kind'],
@@ -264,8 +289,7 @@ export async function fetchConversationTree(sessionId: string, signal?: AbortSig
 					source_contexts: []
 				},
 				parent_message_id:
-					typeof node.parent_node_id === 'string' &&
-					node.parent_node_id.startsWith('message:')
+					typeof node.parent_node_id === 'string' && node.parent_node_id.startsWith('message:')
 						? node.parent_node_id.slice('message:'.length)
 						: null,
 				answer: String(node.preview ?? ''),
@@ -302,18 +326,13 @@ function toConversation(value: unknown): Conversation {
 		updated_at: String(item.updated_at ?? ''),
 		title: typeof item.title === 'string' ? item.title : null,
 		is_pinned: item.is_pinned === true,
-		status:
-			item.status === 'running' || item.status === 'approval'
-				? item.status
-				: 'idle',
+		status: item.status === 'running' || item.status === 'approval' ? item.status : 'idle',
 		current_message_id: item.current_message_id as string | null,
 		current_task_id: item.current_task_id as string | null,
 		path_revision: item.path_revision as number,
 		root_conversation_id: null,
 		parent_conversation_id: null,
 		forked_from_message_id:
-			typeof item.forked_from_message_id === 'string'
-				? item.forked_from_message_id
-				: null
+			typeof item.forked_from_message_id === 'string' ? item.forked_from_message_id : null
 	};
 }

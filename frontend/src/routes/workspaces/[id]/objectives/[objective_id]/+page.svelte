@@ -3,6 +3,7 @@
 	import { page } from '$app/stores';
 	import { resolve } from '$app/paths';
 	import { onDestroy } from 'svelte';
+	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { ArrowLeft, RefreshCw } from '@lucide/svelte';
 	import FindingResults from '../../_components/FindingResults.svelte';
 	import ExperimentResults from '../../_components/ExperimentResults.svelte';
@@ -67,9 +68,14 @@
 	}
 
 	async function selectFinding(findingId: string) {
-		const params = new URLSearchParams($page.url.searchParams);
+		const params = new SvelteURLSearchParams($page.url.searchParams);
 		params.set('finding_id', findingId);
-		await goto(`${$page.url.pathname}?${params.toString()}`, {
+		const path = resolve('/workspaces/[id]/objectives/[objective_id]', {
+			id: workspaceId,
+			objective_id: objectiveId
+		});
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- The pathname is resolved before appending the query.
+		await goto(`${path}?${params.toString()}`, {
 			replaceState: true,
 			keepFocus: true,
 			noScroll: true

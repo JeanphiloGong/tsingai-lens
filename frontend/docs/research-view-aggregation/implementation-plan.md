@@ -78,15 +78,15 @@ Runtime dependency:
 
 Use the current frontend seams directly:
 
-| Concern                   | Owning seam                                                     |
-| ------------------------- | --------------------------------------------------------------- |
+| Concern                   | Owning seam                                                    |
+| ------------------------- | -------------------------------------------------------------- |
 | Collection shell and tabs | `frontend/src/routes/workspaces/[id]/+layout.svelte`           |
 | Collection overview       | `frontend/src/routes/workspaces/[id]/+page.svelte`             |
 | Collection materials      | `frontend/src/routes/workspaces/[id]/materials/`               |
 | Collection documents      | `frontend/src/routes/workspaces/[id]/documents/`               |
 | Collection comparisons    | `frontend/src/routes/workspaces/[id]/comparisons/`             |
 | Paper detail              | `frontend/src/routes/workspaces/[id]/documents/[document_id]/` |
-| Shared API helpers        | `frontend/src/routes/_shared/`                                  |
+| Shared API helpers        | `frontend/src/routes/_shared/`                                 |
 | Route-local tests         | `frontend/src/routes/workspaces/`                              |
 
 Do not create route-level compatibility pages for old raw-result navigation.
@@ -475,9 +475,9 @@ or normalize API payloads themselves.
 
 ### Tests To Add Or Extend
 
-| File                                                                                               | Test focus                                                                  |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `frontend/src/routes/_shared/researchView.spec.ts`                                                 | helper normalization, state mapping, value formatting                       |
+| File                                                                                              | Test focus                                                                  |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `frontend/src/routes/_shared/researchView.spec.ts`                                                | helper normalization, state mapping, value formatting                       |
 | `frontend/src/routes/workspaces/[id]/workspace-page.svelte.spec.ts`                               | overview ready/partial/processing states and primary action                 |
 | `frontend/src/routes/workspaces/[id]/materials/materials-page.svelte.spec.ts`                     | material summaries, alias display, profile links                            |
 | `frontend/src/routes/workspaces/[id]/materials/material-detail-page.svelte.spec.ts`               | material profile modules, material-scoped comparisons                       |

@@ -115,7 +115,9 @@ it('renders read_source summaries from the returned Source metadata', async () =
 		})
 	});
 	document.querySelector<HTMLDetailsElement>('[data-testid="research-activity"] summary')?.click();
-	await expect.element(page.getByText('已读取Paper A · Methods · p. 8', { exact: true })).toBeVisible();
+	await expect
+		.element(page.getByText('已读取Paper A · Methods · p. 8', { exact: true }))
+		.toBeVisible();
 });
 
 it('renders inspect_table summaries from returned shape counts', async () => {

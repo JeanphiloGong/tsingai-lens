@@ -96,7 +96,7 @@
 					}}
 					disabled={busy}
 				>
-					{#each modes as mode}<option value={mode}>{$t(`agentPolicy.modes.${mode}`)}</option
+					{#each modes as mode (mode)}<option value={mode}>{$t(`agentPolicy.modes.${mode}`)}</option
 						>{/each}
 				</select>
 				<button

@@ -83,13 +83,14 @@ export async function formWorkspaceResearchQuestions(
 }
 
 export async function getResearchWorkItem(workItemId: string): Promise<ResearchWorkItemDetail> {
-	return (await requestJson(
-		`/research-work-items/${encodeURIComponent(workItemId)}`,
-		{ method: 'GET' }
-	)) as ResearchWorkItemDetail;
+	return (await requestJson(`/research-work-items/${encodeURIComponent(workItemId)}`, {
+		method: 'GET'
+	})) as ResearchWorkItemDetail;
 }
 
-export function isResearchWorkItemActive(item: ResearchWorkItemDetail | ResearchWorkItemScope | null) {
+export function isResearchWorkItemActive(
+	item: ResearchWorkItemDetail | ResearchWorkItemScope | null
+) {
 	return Boolean(
 		item &&
 		item.current_stage !== 'objectives_created' &&

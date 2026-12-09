@@ -54,4 +54,4 @@ context.
 - Document preparation progress comes from persisted Document Preparation state.
 
 The browser contract remains same-origin and is implemented through the shared
-request helpers in frontend/src/routes/_shared.
+request helpers in frontend/src/routes/\_shared.

@@ -42,9 +42,7 @@ describe('getWorkspaceStatusGroup', () => {
 	});
 
 	it('does not hide an active workspace run behind ready documents', () => {
-		expect(getWorkspaceStatusGroup(workspace('processing', ['ready', 'ready']))).toBe(
-			'processing'
-		);
+		expect(getWorkspaceStatusGroup(workspace('processing', ['ready', 'ready']))).toBe('processing');
 	});
 
 	it('prioritizes failed documents as attention required', () => {

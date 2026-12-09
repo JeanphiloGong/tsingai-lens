@@ -149,9 +149,7 @@ test('login opens a workspace and a rejected download creates no file', async ({
 	expect(errors).toEqual([]);
 });
 
-test('an expired session returns the authenticated workspace reader to login', async ({
-	page
-}) => {
+test('an expired session returns the authenticated workspace reader to login', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
 	const state = await installApi(page);

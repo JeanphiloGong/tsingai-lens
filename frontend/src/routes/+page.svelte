@@ -66,8 +66,7 @@
 	$: sortedWorkspaces = [...$workspaces].sort(compareWorkspacesByUpdated);
 	$: latestWorkspaceId = sortedWorkspaces[0]?.workspace_id ?? '';
 	$: canReadDataset =
-		$permissionState.status === 'ready' &&
-		$permissionState.codes.includes('training_data.read');
+		$permissionState.status === 'ready' && $permissionState.codes.includes('training_data.read');
 	$: visibleWorkspaces = sortedWorkspaces.filter((workspace) => {
 		const query = searchTerm.trim().toLowerCase();
 		const matchesQuery =
@@ -329,7 +328,7 @@
 
 		try {
 			setRowMessage(workspace.workspace_id, $t('home.indexing'));
-			const runs = await Promise.all(
+			await Promise.all(
 				pendingDocuments.map((document) =>
 					prepareWorkspaceDocument(workspace.workspace_id, document.document_id)
 				)
@@ -499,9 +498,7 @@
 								<a
 									class="next-link"
 									href={resolve(
-										statusGroup === 'complete'
-											? '/workspaces/[id]/objectives'
-											: '/workspaces/[id]',
+										statusGroup === 'complete' ? '/workspaces/[id]/objectives' : '/workspaces/[id]',
 										{ id: workspace.workspace_id }
 									)}
 								>
@@ -609,9 +606,7 @@
 							{step}
 							<ArrowRight size={16} aria-hidden="true" />
 						</a>
-						<a
-							class="enter-link"
-							href={resolve('/workspaces/[id]', { id: workspace.workspace_id })}
+						<a class="enter-link" href={resolve('/workspaces/[id]', { id: workspace.workspace_id })}
 							>{$t('home.actionEnter')}</a
 						>
 					</div>

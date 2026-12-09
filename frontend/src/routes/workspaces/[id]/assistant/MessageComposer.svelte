@@ -272,8 +272,7 @@
 		let alreadyUploadedCount = 0;
 		let failedCount = 0;
 		for (const item of candidates) {
-			if (destroyed || generation !== uploadGeneration || ownerWorkspaceId !== workspaceId)
-				return;
+			if (destroyed || generation !== uploadGeneration || ownerWorkspaceId !== workspaceId) return;
 			const result = await uploadAndPrepareItem(item, ownerWorkspaceId, generation);
 			if (result === 'queued') queuedCount += 1;
 			if (result === 'already_uploaded') alreadyUploadedCount += 1;

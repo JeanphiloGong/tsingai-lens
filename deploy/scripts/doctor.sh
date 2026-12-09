@@ -189,6 +189,7 @@ PY
       document-preparation-worker \
       objective-discovery-worker \
       objective-analysis-worker \
+      training-data-worker
     do
       if printf '%s\n' "$RUNNING_SERVICES" | grep -qx "$worker"; then
         pass "$worker container is running"

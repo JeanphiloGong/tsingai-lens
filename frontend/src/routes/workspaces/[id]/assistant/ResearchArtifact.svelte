@@ -325,7 +325,7 @@
 			<div class="image-previews">
 				<strong>{$t('researchAgent.capability.sourcePreview')}</strong>
 				{#each resultImages(artifact.resultMessage) as image (image.src)}
-					<a href={image.src} target="_blank" rel="noreferrer">
+					<a href={image.src} target="_blank" rel="external noreferrer">
 						<img
 							src={image.src}
 							alt={image.alt || resultTitle(artifact.resultMessage, artifact.toolName, $t)}

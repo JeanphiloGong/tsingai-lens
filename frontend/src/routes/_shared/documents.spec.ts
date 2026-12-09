@@ -62,7 +62,7 @@ describe('documents shared helpers', () => {
 			offset: 25,
 			limit: 25,
 			query: '  laser  ',
-			docType: 'review',
+			docType: 'review'
 		});
 
 		expect(requestJson).toHaveBeenCalledWith(

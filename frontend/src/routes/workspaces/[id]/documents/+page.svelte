@@ -86,7 +86,9 @@
 	}
 
 	function displayTitle(profile: DocumentProfile, index: number) {
-		return profile.description?.trim() || $t('research.documents.untitledPaper', { number: index + 1 });
+		return (
+			profile.description?.trim() || $t('research.documents.untitledPaper', { number: index + 1 })
+		);
 	}
 
 	function documentTypeLabel(profile: DocumentProfile) {

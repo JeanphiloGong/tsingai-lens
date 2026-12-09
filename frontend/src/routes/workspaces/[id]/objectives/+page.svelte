@@ -55,13 +55,6 @@
 		}
 	}
 
-	function objectiveHref(objective: ObjectiveSummary) {
-		return resolve('/workspaces/[id]/objectives/[objective_id]', {
-			id: workspaceId,
-			objective_id: objective.objective_id
-		});
-	}
-
 	function statusLabel(objective: ObjectiveSummary) {
 		if (objective.published_analysis_version !== null) {
 			return 'v' + objective.published_analysis_version;
@@ -78,7 +71,12 @@
 			<h1>{$t('objectiveWorkspace.list')}</h1>
 			<p>{$t('research.objectives.description')}</p>
 		</div>
-		<button class="btn btn--ghost" type="button" on:click={() => void loadObjectives()} disabled={loading}>
+		<button
+			class="btn btn--ghost"
+			type="button"
+			on:click={() => void loadObjectives()}
+			disabled={loading}
+		>
 			{$t('research.objectives.refresh')}
 		</button>
 	</header>
@@ -107,15 +105,31 @@
 				<article class="objective-card">
 					<div class="objective-card__heading">
 						<div>
-							<h2><a href={objectiveHref(objective)}>{objective.question}</a></h2>
+							<h2>
+								<a
+									href={resolve('/workspaces/[id]/objectives/[objective_id]', {
+										id: workspaceId,
+										objective_id: objective.objective_id
+									})}>{objective.question}</a
+								>
+							</h2>
 							<p>{objective.material_scope.join(' · ') || objective.objective_id}</p>
 						</div>
 						<span>{statusLabel(objective)}</span>
 					</div>
 					<dl>
-						<div><dt>{$t('research.objectives.labels.variables')}</dt><dd>{objective.variables.join(', ') || '—'}</dd></div>
-						<div><dt>{$t('research.objectives.labels.outcomes')}</dt><dd>{objective.outcomes.join(', ') || '—'}</dd></div>
-						<div><dt>{$t('research.objectives.labels.questionSources')}</dt><dd>{objective.seed_document_ids.length}</dd></div>
+						<div>
+							<dt>{$t('research.objectives.labels.variables')}</dt>
+							<dd>{objective.variables.join(', ') || '—'}</dd>
+						</div>
+						<div>
+							<dt>{$t('research.objectives.labels.outcomes')}</dt>
+							<dd>{objective.outcomes.join(', ') || '—'}</dd>
+						</div>
+						<div>
+							<dt>{$t('research.objectives.labels.questionSources')}</dt>
+							<dd>{objective.seed_document_ids.length}</dd>
+						</div>
 					</dl>
 				</article>
 			{/each}
@@ -124,19 +138,76 @@
 </section>
 
 <style>
-	.objectives-page { display: grid; gap: 20px; max-width: 1100px; margin: 0 auto; }
-	.page-heading, .objective-card__heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
-	.page-heading h1, .objective-card h2, .objective-card p, .objective-card dl { margin: 0; }
-	.page-heading p { color: var(--text-secondary); }
-	.objective-search { display: grid; gap: 6px; max-width: 420px; }
-	.objective-search input { border: 1px solid var(--border-default); border-radius: 8px; padding: 9px 11px; }
-	.objective-list { display: grid; gap: 12px; }
-	.objective-card { border: 1px solid var(--border-default); border-radius: 12px; padding: 18px; display: grid; gap: 16px; }
-	.objective-card__heading span { color: var(--brand-primary); font-size: 13px; white-space: nowrap; }
-	.objective-card dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-	.objective-card dt { color: var(--text-secondary); font-size: 12px; }
-	.objective-card dd { margin: 4px 0 0; }
-	.state, .empty-state { padding: 36px 0; }
-	.state--error { color: var(--danger-text, #b42318); }
-	@media (max-width: 720px) { .objective-card dl { grid-template-columns: 1fr; } }
+	.objectives-page {
+		display: grid;
+		gap: 20px;
+		max-width: 1100px;
+		margin: 0 auto;
+	}
+	.page-heading,
+	.objective-card__heading {
+		display: flex;
+		justify-content: space-between;
+		gap: 16px;
+		align-items: flex-start;
+	}
+	.page-heading h1,
+	.objective-card h2,
+	.objective-card p,
+	.objective-card dl {
+		margin: 0;
+	}
+	.page-heading p {
+		color: var(--text-secondary);
+	}
+	.objective-search {
+		display: grid;
+		gap: 6px;
+		max-width: 420px;
+	}
+	.objective-search input {
+		border: 1px solid var(--border-default);
+		border-radius: 8px;
+		padding: 9px 11px;
+	}
+	.objective-list {
+		display: grid;
+		gap: 12px;
+	}
+	.objective-card {
+		border: 1px solid var(--border-default);
+		border-radius: 12px;
+		padding: 18px;
+		display: grid;
+		gap: 16px;
+	}
+	.objective-card__heading span {
+		color: var(--brand-primary);
+		font-size: 13px;
+		white-space: nowrap;
+	}
+	.objective-card dl {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 12px;
+	}
+	.objective-card dt {
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
+	.objective-card dd {
+		margin: 4px 0 0;
+	}
+	.state,
+	.empty-state {
+		padding: 36px 0;
+	}
+	.state--error {
+		color: var(--danger-text, #b42318);
+	}
+	@media (max-width: 720px) {
+		.objective-card dl {
+			grid-template-columns: 1fr;
+		}
+	}
 </style>

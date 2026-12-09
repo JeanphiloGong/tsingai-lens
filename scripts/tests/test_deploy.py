@@ -11,8 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SERVICES = ['postgres', 'frontend', 'backend', 'user-service',
             'document-preparation-worker', 'objective-discovery-worker', 'objective-analysis-worker',
-            'feedback-analysis-worker', 'correction-signal-analysis-worker',
-            'tool-failure-analysis-worker', 'dataset-sample-worker']
+            'training-data-worker']
 DOCKER = r'''#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
@@ -166,8 +165,7 @@ class ComposeContract(unittest.TestCase):
             self.assertEqual(services['backend']['environment']['USER_RPC_TARGET'], 'user-service:50057')
             key_path = '/run/lens-secrets/model-key'
             for name in ('backend', 'document-preparation-worker', 'objective-discovery-worker',
-                         'objective-analysis-worker', 'correction-signal-analysis-worker',
-                         'dataset-sample-worker'):
+                         'objective-analysis-worker', 'training-data-worker'):
                 service = services[name]
                 self.assertEqual(service['environment']['LENS_MODEL_KEY_FILE'], key_path)
                 mount = next(volume for volume in service['volumes'] if volume['target'] == key_path)

@@ -53,7 +53,6 @@
 		type TaskState,
 		type TaskExecutionEvent,
 		type TaskTranscriptEntry,
-		type TaskTranscriptResponse,
 		type TaskMessageLink,
 		type Operation,
 		type AgentTurn

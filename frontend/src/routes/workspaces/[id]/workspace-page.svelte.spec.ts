@@ -53,7 +53,11 @@ const storedDocument = {
 	preparation_fingerprint: null
 };
 
-function preparationState(documentId: string, status: string, overrides: Record<string, unknown> = {}) {
+function preparationState(
+	documentId: string,
+	status: string,
+	overrides: Record<string, unknown> = {}
+) {
 	return {
 		workspace_id: 'col_123',
 		document_id: documentId,
@@ -133,14 +137,20 @@ describe('current workspace document workflow', () => {
 	it('keeps upload available while another document is preparing', async () => {
 		render(Page);
 		await expect.element(browserPage.getByText('Parsing paper.')).toBeInTheDocument();
-		await expect.element(browserPage.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '78');
-		await expect.element(browserPage.getByRole('button', { name: 'Upload documents' })).not.toBeDisabled();
+		await expect
+			.element(browserPage.getByRole('progressbar'))
+			.toHaveAttribute('aria-valuenow', '78');
+		await expect
+			.element(browserPage.getByRole('button', { name: 'Upload documents' }))
+			.not.toBeDisabled();
 	});
 
 	it('forms research questions through a workspace analysis Work Item', async () => {
 		render(Page);
 		await browserPage.getByRole('button', { name: 'Form research questions from 1' }).click();
-		const discoveryCall = fetchMock.mock.calls.find(([input]) => String(input).includes('/objective-discovery'));
+		const discoveryCall = fetchMock.mock.calls.find(([input]) =>
+			String(input).includes('/objective-discovery')
+		);
 		expect(discoveryCall).toBeDefined();
 		expect(JSON.parse(String(discoveryCall?.[1]?.body))).toEqual({ document_ids: ['doc_ready'] });
 	});
@@ -152,16 +162,24 @@ describe('current workspace document workflow', () => {
 			const url = new URL(raw, 'http://localhost');
 			const method = input instanceof Request ? input.method : (init?.method ?? 'GET');
 			if (url.pathname.endsWith('/documents')) return jsonResponse({ items: [readyDocument] });
-			if (url.pathname.endsWith('/preparation')) return jsonResponse(preparationState('doc_ready', 'ready'));
+			if (url.pathname.endsWith('/preparation'))
+				return jsonResponse(preparationState('doc_ready', 'ready'));
 			if (url.pathname.endsWith('/objectives')) {
 				return jsonResponse({
 					workspace_id: 'col_123',
 					objectives: reads
-						? [{ objective_id: 'obj-1', question: 'How does heat affect strength?', confirmation_status: 'candidate' }]
+						? [
+								{
+									objective_id: 'obj-1',
+									question: 'How does heat affect strength?',
+									confirmation_status: 'candidate'
+								}
+							]
 						: []
 				});
 			}
-			if (url.pathname.endsWith('/objective-discovery') && method === 'POST') return jsonResponse(discoveryScope());
+			if (url.pathname.endsWith('/objective-discovery') && method === 'POST')
+				return jsonResponse(discoveryScope());
 			if (url.pathname.endsWith('/research-work-items/work_discovery')) {
 				reads += 1;
 				return jsonResponse(discoveryScope({ current_stage: 'objectives_created' }));
@@ -169,7 +187,9 @@ describe('current workspace document workflow', () => {
 			throw new Error('unexpected request: ' + method + ' ' + url.pathname);
 		});
 		render(Page);
-		await expect.element(browserPage.getByRole('button', { name: 'Form research questions from 1' })).toBeInTheDocument();
+		await expect
+			.element(browserPage.getByRole('button', { name: 'Form research questions from 1' }))
+			.toBeInTheDocument();
 		await browserPage.getByRole('button', { name: 'Form research questions from 1' }).click();
 		await new Promise((resolve) => setTimeout(resolve, 2700));
 		await expect

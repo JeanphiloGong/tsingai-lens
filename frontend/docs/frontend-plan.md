@@ -1,8 +1,8 @@
 # 前端同源 API 说明
 
 本文档描述当前前端公开合同。浏览器请求统一使用同源
-/api/v1/*、/api/* 和 /user-api/v1/*，共享请求封装位于
-frontend/src/routes/_shared/api.ts。
+/api/v1/_、/api/_ 和 /user-api/v1/\*，共享请求封装位于
+frontend/src/routes/\_shared/api.ts。
 
 ## 当前研究入口
 
@@ -43,7 +43,7 @@ review 页面。
 
 ## 共享请求约束
 
-- 所有请求通过 _shared/api.ts 使用 same-origin cookie。
+- 所有请求通过 \_shared/api.ts 使用 same-origin cookie。
 - JSON 响应使用 {code,message,data,meta}。
 - 请求函数验证响应中的 workspace、Objective 和 analysis version 身份。
 - SSE 开始前处理 JSON 拒绝，开始后处理错误事件和取消。

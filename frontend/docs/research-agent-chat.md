@@ -22,14 +22,14 @@ timeline after completion.
 ## Browser contract
 
 POST /api/v1/conversations
-GET  /api/v1/conversations/{conversation_id}
-GET  /api/v1/conversations/{conversation_id}/messages
+GET /api/v1/conversations/{conversation_id}
+GET /api/v1/conversations/{conversation_id}/messages
 POST /api/v1/conversations/{conversation_id}/messages
-GET  /api/v1/conversations/{conversation_id}/tasks/{task_id}/transcript
-GET  /api/v1/conversations/{conversation_id}/tasks/{task_id}/events
-GET  /api/v1/research-work-items/{work_item_id}/timeline
+GET /api/v1/conversations/{conversation_id}/tasks/{task_id}/transcript
+GET /api/v1/conversations/{conversation_id}/tasks/{task_id}/events
+GET /api/v1/research-work-items/{work_item_id}/timeline
 POST /api/v1/research-work-items/{work_item_id}/tasks
-GET  /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events
+GET /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events
 
 The browser keeps one Transcript state for each Task. Transcript GET and
 `transcript.appended` SSE events update that state. `entry_id` removes duplicate

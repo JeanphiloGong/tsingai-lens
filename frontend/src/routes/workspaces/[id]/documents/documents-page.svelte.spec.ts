@@ -99,7 +99,7 @@ describe('workspaces/[id]/documents/+page.svelte', () => {
 						...profile(2),
 						document_id: 'abcdef1234567890abcdef1234567890',
 						description: 'Review needing inspection',
-						doc_type: 'review',
+						doc_type: 'review'
 					}
 				]
 			})
@@ -229,7 +229,7 @@ describe('workspaces/[id]/documents/+page.svelte', () => {
 					by_doc_type: {},
 					warnings: []
 				},
-			items: query ? [{ ...profile(88), description: 'Laser porosity study' }] : [profile(1)]
+				items: query ? [{ ...profile(88), description: 'Laser porosity study' }] : [profile(1)]
 			});
 		});
 
@@ -269,7 +269,7 @@ describe('workspaces/[id]/documents/+page.svelte', () => {
 							{
 								...profile(91),
 								description: 'Review needing inspection',
-								doc_type: 'review',
+								doc_type: 'review'
 							}
 						]
 					: [profile(1)]

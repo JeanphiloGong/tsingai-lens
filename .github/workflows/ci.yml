@@ -76,7 +76,7 @@ jobs:
         run: >-
           uv run --frozen pytest -q
           tests/unit/infra/test_identity_client.py
-          tests/unit/routers/test_auth_collections_api.py
+          tests/unit/routers/test_auth_workspaces_api.py
           tests/integration/persistence/test_identity_import.py
       - name: Verify PostgreSQL cutover migrations
         run: >-

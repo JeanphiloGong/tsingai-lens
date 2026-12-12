@@ -166,6 +166,12 @@ async def test_graph_depth_limits_filters_and_scoped_neighbor_cursor(
     assert second["next_cursor"] is None
     assert second["nodes"][1]["name"] == objective.question
     assert second["nodes"][1]["state"] == objective.confirmation_status
+    objective_id = second["nodes"][1]["id"]
+    detail = await read(client, f"{GRAPH}/nodes/{objective_id}")
+    assert detail["attribute_items"] == [
+        {"key": "state", "label": "Status", "value": objective.confirmation_status}
+    ]
+    assert "source" not in detail
     assert (await read(client, path, direction="in"))["edges"] == []
     for change in (
         {"direction": "out"},

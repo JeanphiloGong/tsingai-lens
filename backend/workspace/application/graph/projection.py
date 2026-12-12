@@ -2,23 +2,12 @@ from base64 import urlsafe_b64encode
 from dataclasses import dataclass, field
 from json import dumps
 
-from document.application.source_reading import SourceLocator
 from exceptions import ResourceNotFoundException
 
 
 def node_id(kind: str, *identity: str | int) -> str:
     value = dumps([kind, *identity], ensure_ascii=False, separators=(",", ":"))
     return urlsafe_b64encode(value.encode()).decode().rstrip("=")
-
-
-def source_node_id(
-    document_id: str,
-    source_version: str,
-    source_kind: str,
-    source_ref: str,
-) -> str:
-    """Identify a location within a particular parse of a document."""
-    return node_id("source", document_id, source_version, source_kind, source_ref)
 
 
 @dataclass(frozen=True)
@@ -29,25 +18,12 @@ class GraphNode:
     state: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class SourceNode(GraphNode):
-    locator: SourceLocator
-    source_version: str
-
-
 @dataclass(frozen=True)
 class GraphEdge:
     id: str
     source: str
     target: str
     kind: str
-
-
-@dataclass(frozen=True)
-class GraphAttribute:
-    key: str
-    label: str
-    value: str | int | float | bool | None
 
 
 @dataclass

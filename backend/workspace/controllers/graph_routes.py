@@ -6,13 +6,9 @@ from pydantic import BaseModel, ConfigDict
 
 from http_api.authentication import get_current_user_id
 from http_api.response import ApiResponse, make_api_response
-from workspace.application import graph_service
-from workspace.application.graph_projection import (
-    GraphAttribute,
-    GraphEdge,
-    GraphNode,
-    SourceNode,
-)
+from workspace.application.graph import service
+from workspace.application.graph.nodes import SourceNode
+from workspace.application.graph.projection import GraphEdge, GraphNode
 
 router = APIRouter(prefix="/workspaces", tags=["workspace-graph"])
 UserId = Annotated[str, Depends(get_current_user_id)]
@@ -26,6 +22,12 @@ class GraphPageResponse(BaseModel):
     edges: list[GraphEdge]
     next_cursor: str | None
     truncated: bool
+
+
+class GraphAttribute(BaseModel):
+    key: str
+    label: str
+    value: str | int | float | bool | None
 
 
 class GraphNodeDetailResponse(BaseModel):
@@ -78,7 +80,7 @@ async def read_graph(
     limit: Annotated[int, Query(ge=1, le=200)] = 80,
 ) -> Response:
     hops = depth if depth is not None else (1 if root_node_id else 0)
-    result = await graph_service.read_graph(
+    result = await service.read_graph(
         workspace_id,
         user_id,
         root_node_id,
@@ -98,13 +100,13 @@ async def read_neighbors(
     workspace_id: str,
     node_id: str,
     user_id: UserId,
-    direction: graph_service.NeighborDirection = "both",
+    direction: service.NeighborDirection = "both",
     node_types: Annotated[str, Query(max_length=512)] = "",
     edge_types: Annotated[str, Query(max_length=512)] = "",
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
     cursor: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Response:
-    result = await graph_service.read_neighbors(
+    result = await service.read_neighbors(
         workspace_id,
         user_id,
         node_id,
@@ -124,12 +126,14 @@ async def read_neighbors(
 async def read_node_detail(
     workspace_id: str, node_id: str, user_id: UserId
 ) -> Response:
-    result = await graph_service.read_node_detail(workspace_id, user_id, node_id)
+    result = await service.read_node_detail(workspace_id, user_id, node_id)
     node = result.node
     common = {
         "node": node,
         "attribute_items": (
-            [GraphAttribute("state", "Status", node.state)] if node.state else []
+            [GraphAttribute(key="state", label="Status", value=node.state)]
+            if node.state
+            else []
         ),
         "relation_counts": result.relation_counts,
         "relations": result.relations,

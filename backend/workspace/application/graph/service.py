@@ -4,18 +4,16 @@ from hashlib import sha256
 from json import dumps
 from typing import Literal
 
-from document.application.source_reading import SourceLocator
-from document.domain.source import SourceDocumentNode, build_source_document_tree
+from document.domain.source import build_source_document_tree
 from document.repositories.source_repository import SourceRepo
 from exceptions import RequestInvalidException
 from research.repositories.objective_repository import ObjectiveRepo
-from workspace.application.graph_projection import (
+from workspace.application.graph.nodes import structure_node
+from workspace.application.graph.projection import (
     GraphEdge,
     GraphNode,
     GraphProjection,
-    SourceNode,
     node_id,
-    source_node_id,
 )
 from workspace.application.workspace_service import get_workspace_for_user
 
@@ -38,42 +36,12 @@ class GraphNodeDetail:
     relations: dict[str, list[GraphNode]]
 
 
-def _structure_node(item: SourceDocumentNode, version: str) -> GraphNode:
-    name = (item.title or "").strip()
-    if item.node_type in {"paragraph", "figure"} and item.text:
-        name = " ".join(item.text.split())[:160] or name
-    name = name or item.node_type.title()
-    ref = item.source_ref_id
-    kind = "text_window" if item.source_ref_kind == "block" else item.source_ref_kind
-    if not ref or kind not in {"text_window", "table", "figure"}:
-        identifier = node_id(
-            "document_structure", item.document_id, version, item.node_id
-        )
-        return GraphNode(identifier, item.node_type, name)
-
-    return SourceNode(
-        source_node_id(item.document_id, version, kind, ref),
-        item.node_type,
-        name,
-        source_version=version,
-        locator=SourceLocator(
-            document_id=item.document_id,
-            source_kind=kind,
-            source_ref=ref,
-            source_type="text" if kind == "text_window" else kind,
-            page=item.page_start,
-            heading_path=" / ".join(item.heading_path) or None,
-        ),
-    )
-
-
 async def read_workspace_graph(
     workspace_id: str,
     user_id: str,
     *,
     include_members: bool,
     include_structure: bool,
-    center_id: str | None = None,
 ) -> GraphProjection:
     """Authorize the workspace before projecting any of its documents or objectives."""
     workspace = await get_workspace_for_user(workspace_id, user_id)
@@ -128,7 +96,7 @@ async def read_workspace_graph(
             for item in tree.nodes.values():
                 if item.node_type not in {"section", "paragraph", "table", "figure"}:
                     continue
-                node = _structure_node(item, version)
+                node = structure_node(item, version)
                 graph.nodes[node.id] = node
                 ids[item.node_id] = node.id
             for item in tree.nodes.values():
@@ -181,7 +149,6 @@ async def read_graph(
         user_id,
         include_members=depth > 0 or root != workspace_root,
         include_structure=depth > 1 or root != workspace_root,
-        center_id=root,
     )
     selected = {root: graph.require_node(root)}
     edges: dict[str, GraphEdge] = {}
@@ -222,7 +189,6 @@ async def read_neighbors(
         user_id,
         include_members=True,
         include_structure=center != node_id("workspace", workspace_id),
-        center_id=center,
     )
     node = graph.require_node(center)
     groups: dict[str, list[GraphEdge]] = {}
@@ -274,7 +240,6 @@ async def read_node_detail(
         user_id,
         include_members=True,
         include_structure=center != node_id("workspace", workspace_id),
-        center_id=center,
     )
     node = graph.require_node(center)
     groups: dict[str, dict[str, GraphNode]] = {}

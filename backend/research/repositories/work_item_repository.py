@@ -244,24 +244,26 @@ class WorkItemRepository:
         self, *, work_item_id: str, user_id: str
     ) -> WorkItemTimeline:
         async with database.AsyncSessionLocal() as db:
-            row = await db.execute(
-                select(
-                    ConversationORM.conversation_id,
-                    ConversationORM.workspace_id,
-                    WorkItemORM.current_stage,
-                    WorkItemORM.revision,
-                )
-                .join(
-                    WorkItemORM,
-                    WorkItemORM.work_item_id == ConversationORM.work_item_id,
-                )
-                .join(
-                    WorkspaceORM,
-                    WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
-                )
-                .where(
-                    ConversationORM.work_item_id == work_item_id,
-                    WorkspaceORM.owner_user_id == user_id,
+            row = (
+                await db.execute(
+                    select(
+                        ConversationORM.conversation_id,
+                        ConversationORM.workspace_id,
+                        WorkItemORM.current_stage,
+                        WorkItemORM.revision,
+                    )
+                    .join(
+                        WorkItemORM,
+                        WorkItemORM.work_item_id == ConversationORM.work_item_id,
+                    )
+                    .join(
+                        WorkspaceORM,
+                        WorkspaceORM.workspace_id == WorkItemORM.workspace_id,
+                    )
+                    .where(
+                        ConversationORM.work_item_id == work_item_id,
+                        WorkspaceORM.owner_user_id == user_id,
+                    )
                 )
             ).one_or_none()
             if row is None:

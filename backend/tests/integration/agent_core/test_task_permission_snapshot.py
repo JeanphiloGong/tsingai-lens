@@ -5,7 +5,7 @@ from conversation.application.conversation_service import ConversationService
 from conversation.repositories.conversation_repository import ConversationRepository
 from infra.persistence.postgres.models.work_item import WorkItemORM
 from research.controllers.work_item_routes import research_execution
-from tests.support.postgres import seed_workspace
+from tests.support.postgres import seed_objective, seed_workspace
 from workspace.repositories.workspace_repository import WorkspaceRepo
 
 
@@ -54,11 +54,12 @@ async def test_research_stage_and_timeline_messages_snapshot_their_workspace(
     postgres_session_factory,
 ):
     await seed_workspace(postgres_session_factory, "papers", user_id="owner")
+    await seed_objective(postgres_session_factory, "papers", "objective-1")
     async with postgres_session_factory.begin() as db:
         db.add(WorkItemORM(
             work_item_id="analysis", workspace_id="papers", title="Compare heat treatments",
             kind="objective_research", status="active", current_stage="defining_scope",
-            document_ids=[],
+            objective_id="objective-1", document_ids=[],
         ))
 
     await WorkspaceRepo.update_agent_permission_policy(
@@ -80,3 +81,10 @@ async def test_research_stage_and_timeline_messages_snapshot_their_workspace(
     second = await tasks.load_for_execution(task_id=message.task_id, user_id="owner")
     assert (first.permission_mode, first.permission_revision) == ("read_only", 2)
     assert (second.permission_mode, second.permission_revision) == ("auto", 3)
+    research_state = first.checkpoint["research_state"]
+    assert research_state["objective_snapshot"]["objective_id"] == "objective-1"
+    assert research_state["objective_snapshot"]["question"] == (
+        "How does laser power affect measured porosity?"
+    )
+    assert research_state["seed_document_ids"] == []
+    assert research_state["reading_sources"] == []

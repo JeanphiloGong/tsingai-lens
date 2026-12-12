@@ -216,6 +216,56 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
     return state, model_state
 
 
+async def _experiment_task_state(db, item: WorkItemORM) -> dict:
+    if item.objective_id is None:
+        raise ResourceNotFoundException(data={"code": "objective_not_found"})
+    objective_row = await db.get(
+        ObjectiveResearchORM,
+        (item.workspace_id, item.objective_id),
+        with_for_update=True,
+    )
+    if objective_row is None:
+        raise ResourceNotFoundException(data={"code": "objective_not_found"})
+    payload = objective_row.payload or {}
+    excluded_document_ids = set(payload.get("excluded_document_ids") or ())
+    document_ids = [
+        document_id
+        for document_id in item.document_ids
+        if document_id not in excluded_document_ids
+    ]
+    seed_document_ids = [
+        document_id
+        for document_id in payload.get("seed_document_ids") or ()
+        if document_id in document_ids
+    ]
+    reading_sources = [
+        source
+        for source in payload.get("reading_sources") or ()
+        if isinstance(source, dict)
+        and source.get("document_id") in document_ids
+    ]
+    return {
+        "stage": item.current_stage,
+        "objective_snapshot": {
+            "objective_id": item.objective_id,
+            "question": payload.get("question", item.title),
+            "material_scope": list(payload.get("material_scope") or ()),
+            "variables": list(payload.get("variables") or ()),
+            "outcomes": list(payload.get("outcomes") or ()),
+            "constraints": list(payload.get("constraints") or ()),
+            "requested_comparator": payload.get("requested_comparator"),
+        },
+        "document_ids": document_ids,
+        "seed_document_ids": seed_document_ids,
+        "reading_sources": reading_sources,
+        "current_step": "read_seed_sources",
+        "next_actions": [
+            "Read the seed paper Sources before opening other intake documents.",
+            "Submit a complete PaperExperiment draft for each relevant paper.",
+        ],
+    }
+
+
 async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
     if item.objective_id is None:
         raise RequestInvalidException(
@@ -423,11 +473,20 @@ class ResearchTaskExecution:
                     + json.dumps(model_state, ensure_ascii=False)
                 )
             else:
+                research_state = await _experiment_task_state(db, item)
+                initial_checkpoint = {"research_state": research_state}
                 content = (
-                    "Reconstruct the experiments for this research objective. "
-                    "Read the available sources, update paper_experiment_drafts "
-                    "in the checkpoint, and continue until the current step's "
-                    "completion condition is satisfied."
+                    "Reconstruct the paper-local experiments that address the question below. "
+                    "Start with the seed papers and their reading_sources as leads. Inspect the "
+                    "original Methods, Results, tables or captions needed to link each sample "
+                    "and its conditions to the reported outcome, value and unit. Use another "
+                    "paper in document_ids only for a specific open question. Use completed "
+                    "reads and drafts in the Task history as you continue. "
+                    "Call propose_paper_experiment_draft for each relevant paper with the "
+                    "source-grounded observations and unresolved conditions. Finish when the "
+                    "supported observations have been submitted and remaining gaps identified. "
+                    "Research saves the accepted revisions on completion.\n\n"
+                    + json.dumps(research_state, ensure_ascii=False)
                 )
             await self.agent_tasks.insert_research_task(
                 db,

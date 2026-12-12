@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 from document.application.source_reading import SourceLocator
 from document.domain.source import SourceDocumentNode
+from research.domain.finding import Finding
+from research.domain.paper_experiment import SourceReference
 from workspace.application.graph.projection import GraphNode, node_id
 
 
@@ -9,6 +11,23 @@ from workspace.application.graph.projection import GraphNode, node_id
 class SourceNode(GraphNode):
     locator: SourceLocator
     source_version: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class CitingNode(GraphNode):
+    citations: tuple[tuple[SourceReference, SourceNode], ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class FindingNode(CitingNode):
+    finding: Finding
+    evidence_edge_ids: tuple[str, ...]
+
+
+def value_text(value: object, unit: str | None = None) -> str:
+    if not unit:
+        return str(value)
+    return f"{value}%" if unit == "%" else f"{value} {unit}"
 
 
 def source_node_id(

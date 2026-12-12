@@ -8,6 +8,7 @@ from document.domain.source import build_source_document_tree
 from document.repositories.source_repository import SourceRepo
 from exceptions import RequestInvalidException
 from research.repositories.objective_repository import ObjectiveRepo
+from workspace.application.graph.findings import add_published_findings
 from workspace.application.graph.nodes import structure_node
 from workspace.application.graph.projection import (
     GraphEdge,
@@ -75,7 +76,10 @@ async def read_workspace_graph(
         )
         graph.connect(root_id, identifier, "contains_objective")
 
-    if include_structure and document_ids:
+    if not include_structure:
+        return graph
+
+    if document_ids:
         documents = await SourceRepo.list_documents(
             workspace_id, document_ids=tuple(document_ids)
         )
@@ -107,6 +111,7 @@ async def read_workspace_graph(
                         "contains_" + item.node_type,
                     )
 
+    await add_published_findings(graph, workspace_id, objectives)
     return graph
 
 

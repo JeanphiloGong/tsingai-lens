@@ -7,7 +7,12 @@ from pydantic import BaseModel, ConfigDict
 from http_api.authentication import get_current_user_id
 from http_api.response import ApiResponse, make_api_response
 from workspace.application.graph import service
-from workspace.application.graph.nodes import SourceNode
+from workspace.application.graph.nodes import (
+    CitingNode,
+    FindingNode,
+    SourceNode,
+    value_text,
+)
 from workspace.application.graph.projection import GraphEdge, GraphNode
 
 router = APIRouter(prefix="/workspaces", tags=["workspace-graph"])
@@ -63,6 +68,25 @@ class SourceLink(BaseModel):
 
 class SourceNodeDetailResponse(GraphNodeDetailResponse):
     source: SourceLink | None
+
+
+class SourceCitation(SourceLink):
+    quote: str
+
+
+class FindingLocation(BaseModel):
+    objective_id: str
+    finding_id: str
+
+
+class EvidenceNodeDetailResponse(GraphNodeDetailResponse):
+    sources: list[SourceCitation]
+
+
+class FindingNodeDetailResponse(EvidenceNodeDetailResponse):
+    finding: FindingLocation
+    limitations: tuple[str, ...]
+    evidence_edge_ids: tuple[str, ...]
 
 
 def parse_types(value: str) -> frozenset[str]:
@@ -121,23 +145,62 @@ async def read_neighbors(
 
 @router.get(
     "/{workspace_id}/graph/nodes/{node_id}",
-    response_model=ApiResponse[SourceNodeDetailResponse | GraphNodeDetailResponse],
+    response_model=ApiResponse[
+        FindingNodeDetailResponse
+        | EvidenceNodeDetailResponse
+        | SourceNodeDetailResponse
+        | GraphNodeDetailResponse
+    ],
 )
 async def read_node_detail(
     workspace_id: str, node_id: str, user_id: UserId
 ) -> Response:
     result = await service.read_node_detail(workspace_id, user_id, node_id)
     node = result.node
+    attributes = []
+    if node.state:
+        attributes.append(GraphAttribute(key="state", label="Status", value=node.state))
     common = {
         "node": node,
-        "attribute_items": (
-            [GraphAttribute(key="state", label="Status", value=node.state)]
-            if node.state
-            else []
-        ),
+        "attribute_items": attributes,
         "relation_counts": result.relation_counts,
         "relations": result.relations,
     }
+    if isinstance(node, CitingNode):
+        sources = [
+            SourceCitation(**SourceLink.from_node(target).model_dump(), quote=ref.quote)
+            for ref, target in node.citations
+        ]
+        if isinstance(node, FindingNode):
+            finding = node.finding
+            context = finding.scientific_context
+            attributes.extend(
+                GraphAttribute(
+                    key=item.name,
+                    label=item.name,
+                    value=value_text(item.value, item.unit),
+                )
+                for item in (
+                    *context.material,
+                    *context.sample,
+                    *context.process,
+                    *context.test,
+                )
+            )
+            return make_api_response(
+                data=FindingNodeDetailResponse(
+                    **common,
+                    sources=sources,
+                    finding=FindingLocation(
+                        objective_id=finding.objective_id, finding_id=finding.finding_id
+                    ),
+                    limitations=finding.limitations,
+                    evidence_edge_ids=node.evidence_edge_ids,
+                )
+            )
+        return make_api_response(
+            data=EvidenceNodeDetailResponse(**common, sources=sources)
+        )
     if node.kind in {"section", "paragraph", "table", "figure"}:
         source = SourceLink.from_node(node) if isinstance(node, SourceNode) else None
         return make_api_response(data=SourceNodeDetailResponse(**common, source=source))

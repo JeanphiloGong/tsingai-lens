@@ -115,8 +115,9 @@ discovery, or analysis over other ready Documents.
 ### Workspace Graph
 
 These reads require the Workspace owner. They project current papers, parsed
-paper structure and research Objectives without starting analysis or writing
-graph records. Node IDs are opaque. Use the returned IDs for subsequent reads.
+paper structure, Objectives and their published evidence without starting
+analysis or writing graph records. Node IDs are opaque. Use the returned IDs
+for subsequent reads.
 
 - `GET /api/v1/workspaces/{workspace_id}/graph` returns only the Workspace by
   default. With `root_node_id` it returns one hop around that node by default.
@@ -144,6 +145,36 @@ Structure edges follow the Document tree. A new Source
 fingerprint gives the parsed nodes new IDs. Missing or unauthorized Workspaces
 return `workspace_not_found`; nodes outside the authorized projection return
 `graph_node_not_found`.
+
+#### Published Findings and evidence
+
+Expanding a Workspace still returns only papers and Objectives. An Objective
+has `has_finding` edges only for its current successful, published analysis.
+A newer unfinished or failed analysis does not replace that publication.
+After republication a removed Finding returns `graph_node_not_found` as a
+graph root, neighbor center or detail target. Node IDs cannot select history.
+
+| From | Outgoing relationships |
+| --- | --- |
+| Finding | `uses_experiment` to the fixed experiment revisions selected directly or included through its comparison groups |
+| Paper | `has_experiment` to experiments used by published Findings |
+| Experiment | `has_variant`, `uses_test_condition`, `has_comparison`, and `has_measurement` for measurements without a variant |
+| Variant | `has_parameter` and `has_measurement` |
+| Comparison | `compares_variant`, `compares_measurement` and `supported_by` |
+| Measurement | `uses_test_condition` and `supported_by` |
+
+Measurement and comparison details return `sources`, a list of original
+links with a required `quote` per citation. Identical citations appear once.
+Different excerpts from the same table keep separate quotes but share the
+table node with the paper structure. Use `direction=in&edge_types=supported_by`
+on that table to find the measurements and comparisons that cite it. When a
+paper is reparsed, a published citation keeps its old `node_id`, `source_version`
+and excerpt, with `unavailable_reason=source_version_changed`.
+
+Finding details aggregate only their supporting citations in `sources` and
+include research conditions in `attribute_items`, `limitations`, and the
+`evidence_edge_ids` to highlight among loaded edges. `finding` contains only
+`objective_id` and `finding_id` for navigation to the published result.
 
 ### SFT Dataset Candidates
 
@@ -463,8 +494,9 @@ workspace size.
 
 The browser comparison overview has no separate comparison aggregate endpoint.
 It reads the Objective list and each published Finding list described above.
-Legacy research-view, Materials, comparable-result, Evidence-card, and
-workspace-wide Graph routes are not part of the maintained HTTP contract.
+Legacy research-view, Materials, comparable-result and Evidence-card routes
+are not part of the maintained HTTP contract. For graph traversal use the
+[Workspace Graph](#workspace-graph) reads above.
 
 ## Error Contract
 

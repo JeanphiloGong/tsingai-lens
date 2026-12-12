@@ -112,6 +112,37 @@ policy/prompt versions.
 One failed or processing Document does not block upload, preparation, Objective
 discovery, or analysis over other ready Documents.
 
+### Workspace Graph
+
+These reads require the Workspace owner. They project current papers, parsed
+paper structure and research Objectives without starting analysis or writing
+graph records. Node IDs are opaque. Use the returned IDs for subsequent reads.
+
+- `GET /api/v1/workspaces/{workspace_id}/graph` returns only the Workspace by
+  default. With `root_node_id` it returns one hop around that node by default.
+  `depth` (0-3) traverses in both directions. `limit` (1-200, default 80)
+  counts the center and all returned nodes. `truncated` indicates that the
+  node limit omitted reachable nodes.
+- `GET /api/v1/workspaces/{workspace_id}/graph/nodes/{node_id}/neighbors`
+  returns the center and one page of direct neighbors. `direction` is `in`,
+  `out`, or `both` (default). `limit` (1-200, default 20) counts distinct
+  neighbors, not edges. Continue with `cursor=next_cursor` until it is null.
+  Restart pagination if the center, direction, filters, page size or ordered
+  neighbor IDs change (`data.code=invalid_graph_cursor`).
+- `GET /api/v1/workspaces/{workspace_id}/graph/nodes/{node_id}` returns `node`,
+  `attribute_items`, unique neighbor counts (`relation_counts`) and up to five
+  neighbor summaries per relation kind (`relations`). Sections, paragraphs,
+  tables and figures also return `source`, a link to the original location
+  with its document, reference, page and parsed version, or null if no locator
+  exists. This link does not carry a citation excerpt (`quote`).
+
+Both graph pages accept comma-separated `node_types` and `edge_types`, always
+retain the center and preserve edge direction. Nodes expose only `id`, `kind`,
+`name` and `state`. Structure edges follow the Document tree. A new Source
+fingerprint gives the parsed nodes new IDs. Missing or unauthorized Workspaces
+return `workspace_not_found`; nodes outside the authorized projection return
+`graph_node_not_found`.
+
 ### SFT Dataset Candidates
 
 `GET /api/v1/sft/candidates` returns the global training-data candidate

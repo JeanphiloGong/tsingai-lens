@@ -23,6 +23,7 @@ from http_api.exception_handlers import (
     project_exception_handler,
     request_validation_handler,
 )
+from workspace.controllers import graph_routes as workspace_graph
 from workspace.controllers import workspace_routes as workspaces
 from document.controllers import reference_routes as references
 from conversation.controllers.routes import conversation_error_handler, conversation_router
@@ -184,6 +185,7 @@ def register_routes(app: FastAPI) -> None:
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     app.include_router(workspaces.workspace_router, prefix=PUBLIC_API_V1_PREFIX)
+    app.include_router(workspace_graph.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(objective_routes.research_objective_router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(work_item_routes.router, prefix=PUBLIC_API_V1_PREFIX)
     app.include_router(references.reference_router, prefix=PUBLIC_API_V1_PREFIX)

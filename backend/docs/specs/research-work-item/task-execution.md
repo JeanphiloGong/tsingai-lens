@@ -85,6 +85,13 @@ Operation and Tool Result trace. Their model context comes from the Work Item
 inputs, Research revisions, and checkpoint. ModelCall audit rows use
 `work_item_id` when `session_id` is absent.
 
+The Research Agent normally sends the full Operation history to the model. When
+Agent Runtime requests compaction, Research shortens earlier successful calls.
+For a paper read, it keeps the original request, source location and pagination
+parameters so the researcher can reopen the passage. The most recent Operation
+and any failed or pending calls keep their full results. Recovery and evidence
+checks use the original records in the Task checkpoint.
+
 ## Timeline projection
 
 The Work Item timeline reads user Messages from its timeline Conversation and

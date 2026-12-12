@@ -37,15 +37,10 @@ class SourceNode(GraphNode):
 
 @dataclass(frozen=True)
 class GraphEdge:
+    id: str
     source: str
     target: str
     kind: str
-    id: str = field(init=False)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "id", node_id("edge", self.kind, self.source, self.target)
-        )
 
 
 @dataclass(frozen=True)
@@ -70,6 +65,6 @@ class GraphProjection:
         return node
 
     def connect(self, source: str, target: str, kind: str) -> str:
-        edge = GraphEdge(source, target, kind)
-        self.edges[edge.id] = edge
-        return edge.id
+        edge_id = node_id("edge", kind, source, target)
+        self.edges[edge_id] = GraphEdge(edge_id, source, target, kind)
+        return edge_id

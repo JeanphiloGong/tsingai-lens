@@ -137,8 +137,10 @@ graph records. Node IDs are opaque. Use the returned IDs for subsequent reads.
   exists. This link does not carry a citation excerpt (`quote`).
 
 Both graph pages accept comma-separated `node_types` and `edge_types`, always
-retain the center and preserve edge direction. Nodes expose only `id`, `kind`,
-`name` and `state`. Structure edges follow the Document tree. A new Source
+retain the center and preserve edge direction. Edges expose `id`, `source`,
+`target` and `kind`. The same relationship keeps its ID when read from either
+endpoint. Nodes expose only `id`, `kind`, `name` and `state`.
+Structure edges follow the Document tree. A new Source
 fingerprint gives the parsed nodes new IDs. Missing or unauthorized Workspaces
 return `workspace_not_found`; nodes outside the authorized projection return
 `graph_node_not_found`.

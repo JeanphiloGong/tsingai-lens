@@ -119,6 +119,10 @@ async def test_expand_results_and_trace_table_back_to_the_same_section(
     parents = await read(client, table_path + "/neighbors", direction="in")
     assert parents["nodes"] == [table, section]
     assert parents["edges"] == tables["edges"]
+    edge_id = tables["edges"][0]["id"]
+    assert isinstance(edge_id, str) and edge_id
+    assert tables["edges"][0] in local["edges"]
+    assert len({edge["id"] for edge in local["edges"]}) == len(local["edges"])
     assert parents["edges"][0]["source"] == section["id"]
     assert parents["edges"][0]["target"] == table["id"]
     detail = await read(client, table_path)

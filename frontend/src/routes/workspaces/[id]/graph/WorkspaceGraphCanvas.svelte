@@ -159,6 +159,10 @@
 		});
 	}
 
+	export function revealSelection() {
+		requestAnimationFrame(() => locate(selectedId, getViewport().zoom));
+	}
+
 	// Pan only as far as needed to reveal the new page. For a long branch,
 	// start at its nearest end instead of shrinking the entire graph to fit.
 	function revealBranch(added: Node[], anchor: Node) {

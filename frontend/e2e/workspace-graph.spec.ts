@@ -156,6 +156,7 @@ test('traces a shared table in both directions and selects published evidence by
 		'/workspaces/lab/documents/paper?view=parsed-paper&source_ref=tab%3A2&source_version=v1'
 	);
 	await expect(details.locator('blockquote')).toHaveCount(0);
+	await details.getByText('Expansion options').click();
 	await details.getByRole('combobox', { name: 'Direction' }).selectOption('in');
 	await details.getByRole('combobox', { name: 'Relationship' }).selectOption('supported_by');
 	await expand();
@@ -241,6 +242,7 @@ test('keeps continuation tied to expansion inputs and restarts after a stale cur
 	const details = page.getByRole('complementary', { name: 'Node detail' });
 	await details.getByRole('button', { name: 'Expand neighbors' }).click();
 	const direction = page.getByRole('combobox', { name: 'Direction' });
+	await details.getByText('Expansion options').click();
 	await expect(details.getByRole('button', { name: 'Load more' })).toBeVisible();
 	await direction.selectOption('in');
 	await expect(details.getByRole('button', { name: 'Expand neighbors' })).toBeVisible();
@@ -248,10 +250,14 @@ test('keeps continuation tied to expansion inputs and restarts after a stale cur
 	await page.getByRole('combobox', { name: 'Node type' }).selectOption('document');
 	await details.getByRole('button', { name: 'Load more' }).click();
 	await expect(page.getByRole('alert')).toContainText('The neighborhood has changed');
-	await expect(page.getByRole('button', { name: 'Power and porosity.pdf' })).toBeVisible();
+	await expect(
+		page.locator('.svelte-flow').getByRole('button', { name: 'Power and porosity.pdf' })
+	).toBeVisible();
 	await details.getByRole('button', { name: 'Restart expansion' }).click();
 	await page.getByRole('combobox', { name: 'Node type' }).selectOption('');
-	await expect(page.getByRole('button', { name: 'How does power affect porosity?' })).toBeVisible();
+	await expect(
+		page.locator('.svelte-flow').getByRole('button', { name: 'How does power affect porosity?' })
+	).toBeVisible();
 	expect(cursors).toEqual([null, 'next', null]);
 });
 
@@ -268,14 +274,22 @@ test('cancels pending detail and expansion reads when the selection changes', as
 	});
 	const cancelled = new Set<string>();
 	page.on('requestfailed', (request) => cancelled.add(new URL(request.url()).pathname));
-	await page.getByRole('button', { name: 'Power and porosity.pdf' }).click();
+	await page
+		.locator('.svelte-flow')
+		.getByRole('button', { name: 'Power and porosity.pdf' })
+		.click();
 	await expand.click();
 	await expect.poll(() => pending.size).toBe(2);
-	await page.getByRole('button', { name: 'How does power affect porosity?' }).click();
-	await expect(page.locator('aside dt').filter({ hasText: 'Has finding' })).toBeVisible();
+	await page
+		.locator('.svelte-flow')
+		.getByRole('button', { name: 'How does power affect porosity?' })
+		.click();
+	await expect(page.locator('aside dt').filter({ hasText: 'Published findings' })).toBeVisible();
 	await expect.poll(() => [...cancelled].sort()).toEqual([paper, `${paper}/neighbors`]);
 	await expand.click();
-	await expect(page.getByRole('button', { name: 'Lower porosity at 200 W' })).toBeVisible();
+	await expect(
+		page.locator('.svelte-flow').getByRole('button', { name: 'Lower porosity at 200 W' })
+	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Results' })).toHaveCount(0);
 });
 
@@ -398,10 +412,11 @@ test('V3: folding one path keeps the same table reachable from a measurement', a
 test('cycles visible matches locally and reads detail only on confirmation', async ({ page }) => {
 	const requests = await mockGraph(page);
 	await page.goto('/workspaces/lab/graph');
-	const root = page.getByRole('button', { name: 'LPBF 316L' });
+	const scene = page.locator('.svelte-flow');
+	const root = scene.getByRole('button', { name: 'LPBF 316L' });
 	await root.dblclick();
-	const paper = page.getByRole('button', { name: 'Power and porosity.pdf' });
-	const objective = page.getByRole('button', { name: 'How does power affect porosity?' });
+	const paper = scene.getByRole('button', { name: 'Power and porosity.pdf' });
+	const objective = scene.getByRole('button', { name: 'How does power affect porosity?' });
 	await expect(paper).toBeVisible();
 	const before = requests.length;
 	const search = page.getByRole('searchbox');
@@ -416,7 +431,7 @@ test('cycles visible matches locally and reads detail only on confirmation', asy
 	await expect(root).toHaveAttribute('aria-pressed', 'true');
 	expect(requests.length).toBe(before);
 	await search.press('Enter');
-	await expect(page.locator('aside dt').filter({ hasText: 'Has finding' })).toBeVisible();
+	await expect(page.locator('aside dt').filter({ hasText: 'Published findings' })).toBeVisible();
 	await expect(objective).toHaveAttribute('aria-pressed', 'true');
 	await page.getByRole('combobox', { name: 'Node type' }).selectOption('document');
 	await expect(paper).toHaveAttribute('data-match', 'yes');
@@ -436,10 +451,10 @@ test('V1: reuse a recent paper but revalidate when returning or refreshing', asy
 	const reads = () => requests.filter((r) => r.pathname === `${graph}/nodes/paper`).length;
 	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
 	await paper.click();
-	await expect(page.locator('aside')).toContainText('Contains section');
+	await expect(page.locator('aside')).toContainText('Section hierarchy');
 	await canvas.locator('.svelte-flow__node[data-id="root"]').click();
 	await paper.click();
-	await expect(page.locator('aside')).toContainText('Contains section');
+	await expect(page.locator('aside')).toContainText('Section hierarchy');
 	expect(reads()).toBe(1);
 	await canvas.getByRole('button', { name: 'Zoom in' }).click();
 	await expect
@@ -453,7 +468,7 @@ test('V1: reuse a recent paper but revalidate when returning or refreshing', asy
 	await page.waitForURL('**/objectives');
 	await page.goBack();
 	await expect(paper).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.locator('aside')).toContainText('Contains section');
+	await expect(page.locator('aside')).toContainText('Section hierarchy');
 	await expect(canvas.locator('.svelte-flow__viewport')).toHaveAttribute('style', before!);
 	expect(reads()).toBe(2);
 	await page.getByRole('button', { name: 'Refresh graph' }).click();
@@ -515,6 +530,105 @@ test('V2: changing the match and selection keeps edge geometry', async ({ page, 
 	expect(repeated).toBe(0);
 });
 
+test('V4: navigate from a preview with a real edge and move back and forward', async ({ page }) => {
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const panel = page.locator('aside');
+	const title = panel.locator('h2');
+	await expect(panel.getByRole('combobox')).toHaveCount(0);
+	await panel.getByRole('button', { name: 'Power and porosity.pdf' }).press('Enter');
+	await expect(title).toHaveText('Power and porosity.pdf');
+	await expect(title).toBeFocused();
+	await expect(page.locator('.svelte-flow__edge[data-id="p"]')).toHaveCount(1);
+	const query = requests.find((r) => r.pathname.endsWith('/root/neighbors'))!.searchParams;
+	expect(query.get('edge_types')).toBe('contains_document');
+	expect(query.get('direction')).toBe('both');
+	await panel.getByRole('button', { name: 'Results' }).click();
+	await expect(title).toHaveText('Results');
+	await expect(panel.locator('dt').filter({ hasText: 'Section hierarchy' })).toBeVisible();
+	const before = requests.filter((url) => url.pathname.endsWith('/neighbors')).length;
+	await panel.getByRole('button', { name: 'Power and porosity.pdf' }).click();
+	await expect(title).toHaveText('Power and porosity.pdf');
+	expect(requests.filter((url) => url.pathname.endsWith('/neighbors'))).toHaveLength(before);
+	await panel.getByRole('button', { name: 'Previous node' }).click();
+	await expect(title).toHaveText('Results');
+	await panel.getByRole('button', { name: 'Previous node' }).click();
+	await expect(title).toHaveText('Power and porosity.pdf');
+	await panel.getByRole('button', { name: 'Next node' }).click();
+	await expect(title).toHaveText('Results');
+	await panel.getByRole('button', { name: 'Previous node' }).click();
+	await panel.getByRole('button', { name: 'Laser power series' }).click();
+	await expect(title).toHaveText('Laser power series');
+	await expect(panel.getByRole('button', { name: 'Next node' })).toBeDisabled();
+});
+
+test('V4: a stale summary cannot create an edge', async ({ page }) => {
+	await mockGraph(page);
+	await page.route(`**${graph}/nodes/root/neighbors*`, (r) =>
+		r.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: {
+					root_node_id: 'root',
+					nodes: [nodes[0]],
+					edges: [],
+					next_cursor: null,
+					truncated: false
+				}
+			}
+		})
+	);
+	await page.goto('/workspaces/lab/graph');
+	await page.locator('aside').getByRole('button', { name: 'Power and porosity.pdf' }).click();
+	await expect(page.getByRole('alert')).toContainText('relationship changed');
+	await expect(page.locator('aside h2')).toHaveText('LPBF 316L');
+	await expect(page.locator('.svelte-flow__edge')).toHaveCount(0);
+});
+
+test('returns to the original neighbor group after following a preview', async ({ page }) => {
+	await mockGraph(page);
+	const chapters = Array.from({ length: 20 }, (_, i) => ({
+		...nodes[2],
+		id: i ? `section-${i}` : 'section',
+		name: i ? `Chapter ${i + 1}` : 'Results'
+	}));
+	let reads = 0;
+	await page.route(`**${graph}/nodes/paper/neighbors*`, (route) => {
+		reads++;
+		return route.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: {
+					root_node_id: 'paper',
+					nodes: [nodes[1], ...chapters],
+					edges: chapters.map(({ id }) => ({ ...edges[1], id: `edge-${id}`, target: id })),
+					next_cursor: null,
+					truncated: false
+				}
+			}
+		});
+	});
+	await page.goto('/workspaces/lab/graph');
+	const panel = page.locator('aside');
+	const click = (name: string) => panel.getByRole('button', { name, exact: true }).click();
+	await click('Power and porosity.pdf');
+	await click('Expand neighbors');
+	for (let i = 0; i < 3; ++i) await click('Next group');
+	await expect(panel.locator('.branch-tools')).toContainText('4 / 4');
+	await click('Results');
+	await expect(panel.locator('h2')).toHaveText('Results');
+	await click('Previous node');
+	await expect(panel.locator('.branch-tools')).toContainText('4 / 4');
+	await expect(page.locator('.svelte-flow').getByText('Chapter 20')).toBeVisible();
+	await click('Next node');
+	await expect(page.locator('.svelte-flow__node[aria-pressed="true"]')).toHaveText(/Results/);
+	expect(reads).toBe(1);
+});
+
 test.describe('touch canvas', () => {
 	test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
 	test('opens a branch on the canvas without losing the selected paper', async ({ page }) => {
@@ -531,6 +645,10 @@ test.describe('touch canvas', () => {
 		await expect(paper).toHaveAttribute('aria-pressed', 'true');
 		expect(await paper.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(200);
 		await expect(page.locator('aside')).toContainText('Power and porosity.pdf');
+		await page.locator('aside').evaluate((element) => element.scrollIntoView());
+		await page.getByRole('button', { name: 'Locate on canvas' }).tap();
+		await expect(canvas).toBeInViewport({ ratio: 1 });
+		await expect(paper).toBeInViewport({ ratio: 1 });
 	});
 });
 
@@ -550,9 +668,9 @@ test('expires paper details without extending their lifetime on a cache hit', as
 	]) {
 		await page.clock.setFixedTime(start + elapsed);
 		await paper.click();
-		await expect(page.locator('aside')).toContainText('Contains section');
+		await expect(page.locator('aside')).toContainText('Section hierarchy');
 		expect(requests.filter((r) => r.pathname === `${graph}/nodes/paper`)).toHaveLength(count);
 		await root.click();
-		await expect(page.locator('aside')).toContainText('Contains objective');
+		await expect(page.locator('aside')).toContainText('Workspace objectives');
 	}
 });

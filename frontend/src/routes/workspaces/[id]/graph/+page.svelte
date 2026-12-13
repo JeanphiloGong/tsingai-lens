@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { getContext, untrack } from 'svelte';
+	import { getContext, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { authState } from '../../../_shared/authState';
 	import {
@@ -11,6 +11,8 @@
 		ChevronDown,
 		ChevronUp,
 		GitFork,
+		LocateFixed,
+		SlidersHorizontal,
 		RefreshCw,
 		Search,
 		X
@@ -24,6 +26,7 @@
 		readNeighbors,
 		readNodeDetail,
 		type GraphDetail,
+		type GraphEdge,
 		type GraphPage,
 		type NeighborDirection,
 		type SourceLink,
@@ -91,6 +94,67 @@
 	let query = $state('');
 	let matchIndex = $state(0);
 	let inspector = $state<HTMLElement>();
+	let title = $state<HTMLHeadingElement>();
+	let canvas = $state<WorkspaceGraphCanvas>();
+	let canvasSection = $state<HTMLElement>();
+	type Visit = { id: string; groups: Record<string, number>; folded: string[] };
+	let trail = $state<Visit[]>([]);
+	let position = $state(-1);
+	let previewError = $state('');
+
+	function visit(id: string): Visit {
+		return { id, groups: { ...groups }, folded: [...folded] };
+	}
+
+	function travel(to: number) {
+		const dest = trail[to];
+		if (!dest) return;
+		trail[position] = visit(selectedId);
+		position = to;
+		groups = { ...dest.groups };
+		folded = [...dest.folded];
+		rememberGroups();
+		openFromPanel(dest.id, true);
+	}
+
+	function openFromPanel(id: string, replay = false) {
+		clearFilters();
+		void selectNode(id, replay);
+		void tick().then(() => {
+			if (selectedId !== id) return;
+			title?.focus({ preventScroll: true });
+			title?.scrollIntoView({ block: 'nearest' });
+			canvas?.revealSelection();
+		});
+	}
+
+	function locateSelection() {
+		canvasSection?.scrollIntoView({ block: 'nearest' });
+		canvas?.revealSelection();
+	}
+
+	function connects(edge: GraphEdge, relation: string, target: string) {
+		return (
+			edge.kind === relation &&
+			((edge.source === selectedId && edge.target === target) ||
+				(edge.target === selectedId && edge.source === target))
+		);
+	}
+
+	function follow(relation: string, target: string) {
+		if (expansionLoading) return;
+		if (
+			(scene.reached.has(target) || branches[selectedId]?.includes(target)) &&
+			edges.some((edge) => connects(edge, relation, target))
+		) {
+			openFromPanel(target);
+			return;
+		}
+		resetExpansion();
+		direction = 'both';
+		edgeType = relation;
+		void expand(false, target);
+	}
 	let kind = $state('');
 	let chainOnly = $state(false);
 	let direction = $state<NeighborDirection>('both');
@@ -208,6 +272,7 @@
 	}
 
 	function resetExpansion() {
+		previewError = '';
 		expansionRequest?.abort();
 		expansionLoading = false;
 		expansionError = '';
@@ -241,6 +306,8 @@
 		reading.place = undefined;
 		details.clear();
 		initialView = undefined;
+		trail = [];
+		position = -1;
 		branches = {};
 		groups = {};
 		folded = [];
@@ -311,8 +378,18 @@
 		}
 	}
 
-	async function selectNode(id: string) {
+	async function selectNode(id: string, replay = false) {
 		if (id === selectedId && !detailError) return;
+		if (!replay && id !== selectedId) {
+			if (position >= 0) trail[position] = visit(selectedId);
+			// A preview may reveal a different group. Back must restore the one we left.
+			if (!scene.reached.has(id)) {
+				const index = branches[selectedId]?.indexOf(id) ?? -1;
+				if (index >= 0) showGroup(Math.floor(index / groupSize));
+			}
+			trail = [...trail.slice(0, position + 1), visit(id)].slice(-40);
+			position = trail.length - 1;
+		}
 		detailRequest?.abort();
 		resetExpansion();
 		selectedId = id;
@@ -349,36 +426,49 @@
 		}
 	}
 
-	async function expand(restart = false) {
-		if (!graph || !selected || expansionLoading || (!restart && cursor === null)) return;
+	async function expand(restart = false, target?: string) {
+		if (!graph || !selected || expansionLoading || (!target && !restart && cursor === null)) return;
 		const key = expansionKey;
 		const request = new AbortController();
 		expansionRequest = request;
 		expansionLoading = true;
+		previewError = '';
 		expansionError = '';
 		emptyExpansion = false;
 		try {
 			const result = await readNeighbors(workspaceId, selected.id, request.signal, {
 				direction,
 				edge_types: edgeType,
-				cursor: restart ? undefined : (cursor ?? undefined)
+				cursor: restart || target ? undefined : (cursor ?? undefined)
 			});
 			if (request.signal.aborted || key !== expansionKey) return;
+			if (
+				target &&
+				(!result.nodes.some((n) => n.id === target) ||
+					!result.edges.some((edge) => connects(edge, edgeType, target)))
+			) {
+				previewError = $t('workspaceGraph.relationChanged');
+				details.delete(selectedId);
+				return;
+			}
 			graph = mergePage(graph, result);
 			const previous = branches[selectedId]?.length ?? 0;
 			addBranch(branches, result);
 			const first = result.edges[0];
-			if (first) {
+			if (first && !target) {
 				const other = first.source === selectedId ? first.target : first.source;
 				const ids = branches[selectedId];
-				showGroup(Math.floor((ids.length > previous ? previous : ids.indexOf(other)) / groupSize));
+				const start = ids.length > previous ? previous : ids.indexOf(other);
+				showGroup(Math.floor(start / groupSize));
 			}
 			if (reading.place) {
-				if (restart || reading.place.steps.length >= 12) reading.place = undefined;
+				if (restart || (target && cursor !== undefined) || reading.place.steps.length >= 12)
+					reading.place = undefined;
 				else reading.place.steps.push({ id: selected.id, direction, relation: edgeType });
 			}
 			cursors[key] = result.next_cursor;
 			emptyExpansion = !result.edges.length;
+			if (target) openFromPanel(target);
 		} catch (error) {
 			if (!request.signal.aborted && key === expansionKey && !invalidate(error)) {
 				expansionError = errorMessage(error);
@@ -449,7 +539,11 @@
 		<p role="status">{$t('workspaceGraph.loading')}</p>
 	{:else}
 		<div class="graph-body">
-			<section class="canvas" aria-label={$t('workspaceGraph.filtersLabel')}>
+			<section
+				bind:this={canvasSection}
+				class="canvas"
+				aria-label={$t('workspaceGraph.filtersLabel')}
+			>
 				<div class="toolbar">
 					<div class="search">
 						<Search size={16} aria-hidden="true" />
@@ -523,6 +617,7 @@
 						</p>{/if}
 					<SvelteFlowProvider>
 						<WorkspaceGraphCanvas
+							bind:this={canvas}
 							{initialView}
 							onViewport={(view) => {
 								if (reading.place) reading.place.view = { ...view };
@@ -542,77 +637,126 @@
 					</SvelteFlowProvider>
 				{/if}
 			</section>
-			<aside bind:this={inspector} aria-labelledby="graph-detail">
+			<aside bind:this={inspector} aria-label={$t('workspaceGraph.detailTitle')}>
 				<header class="detail-heading">
-					<h2 id="graph-detail">{$t('workspaceGraph.detailTitle')}</h2>
+					<button
+						type="button"
+						class="tool"
+						aria-label={$t('workspaceGraph.back')}
+						title={$t('workspaceGraph.back')}
+						disabled={position < 1}
+						onclick={() => travel(position - 1)}><ChevronLeft size={17} /></button
+					>
+					<button
+						type="button"
+						class="tool"
+						aria-label={$t('workspaceGraph.forward')}
+						title={$t('workspaceGraph.forward')}
+						disabled={position + 1 >= trail.length}
+						onclick={() => travel(position + 1)}><ChevronRight size={17} /></button
+					>
 					{#if selected}<span>{$t(`workspaceGraph.nodeKinds.${selected.kind}`)}</span>{/if}
+					<button
+						type="button"
+						class="tool"
+						aria-label={$t('workspaceGraph.showSelection')}
+						title={$t('workspaceGraph.showSelection')}
+						disabled={!visible.has(selectedId)}
+						onclick={locateSelection}><LocateFixed size={17} /></button
+					>
 				</header>
-				{#if selected}<p class="node-title">{selected.name}</p>{/if}
-				{#if groupCount}
-					<div class="branch-tools">
-						<button type="button" class="clear" disabled={expansionLoading} onclick={toggleBranch}>
-							{$t(closed ? 'workspaceGraph.reopen' : 'workspaceGraph.collapse')}
-						</button>
-						{#if groupCount > 1 && !closed}
+				<h2 class="node-title" bind:this={title} tabindex="-1">{selected?.name}</h2>
+				{#snippet actions()}
+					{#if groupCount}
+						<div class="branch-tools">
 							<button
 								type="button"
-								class="tool"
-								disabled={group === 0 || expansionLoading}
-								title={$t('workspaceGraph.prevGroup')}
-								aria-label={$t('workspaceGraph.prevGroup')}
-								onclick={() => showGroup(group - 1)}><ChevronLeft size={16} /></button
+								class="clear"
+								disabled={expansionLoading}
+								onclick={toggleBranch}
 							>
-							<span>{group + 1} / {groupCount}</span>
+								{$t(closed ? 'workspaceGraph.reopen' : 'workspaceGraph.collapse')}
+							</button>
+							{#if groupCount > 1 && !closed}
+								<button
+									type="button"
+									class="tool"
+									disabled={group === 0 || expansionLoading}
+									title={$t('workspaceGraph.prevGroup')}
+									aria-label={$t('workspaceGraph.prevGroup')}
+									onclick={() => showGroup(group - 1)}><ChevronLeft size={16} /></button
+								>
+								<span>{group + 1} / {groupCount}</span>
+								<button
+									type="button"
+									class="tool"
+									disabled={group + 1 === groupCount || expansionLoading}
+									title={$t('workspaceGraph.nextGroup')}
+									aria-label={$t('workspaceGraph.nextGroup')}
+									onclick={() => showGroup(group + 1)}><ChevronRight size={16} /></button
+								>
+							{/if}
+						</div>
+					{/if}
+					<div class="expansion">
+						<details>
+							<summary
+								><SlidersHorizontal size={15} />{$t('workspaceGraph.options')}<ChevronDown
+									size={15}
+								/></summary
+							>
+							<div class="choices">
+								<label
+									>{$t('workspaceGraph.directionLabel')}
+									<select
+										bind:value={direction}
+										disabled={expansionLoading}
+										onchange={resetExpansion}
+									>
+										{#each ['both', 'out', 'in'] as option (option)}<option value={option}
+												>{$t(`workspaceGraph.directions.${option}`)}</option
+											>{/each}
+									</select>
+								</label>
+								<label
+									>{$t('workspaceGraph.edgeTypeLabel')}
+									<select
+										bind:value={edgeType}
+										disabled={expansionLoading}
+										onchange={resetExpansion}
+									>
+										<option value="">{$t('workspaceGraph.allRelations')}</option>
+										{#each Object.keys(detail?.relation_counts ?? {}).sort() as relation (relation)}
+											<option value={relation}
+												>{$t(`workspaceGraph.relationGroups.${relation}`)}</option
+											>
+										{/each}
+									</select>
+								</label>
+							</div>
+						</details>
+						{#if expansionError}
+							<p role="alert">{expansionError}</p>
+							<button type="button" class="btn btn--ghost" onclick={() => expand(true)}>
+								<RefreshCw size={16} aria-hidden="true" />{$t('workspaceGraph.restart')}
+							</button>
+						{:else if cursor === null}
+							<p role="status">
+								{$t(emptyExpansion ? 'workspaceGraph.empty' : 'workspaceGraph.expanded')}
+							</p>
+						{:else}
 							<button
 								type="button"
-								class="tool"
-								disabled={group + 1 === groupCount || expansionLoading}
-								title={$t('workspaceGraph.nextGroup')}
-								aria-label={$t('workspaceGraph.nextGroup')}
-								onclick={() => showGroup(group + 1)}><ChevronRight size={16} /></button
+								class="btn btn--primary"
+								disabled={expansionLoading || !selected}
+								onclick={() => expand()}
 							>
+								<GitFork size={16} aria-hidden="true" />
+								{expansionLabel}
+							</button>
 						{/if}
 					</div>
-				{/if}
-				<div class="expansion">
-					<label
-						>{$t('workspaceGraph.directionLabel')}
-						<select bind:value={direction} disabled={expansionLoading} onchange={resetExpansion}>
-							{#each ['both', 'out', 'in'] as option (option)}<option value={option}
-									>{$t(`workspaceGraph.directions.${option}`)}</option
-								>{/each}
-						</select>
-					</label>
-					<label
-						>{$t('workspaceGraph.edgeTypeLabel')}
-						<select bind:value={edgeType} disabled={expansionLoading} onchange={resetExpansion}>
-							<option value="">{$t('workspaceGraph.allRelations')}</option>
-							{#each Object.keys(detail?.relation_counts ?? {}).sort() as relation (relation)}
-								<option value={relation}>{$t(`workspaceGraph.relations.${relation}`)}</option>
-							{/each}
-						</select>
-					</label>
-					{#if expansionError}
-						<p role="alert">{expansionError}</p>
-						<button type="button" class="btn btn--ghost" onclick={() => expand(true)}>
-							<RefreshCw size={16} aria-hidden="true" />{$t('workspaceGraph.restart')}
-						</button>
-					{:else if cursor === null}
-						<p role="status">
-							{$t(emptyExpansion ? 'workspaceGraph.empty' : 'workspaceGraph.expanded')}
-						</p>
-					{:else}
-						<button
-							type="button"
-							class="btn btn--primary"
-							disabled={expansionLoading || !selected}
-							onclick={() => expand()}
-						>
-							<GitFork size={16} aria-hidden="true" />
-							{expansionLabel}
-						</button>
-					{/if}
-				</div>
+				{/snippet}
 				{#if detailError}
 					<div class="notice" role="alert">
 						{detailError}
@@ -672,11 +816,39 @@
 					{/if}
 					<section>
 						<h3>{$t('workspaceGraph.relationsSection')}</h3>
+						{#if previewError}<p role="alert">{previewError}</p>{/if}
 						<dl>
 							{#each Object.entries(detail.relation_counts) as [relation, count] (relation)}
-								<div>
-									<dt>{$t(`workspaceGraph.relations.${relation}`)}</dt>
-									<dd>{count}</dd>
+								{@const label = $t(`workspaceGraph.relationGroups.${relation}`)}
+								<div class="related">
+									<dt>{label} <span>{count}</span></dt>
+									<dd>
+										{#each detail.relations[relation] ?? [] as neighbor (neighbor.id)}
+											<button
+												type="button"
+												class="neighbor"
+												title={neighbor.name}
+												disabled={expansionLoading}
+												onclick={() => follow(relation, neighbor.id)}
+											>
+												<span>{neighbor.name}</span><ChevronRight size={16} />
+											</button>
+										{/each}
+										{#if count > (detail.relations[relation]?.length ?? 0)}
+											<button
+												type="button"
+												class="clear"
+												disabled={expansionLoading ||
+													cursors[JSON.stringify([selectedId, 'both', relation])] === null}
+												onclick={() => {
+													resetExpansion();
+													direction = 'both';
+													edgeType = relation;
+													void expand();
+												}}>{$t('workspaceGraph.moreOf', { relation: label })}</button
+											>
+										{/if}
+									</dd>
 								</div>
 							{/each}
 						</dl>
@@ -685,6 +857,7 @@
 							</p>{/if}
 					</section>
 				{/if}
+				{@render actions()}
 			</aside>
 		</div>
 	{/if}
@@ -857,18 +1030,79 @@
 		overflow: auto;
 		overflow-wrap: anywhere;
 	}
-	.detail-heading,
 	dl div {
 		justify-content: space-between;
 	}
+	.detail-heading {
+		gap: var(--space-1);
+	}
+	.detail-heading .tool {
+		border: 0;
+		color: var(--text-secondary);
+	}
+	.detail-heading .tool:disabled {
+		color: var(--text-disabled);
+	}
 	.detail-heading span {
+		margin-inline: auto var(--space-1);
 		color: var(--info-text);
 		font-weight: 600;
 	}
 	.node-title {
 		margin-top: var(--space-2);
-		font-size: 15px;
+		font-size: 18px;
 		line-height: 1.45;
+		margin-bottom: var(--space-4);
+	}
+	.node-title:focus-visible {
+		outline: 2px solid var(--brand-primary);
+		outline-offset: 2px;
+	}
+	dl .related {
+		display: block;
+		padding-block: var(--space-2);
+	}
+	.related dt,
+	.neighbor,
+	summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+	.related dt {
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+	.related dd {
+		text-align: start;
+		font-weight: 450;
+	}
+	.neighbor,
+	summary {
+		width: 100%;
+		min-height: 40px;
+		padding: 6px 4px;
+		text-align: start;
+		border-radius: 6px;
+		cursor: pointer;
+	}
+	.neighbor :global(svg) {
+		flex: none;
+		color: var(--text-secondary);
+	}
+	.neighbor:hover,
+	summary:hover {
+		color: var(--info-text);
+		background: var(--brand-soft);
+	}
+	.neighbor span {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		overflow-wrap: anywhere;
 	}
 	.branch-tools {
 		display: flex;
@@ -884,7 +1118,37 @@
 	.branch-tools button:disabled {
 		color: var(--text-disabled);
 	}
+	@media (min-width: 961px) {
+		.branch-tools {
+			position: sticky;
+			bottom: calc(-1 * var(--space-4));
+			margin-inline: calc(-1 * var(--space-4));
+			background: var(--bg-subtle);
+			border-top: 1px solid var(--border-default);
+			padding: var(--space-2) var(--space-4);
+		}
+		aside {
+			scroll-padding-bottom: 56px;
+		}
+	}
 	.expansion {
+		border-top: 1px solid var(--border-default);
+		padding-block: var(--space-2);
+	}
+	summary {
+		justify-content: flex-start;
+	}
+	summary :global(svg:last-child) {
+		margin-left: auto;
+	}
+	details[open] summary :global(svg:last-child) {
+		transform: rotate(180deg);
+	}
+	.expansion button {
+		width: 100%;
+		margin-top: var(--space-2);
+	}
+	.choices {
 		display: grid;
 		grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
 		gap: 10px;
@@ -893,10 +1157,6 @@
 	.expansion label {
 		display: grid;
 		gap: 4px;
-	}
-	.expansion p,
-	.expansion button {
-		grid-column: 1 / -1;
 	}
 	.expansion button {
 		min-height: 38px;

@@ -27,9 +27,12 @@ stream. PaperExperiment SourceReference values and Finding support views are
 rendered from the fixed analysis projection.
 
 The Graph route starts at the Workspace node. Select a node to read its details.
-Double-click it or use the adjacent plus button to load one page of neighbors
-with the same direction, relationship and cursor as the detail panel. Expansion
-pans to new neighbors without changing the zoom. Drag or scroll to pan, pinch
+The count on the selected card excludes the node it was reached from. A node
+with no other connections has no expand button. Use plus to open a branch,
+minus to collapse it, or double-click the node to toggle it. Reopening restores
+the loaded group without fetching another page. The detail panel owns Load more,
+direction and relationship filters. Expansion pans to new neighbors without
+changing the zoom. Drag or scroll to pan, pinch
 or use the zoom controls to change scale. Fit to view shows the overview;
 the locate control restores the selected node at 100%. Browse loaded neighbors
 in groups of five. Collapsing a branch retains nodes reached from another

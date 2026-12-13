@@ -205,6 +205,113 @@ test('traces a shared table in both directions and selects published evidence by
 	expect(errors).toEqual([]);
 });
 
+test('toggles the selected branch in place after the last page without another read', async ({
+	page
+}) => {
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const root = canvas.locator('.svelte-flow__node[data-id="root"]');
+	const toggle = canvas.locator('.svelte-flow__node-toolbar button');
+	const panel = page.locator('aside');
+	await expect(root.locator('.node-card__count')).toHaveText('2');
+	await expect(toggle).toHaveAccessibleName('Expand neighbors');
+	await expect(toggle).toHaveAccessibleDescription(/Direct connections.*2/);
+	await expect(toggle.locator('.lucide-plus')).toBeVisible();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await toggle.press('Enter');
+	await expect(toggle).toHaveAccessibleName('Collapse branch');
+	await expect(toggle.locator('.lucide-minus')).toBeVisible();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	await expect(toggle).toBeFocused();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(3);
+	await page.keyboard.press('Space');
+	await expect(toggle).toHaveAccessibleName('Reopen branch');
+	await expect(toggle.locator('.lucide-plus')).toBeVisible();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(1);
+	await expect(root).toHaveAttribute('aria-pressed', 'true');
+	await panel.getByRole('button', { name: 'Reopen branch' }).click();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	await root.dblclick();
+	await expect(panel.getByRole('button', { name: 'Reopen branch' })).toBeVisible();
+	await toggle.click();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(3);
+	expect(requests.filter((r) => r.pathname.endsWith('/neighbors'))).toHaveLength(1);
+});
+
+test('hides the branch control for an empty workspace or a paper with only a return link', async ({
+	page
+}) => {
+	const requests = await mockGraph(page);
+	await page.route(`**${graph}/nodes/paper`, (route) =>
+		route.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: {
+					node: nodes[1],
+					attribute_items: [],
+					relation_counts: { contains_document: 1 },
+					relations: { contains_document: [nodes[0]] }
+				}
+			}
+		})
+	);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const panel = page.locator('aside');
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await canvas.locator('[data-id="paper"].svelte-flow__node').dblclick();
+	await expect(panel.getByRole('button', { name: 'LPBF 316L' })).toBeVisible();
+	await expect(canvas.locator('.svelte-flow__node-toolbar, .node-card__count')).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: 'Expand neighbors' })).toHaveCount(0);
+	expect(requests.filter((r) => r.pathname.endsWith('/neighbors'))).toHaveLength(1);
+	await page.route(`**${graph}/nodes/root`, (route) =>
+		route.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: { node: nodes[0], attribute_items: [], relation_counts: {}, relations: {} }
+			}
+		})
+	);
+	await page.getByRole('button', { name: 'Refresh graph' }).click();
+	await expect(panel).toContainText('This node has no relationships.');
+	await expect(canvas.locator('.svelte-flow__node-toolbar, .node-card__count')).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: 'Expand neighbors' })).toHaveCount(0);
+});
+
+test('never turns a return link into an empty branch when filtering a paper', async ({ page }) => {
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const panel = page.locator('aside');
+	const toggle = canvas.locator('.svelte-flow__node-toolbar button');
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await canvas.getByRole('button', { name: 'Power and porosity.pdf' }).click();
+	await expect(canvas.locator('.node-card__count')).toHaveText('2');
+	await panel.getByText('Expansion options').click();
+	const relation = panel.getByRole('combobox', { name: 'Relationship' });
+	await relation.selectOption('contains_document');
+	await expect(toggle).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: 'Expand neighbors' })).toHaveCount(0);
+	expect(requests.filter((r) => r.pathname.endsWith('/neighbors'))).toHaveLength(1);
+	await relation.selectOption('');
+	await panel.getByRole('combobox', { name: 'Direction' }).selectOption('in');
+	await toggle.click();
+	await expect(panel.getByRole('status')).toContainText('No neighbors match');
+	await expect(toggle).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: 'Collapse branch' })).toHaveCount(0);
+	await panel.getByRole('combobox', { name: 'Direction' }).selectOption('both');
+	await expect(toggle).toHaveAccessibleName('Expand neighbors');
+	await toggle.click();
+	await expect(toggle).toHaveAccessibleName('Collapse branch');
+	await expect(canvas.getByRole('button', { name: 'Results' })).toBeVisible();
+});
+
 test('keeps continuation tied to expansion inputs and restarts after a stale cursor', async ({
 	page
 }) => {
@@ -269,21 +376,27 @@ test('cancels pending detail and expansion reads when the selection changes', as
 	const paper = `${graph}/nodes/paper`;
 	const pending = new Set<string>();
 	await page.route(`**${paper}**`, async (route) => {
-		pending.add(new URL(route.request().url()).pathname);
+		const path = new URL(route.request().url()).pathname;
+		if (pending.has(path)) return route.fallback();
+		pending.add(path);
 		await route.request().response();
 	});
 	const cancelled = new Set<string>();
 	page.on('requestfailed', (request) => cancelled.add(new URL(request.url()).pathname));
-	await page
-		.locator('.svelte-flow')
-		.getByRole('button', { name: 'Power and porosity.pdf' })
-		.click();
+	const canvas = page.locator('.svelte-flow');
+	const document = canvas.getByRole('button', { name: 'Power and porosity.pdf' });
+	const objective = canvas.getByRole('button', { name: 'How does power affect porosity?' });
+	await document.dblclick();
+	await expect.poll(() => [...pending]).toEqual([paper]);
+	await expect(canvas.locator('.svelte-flow__node-toolbar')).toHaveCount(0);
+	await objective.click();
+	await expect.poll(() => [...cancelled]).toEqual([paper]);
+	await expect(canvas.getByRole('button', { name: 'Expand neighbors' })).toBeVisible();
+	await document.click();
 	await expand.click();
 	await expect.poll(() => pending.size).toBe(2);
-	await page
-		.locator('.svelte-flow')
-		.getByRole('button', { name: 'How does power affect porosity?' })
-		.click();
+	await expect(canvas.locator('.svelte-flow__node-toolbar button')).toBeDisabled();
+	await objective.click();
 	await expect(page.locator('aside dt').filter({ hasText: 'Published findings' })).toBeVisible();
 	await expect.poll(() => [...cancelled].sort()).toEqual([paper, `${paper}/neighbors`]);
 	await expand.click();
@@ -304,6 +417,25 @@ test('V3: browse 22 neighbors in groups without losing the anchor or rereading p
 		kind: i === 1 ? 'paragraph' : 'section',
 		state: null
 	}));
+	await page.route(`**${graph}/nodes/paper`, (route) =>
+		route.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: {
+					node: nodes[1],
+					attribute_items: [],
+					relation_counts: { contains_document: 1, contains_section: 21, contains_paragraph: 1 },
+					relations: {
+						contains_document: [nodes[0]],
+						contains_section: sections.filter((s) => s.kind === 'section').slice(0, 5),
+						contains_paragraph: [sections[1]]
+					}
+				}
+			}
+		})
+	);
 	let paperReads = 0;
 	await page.route(`**${graph}/nodes/paper/neighbors*`, (route) => {
 		paperReads++;
@@ -340,6 +472,7 @@ test('V3: browse 22 neighbors in groups without losing the anchor or rereading p
 	await expect.poll(paperWidth).toBeGreaterThan(initial);
 	const zoomed = await paperWidth();
 	await paper.dblclick();
+	await expect(paper.locator('.node-card__count')).toHaveText('22');
 	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(8);
 	await expect(canvas.getByRole('button', { name: 'Results 1', exact: true })).toBeInViewport({
 		ratio: 1
@@ -361,10 +494,16 @@ test('V3: browse 22 neighbors in groups without losing the anchor or rereading p
 	});
 	expect(crossesSection).toBe(false);
 	const aside = page.locator('aside');
+	await canvas.getByRole('button', { name: 'Collapse branch' }).click();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(3);
+	await canvas.getByRole('button', { name: 'Reopen branch' }).click();
+	await expect(canvas.getByRole('button', { name: 'Results 1', exact: true })).toBeVisible();
+	expect(paperReads).toBe(1);
 	await paper.click({ trial: true });
 	const anchor = await paper.boundingBox();
 	await aside.getByRole('button', { name: 'Load more' }).click();
 	await expect(canvas.getByRole('button', { name: 'Results 21' })).toBeInViewport({ ratio: 1 });
+	await expect(paper.locator('.node-card__count')).toHaveText('22');
 	await expect(paper).toBeInViewport({ ratio: 1 });
 	await paper.click({ trial: true });
 	expect(await paper.boundingBox()).toEqual(anchor);
@@ -401,11 +540,11 @@ test('V3: folding one path keeps the same table reachable from a measurement', a
 		).toBeVisible();
 	}
 	await node('section').press('Enter');
-	await page.getByRole('button', { name: 'Collapse branch' }).click();
+	await page.locator('aside').getByRole('button', { name: 'Collapse branch' }).click();
 	await expect(node('table')).toHaveCount(1);
 	await expect(page.locator('.svelte-flow__edge[data-id="a"]')).toHaveCount(1);
 	await node('low').press('Enter');
-	await page.getByRole('button', { name: 'Collapse branch' }).click();
+	await page.locator('aside').getByRole('button', { name: 'Collapse branch' }).click();
 	await expect(node('table')).toHaveCount(0);
 });
 
@@ -718,6 +857,12 @@ test.describe('touch canvas', () => {
 		).toBe(false);
 		await paper.tap();
 		await expand.tap();
+		await expect(canvas.getByRole('button', { name: 'Results' })).toBeInViewport({ ratio: 1 });
+		const collapse = canvas.getByRole('button', { name: 'Collapse branch' });
+		expect((await collapse.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+		await collapse.tap();
+		await expect(canvas.getByRole('button', { name: 'Results' })).toHaveCount(0);
+		await canvas.getByRole('button', { name: 'Reopen branch' }).tap();
 		await expect(canvas.getByRole('button', { name: 'Results' })).toBeInViewport({ ratio: 1 });
 		await expect(paper).toHaveAttribute('aria-pressed', 'true');
 		expect(await paper.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(200);

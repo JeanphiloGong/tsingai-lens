@@ -13,7 +13,7 @@
 		useSvelteFlow,
 		useViewport
 	} from '@xyflow/svelte';
-	import { LocateFixed, LoaderCircle, Plus } from '@lucide/svelte';
+	import { LocateFixed, LoaderCircle, Minus, Plus } from '@lucide/svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { onDestroy, untrack } from 'svelte';
 	import { createAttachmentKey } from 'svelte/attachments';
@@ -34,8 +34,10 @@
 		selectedId: string;
 		focusId: string;
 		onSelect: (nodeId: string) => void;
-		onExpand: () => void;
-		expansionLabel: string;
+		onToggle: () => void;
+		branchCount: number;
+		expanded: boolean;
+		toggleLabel: string;
 		expansionLoading: boolean;
 	};
 
@@ -50,8 +52,10 @@
 		selectedId,
 		focusId,
 		onSelect,
-		onExpand,
-		expansionLabel,
+		onToggle,
+		branchCount,
+		expanded,
+		toggleLabel,
 		expansionLoading
 	}: Props = $props();
 
@@ -151,7 +155,7 @@
 	const positioned = $derived.by(() => {
 		const slots = new SvelteMap<string, { column: number; row: number }>();
 		const occupied = new SvelteSet<string>();
-		return nodes.map((node): Node<GraphNode> => {
+		return nodes.map((node): Node<GraphNode & { branchCount: number }> => {
 			const from = slots.get(parent.get(node.id) ?? '');
 			const column = from ? from.column + 1 : 0;
 			const base = from?.row ?? 0;
@@ -163,7 +167,12 @@
 			slots.set(node.id, { column, row });
 			return {
 				id: node.id,
-				data: node,
+				data: {
+					...node,
+					get branchCount() {
+						return node.id === selectedId ? branchCount : 0;
+					}
+				},
 				type: 'workspaceObject',
 				position: vertical ? { x: row * 244, y: column * 144 } : { x: column * 298, y: row * 96 },
 				sourcePosition: vertical ? Position.Bottom : Position.Right,
@@ -333,8 +342,7 @@
 		zoomOnScroll={false}
 		zoomOnDoubleClick={false}
 		onnodeclick={({ event, node }) => {
-			if (node.id === selectedId && event.detail === 2 && expansionLabel && !expansionLoading)
-				onExpand();
+			if (node.id === selectedId && event.detail === 2) onToggle();
 		}}
 		nodesDraggable={false}
 		nodesConnectable={false}
@@ -350,19 +358,25 @@
 		}}
 	>
 		<Background />
-		{#if expansionLabel && expandSide}
-			<NodeToolbar isVisible nodeId={selectedId} position={expandSide} offset={8}>
+		{#if toggleLabel && expandSide}
+			<NodeToolbar isVisible nodeId={selectedId} position={expandSide} offset={0}>
 				<button
 					type="button"
-					class="expand nodrag nopan"
-					title={expansionLabel}
-					aria-label={expansionLabel}
-					disabled={expansionLoading}
-					onclick={onExpand}
+					class="branch-toggle nodrag nopan"
+					title={branchCount
+						? `${toggleLabel} · ${$t('workspaceGraph.branchCount', { count: branchCount })}`
+						: toggleLabel}
+					aria-label={toggleLabel}
+					aria-expanded={expanded}
+					aria-busy={expansionLoading}
+					aria-disabled={expansionLoading}
+					onclick={onToggle}
 				>
-					{#if expansionLoading}<LoaderCircle size={18} class="button-spinner" />{:else}<Plus
-							size={18}
-						/>{/if}
+					<span aria-hidden="true">
+						{#if expansionLoading}<LoaderCircle size={14} class="button-spinner" />
+						{:else if expanded}<Minus size={14} strokeWidth={2.5} />
+						{:else}<Plus size={14} strokeWidth={2.5} />{/if}
+					</span>
 				</button>
 			</NodeToolbar>
 		{/if}
@@ -445,23 +459,35 @@
 		max-width: 17px;
 		max-height: 17px;
 	}
-	.expand {
+	.branch-toggle {
 		display: grid;
 		place-items: center;
-		width: 36px;
-		height: 36px;
-		border-radius: 50%;
-		background: var(--brand-primary);
-		color: var(--on-brand);
+		width: 44px;
+		height: 44px;
+		background: transparent;
 		cursor: pointer;
 	}
-	.expand:hover {
-		background: var(--brand-primary-hover);
+	.branch-toggle span {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		border: 1px solid var(--brand-primary);
+		background: linear-gradient(var(--surface-card), var(--surface-card)), var(--bg-page);
+		color: var(--info-text);
 	}
-	.expand:disabled {
+	.branch-toggle:hover span {
+		background: var(--brand-primary);
+		color: var(--on-brand);
+	}
+	.branch-toggle[aria-disabled='true'] {
 		cursor: progress;
 	}
-	.expand:focus-visible {
+	.branch-toggle:focus-visible {
+		outline: none;
+	}
+	.branch-toggle:focus-visible span {
 		outline: 2px solid var(--brand-primary);
 		outline-offset: 2px;
 	}

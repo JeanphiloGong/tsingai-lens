@@ -52,6 +52,7 @@
 	const group = $derived(groups[selectedId] ?? 0);
 	const groupCount = $derived(Math.ceil((branches[selectedId]?.length ?? 0) / groupSize));
 	const closed = $derived(folded.includes(selectedId));
+	let toggleAfterDetail = false;
 
 	function rememberGroups() {
 		matchIndex = 0;
@@ -68,7 +69,12 @@
 	}
 
 	function toggleBranch() {
-		if (closed) showGroup(group);
+		if (expansionLoading) return;
+		if (!groupCount) {
+			// A double-click can arrive before the first click's detail request finishes.
+			if (!detail) toggleAfterDetail = !detailError;
+			else if (canExpand) void expand(Boolean(expansionError));
+		} else if (closed) showGroup(group);
 		else {
 			folded.push(selectedId);
 			rememberGroups();
@@ -219,6 +225,35 @@
 	const focusId = $derived(matches[matchIndex]?.id ?? '');
 	const expansionKey = $derived(JSON.stringify([selectedId, direction, edgeType]));
 	const cursor = $derived(cursors[expansionKey]);
+	function countBranch(relationFilter = '') {
+		if (!detail) return 0;
+		const from = scene.parent.get(selectedId);
+		const neighbors = new SvelteSet<string>();
+		let unlisted = 0;
+		for (const [relation, count] of Object.entries(detail.relation_counts)) {
+			if (relationFilter && relationFilter !== relation) continue;
+			const previews = detail.relations[relation] ?? [];
+			for (const node of previews) neighbors.add(node.id);
+			unlisted += count - previews.length;
+			// The incoming path can be outside the five previews for this relationship.
+			if (
+				from &&
+				count > previews.length &&
+				!previews.some((n) => n.id === from) &&
+				edges.some((edge) => connects(edge, relation, from))
+			)
+				unlisted--;
+		}
+		if (from) neighbors.delete(from);
+		neighbors.delete(selectedId);
+		return neighbors.size + unlisted;
+	}
+	const branchCount = $derived(countBranch());
+	const matchingCount = $derived(edgeType ? countBranch(edgeType) : branchCount);
+	const canExpand = $derived(matchingCount > 0 && cursor !== null);
+	const branchLabel = $derived(
+		groupCount ? $t(closed ? 'workspaceGraph.reopen' : 'workspaceGraph.collapse') : ''
+	);
 	const expansionLabel = $derived(
 		$t(
 			expansionLoading
@@ -272,6 +307,7 @@
 	}
 
 	function resetExpansion() {
+		toggleAfterDetail = false;
 		previewError = '';
 		expansionRequest?.abort();
 		expansionLoading = false;
@@ -421,6 +457,10 @@
 				if (details.size >= 32) details.delete(details.keys().next().value!);
 				details.set(id, { value: result, until: Date.now() + 15_000 });
 			}
+			if (toggleAfterDetail) {
+				toggleAfterDetail = false;
+				toggleBranch();
+			}
 		} catch (error) {
 			if (!request.signal.aborted && !invalidate(error)) detailError = errorMessage(error);
 		}
@@ -449,6 +489,18 @@
 			) {
 				previewError = $t('workspaceGraph.relationChanged');
 				details.delete(selectedId);
+				return;
+			}
+			// Only the neighbor response can confirm the direction of a filtered read.
+			const from = scene.parent.get(selectedId);
+			if (
+				!target &&
+				!groupCount &&
+				!result.next_cursor &&
+				result.edges.every((edge) => edge.source === from || edge.target === from)
+			) {
+				cursors[key] = null;
+				emptyExpansion = true;
 				return;
 			}
 			graph = mergePage(graph, result);
@@ -630,8 +682,10 @@
 							{selectedId}
 							{focusId}
 							onSelect={selectNode}
-							onExpand={() => expand(Boolean(expansionError))}
-							expansionLabel={cursor === null ? '' : expansionLabel}
+							onToggle={toggleBranch}
+							{branchCount}
+							expanded={groupCount > 0 && !closed}
+							toggleLabel={branchLabel || (canExpand ? expansionLabel : '')}
 							{expansionLoading}
 						/>
 					</SvelteFlowProvider>
@@ -678,7 +732,7 @@
 								disabled={expansionLoading}
 								onclick={toggleBranch}
 							>
-								{$t(closed ? 'workspaceGraph.reopen' : 'workspaceGraph.collapse')}
+								{branchLabel}
 							</button>
 							{#if groupCount > 1 && !closed}
 								<button
@@ -701,7 +755,7 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="expansion">
+					<div class="expansion" hidden={!branchCount && !groupCount && !expansionError}>
 						<details>
 							<summary
 								><SlidersHorizontal size={15} />{$t('workspaceGraph.options')}<ChevronDown
@@ -743,9 +797,13 @@
 							<button type="button" class="btn btn--ghost" onclick={() => expand(true)}>
 								<RefreshCw size={16} aria-hidden="true" />{$t('workspaceGraph.restart')}
 							</button>
-						{:else if cursor === null}
+						{:else if !canExpand}
 							<p role="status">
-								{$t(emptyExpansion ? 'workspaceGraph.empty' : 'workspaceGraph.expanded')}
+								{$t(
+									emptyExpansion || !matchingCount || !groupCount
+										? 'workspaceGraph.empty'
+										: 'workspaceGraph.expanded'
+								)}
 							</p>
 						{:else}
 							<button

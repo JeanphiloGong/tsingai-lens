@@ -13,7 +13,7 @@
 		useSvelteFlow,
 		useViewport
 	} from '@xyflow/svelte';
-	import { LocateFixed, LoaderCircle, Minus, Plus } from '@lucide/svelte';
+	import { LocateFixed, LoaderCircle, Minus } from '@lucide/svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { onDestroy, untrack } from 'svelte';
 	import { createAttachmentKey } from 'svelte/attachments';
@@ -34,11 +34,10 @@
 		selectedId: string;
 		focusId: string;
 		onSelect: (nodeId: string) => void;
-		onToggle: () => void;
-		branchCount: number;
-		expanded: boolean;
-		toggleLabel: string;
-		expansionLoading: boolean;
+		onToggle: (id: string) => void;
+		branchControl: (
+			id: string
+		) => { count: number; expanded: boolean; label: string; busy: boolean } | null;
 	};
 
 	let {
@@ -53,10 +52,7 @@
 		focusId,
 		onSelect,
 		onToggle,
-		branchCount,
-		expanded,
-		toggleLabel,
-		expansionLoading
+		branchControl
 	}: Props = $props();
 
 	const nodeTypes = { workspaceObject: WorkspaceGraphNode };
@@ -155,7 +151,7 @@
 	const positioned = $derived.by(() => {
 		const slots = new SvelteMap<string, { column: number; row: number }>();
 		const occupied = new SvelteSet<string>();
-		return nodes.map((node): Node<GraphNode & { branchCount: number }> => {
+		return nodes.map((node): Node<GraphNode> => {
 			const from = slots.get(parent.get(node.id) ?? '');
 			const column = from ? from.column + 1 : 0;
 			const base = from?.row ?? 0;
@@ -167,12 +163,7 @@
 			slots.set(node.id, { column, row });
 			return {
 				id: node.id,
-				data: {
-					...node,
-					get branchCount() {
-						return node.id === selectedId ? branchCount : 0;
-					}
-				},
+				data: node,
 				type: 'workspaceObject',
 				position: vertical ? { x: row * 244, y: column * 144 } : { x: column * 298, y: row * 96 },
 				sourcePosition: vertical ? Position.Bottom : Position.Right,
@@ -224,21 +215,21 @@
 			};
 		})
 	);
-	const selected = $derived(positioned.find((node) => node.id === selectedId && !node.hidden));
-	const expandSide = $derived.by(() => {
+	function branchOffset({ position }: Node) {
 		const { x, y, zoom } = viewport.current;
-		if (!selected || zoom < 0.65) return null;
-		const { position } = selected;
-		const cx = x + (position.x + nodeWidth / 2) * zoom;
-		const cy = y + (position.y + nodeHeight / 2) * zoom;
-		if (cx < 20 || cy < 20 || cx > width - 20 || cy > height - 20) return null;
-		if (vertical) {
-			const bottom = y + (position.y + nodeHeight) * zoom;
-			return bottom + 48 <= height ? Position.Bottom : Position.Top;
-		}
-		const right = x + (position.x + nodeWidth) * zoom;
-		return right + 48 <= width ? Position.Right : Position.Left;
-	});
+		if (zoom < 0.65) return null;
+		const center = vertical
+			? x + (position.x + nodeWidth / 2) * zoom
+			: y + (position.y + nodeHeight / 2) * zoom;
+		const end = vertical
+			? y + (position.y + nodeHeight) * zoom
+			: x + (position.x + nodeWidth) * zoom;
+		const room = (vertical ? height : width) - end;
+		if (center < 22 || center > (vertical ? width : height) - 22 || end < 0 || room < 0)
+			return null;
+		// Never flip a count into the preceding node's collapse target.
+		return Math.max(-22, Math.min(0, room - 44));
+	}
 
 	function locate(id: string, zoom = 1, animate = true) {
 		const target = positioned.find((item) => item.id === id && !item.hidden);
@@ -269,8 +260,10 @@
 			const low = Math.min(start, ...positions);
 			const high = Math.max(start, ...positions);
 			const end = size - itemSize * zoom;
-			if (high - low <= end - 40) {
-				return Math.max(20 - low, Math.min(current, end - 20 - high));
+			// Leave room for the next node's count on the same side as the open branch.
+			const margin = axis === (vertical ? 'y' : 'x') ? 48 : 20;
+			if (high - low <= end - 20 - margin) {
+				return Math.max(20 - low, Math.min(current, end - margin - high));
 			}
 			const nearest = positions.reduce((a, b) =>
 				Math.abs(a - start) <= Math.abs(b - start) ? a : b
@@ -293,7 +286,9 @@
 		const ids = visible;
 		const match = focusId;
 		const frame = requestAnimationFrame(() => {
-			const anchor = selected ?? positioned.find((item) => !item.hidden)!;
+			const anchor =
+				positioned.find((node) => node.id === selectedId && !node.hidden) ??
+				positioned.find((item) => !item.hidden)!;
 			const added = positioned.filter((n) => !n.hidden && !previous?.has(n.id));
 			if (!previous && initialView) void setViewport(initialView);
 			else if (previous && added.length) {
@@ -342,7 +337,7 @@
 		zoomOnScroll={false}
 		zoomOnDoubleClick={false}
 		onnodeclick={({ event, node }) => {
-			if (node.id === selectedId && event.detail === 2) onToggle();
+			if (node.id === selectedId && event.detail === 2) onToggle(node.id);
 		}}
 		nodesDraggable={false}
 		nodesConnectable={false}
@@ -358,28 +353,37 @@
 		}}
 	>
 		<Background />
-		{#if toggleLabel && expandSide}
-			<NodeToolbar isVisible nodeId={selectedId} position={expandSide} offset={0}>
-				<button
-					type="button"
-					class="branch-toggle nodrag nopan"
-					title={branchCount
-						? `${toggleLabel} · ${$t('workspaceGraph.branchCount', { count: branchCount })}`
-						: toggleLabel}
-					aria-label={toggleLabel}
-					aria-expanded={expanded}
-					aria-busy={expansionLoading}
-					aria-disabled={expansionLoading}
-					onclick={onToggle}
+		{#each positioned as node (node.id)}
+			{@const control = !node.hidden && branchControl(node.id)}
+			{@const offset = control ? branchOffset(node) : null}
+			{#if control && offset !== null}
+				<NodeToolbar
+					isVisible
+					nodeId={node.id}
+					position={vertical ? Position.Bottom : Position.Right}
+					{offset}
 				>
-					<span aria-hidden="true">
-						{#if expansionLoading}<LoaderCircle size={14} class="button-spinner" />
-						{:else if expanded}<Minus size={14} strokeWidth={2.5} />
-						{:else}<Plus size={14} strokeWidth={2.5} />{/if}
-					</span>
-				</button>
-			</NodeToolbar>
-		{/if}
+					<button
+						type="button"
+						class="branch-toggle nodrag nopan"
+						title={control.count
+							? `${control.label} · ${$t('workspaceGraph.branchCount', { count: control.count })}`
+							: control.label}
+						aria-label={`${control.label}: ${node.data.name}`}
+						aria-expanded={control.expanded}
+						aria-busy={control.busy}
+						aria-disabled={control.busy}
+						onclick={() => !control.busy && onToggle(node.id)}
+					>
+						<span aria-hidden="true">
+							{#if control.busy}<LoaderCircle size={14} class="button-spinner" />
+							{:else if control.expanded}<Minus size={14} strokeWidth={2.5} />
+							{:else}{control.count}{/if}
+						</span>
+					</button>
+				</NodeToolbar>
+			{/if}
+		{/each}
 		<Controls orientation="horizontal" showLock={false} fitViewOptions={fitOptions}>
 			<ControlButton
 				title={$t('workspaceGraph.locate')}
@@ -470,9 +474,14 @@
 	.branch-toggle span {
 		display: grid;
 		place-items: center;
-		width: 22px;
+		min-width: 22px;
 		height: 22px;
-		border-radius: 50%;
+		padding-inline: 3px;
+		border-radius: 11px;
+		font-size: 12px;
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+		line-height: 1;
 		border: 1px solid var(--brand-primary);
 		background: linear-gradient(var(--surface-card), var(--surface-card)), var(--bg-page);
 		color: var(--info-text);

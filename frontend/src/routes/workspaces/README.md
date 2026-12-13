@@ -27,9 +27,12 @@ stream. PaperExperiment SourceReference values and Finding support views are
 rendered from the fixed analysis projection.
 
 The Graph route starts at the Workspace node. Select a node to read its details.
-The count on the selected card excludes the node it was reached from. A node
-with no other connections has no expand button. Use plus to open a branch,
-minus to collapse it, or double-click the node to toggle it. Reopening restores
+Each expandable node shows a count button before selection. The number excludes
+the node it was reached from. Click the number to open that branch, minus to
+collapse it, or double-click the node to toggle it. A complete two-hop graph
+read supplies counts for siblings without displaying the extra nodes or edges.
+If it is truncated, only visible siblings with unknown counts need detail reads.
+Nodes with no further connections have no button. Reopening restores
 the loaded group without fetching another page. The detail panel owns Load more,
 direction and relationship filters. Expansion pans to new neighbors without
 changing the zoom. Drag or scroll to pan, pinch

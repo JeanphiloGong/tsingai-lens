@@ -17,7 +17,7 @@
 		data,
 		sourcePosition = Position.Right,
 		targetPosition = Position.Left
-	}: NodeProps<Node<GraphNode & { branchCount: number }>> = $props();
+	}: NodeProps<Node<GraphNode>> = $props();
 
 	const kindKey = $derived(`workspaceGraph.nodeKinds.${data.kind}`);
 	const icons: Record<string, typeof Network> = {
@@ -39,13 +39,6 @@
 <div class="node-card">
 	<span class="node-card__kind"
 		><Icon size={15} aria-hidden="true" />{$t(kindKey)}
-		{#if data.branchCount}
-			<span
-				class="node-card__count"
-				title={$t('workspaceGraph.branchCount', { count: data.branchCount })}
-				>{data.branchCount}</span
-			>
-		{/if}
 		{#if stateLabel}<span class="node-card__state" title={stateLabel}>{stateLabel}</span>{/if}
 	</span>
 	<strong class="node-card__name" title={data.name}>{data.name}</strong>
@@ -90,18 +83,6 @@
 		color: var(--info-text);
 	}
 
-	.node-card__count {
-		display: inline-grid;
-		place-items: center;
-		flex: none;
-		min-width: 20px;
-		height: 20px;
-		padding-inline: 3px;
-		border-radius: 10px;
-		color: var(--info-text);
-		background: var(--info-bg);
-		font-variant-numeric: tabular-nums;
-	}
 	.node-card__state {
 		margin-left: auto;
 		font-weight: 400;
@@ -110,7 +91,6 @@
 	}
 
 	.node-card__kind {
-		height: 20px;
 		color: var(--text-secondary);
 		white-space: nowrap;
 		line-height: 1.25;

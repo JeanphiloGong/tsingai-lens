@@ -52,7 +52,7 @@
 	const group = $derived(groups[selectedId] ?? 0);
 	const groupCount = $derived(Math.ceil((branches[selectedId]?.length ?? 0) / groupSize));
 	const closed = $derived(folded.includes(selectedId));
-	let toggleAfterDetail = false;
+	let toggleAfterDetail = $state(false);
 
 	function rememberGroups() {
 		matchIndex = 0;
@@ -66,6 +66,14 @@
 		groups[selectedId] = index;
 		folded = folded.filter((id) => id !== selectedId);
 		rememberGroups();
+	}
+
+	function toggleFromCanvas(id: string) {
+		if (id !== selectedId || detailError) {
+			direction = 'both';
+			void selectNode(id);
+		}
+		toggleBranch();
 	}
 
 	function toggleBranch() {
@@ -94,6 +102,7 @@
 			: ''
 	);
 	const details = new SvelteMap<string, { value: GraphDetail; until: number }>();
+	const degrees = new SvelteMap<string, number>();
 	let initialView = $state<Viewport>();
 	let graph = $state<GraphPage | null>(null);
 	let detail = $state<GraphDetail | null>(null);
@@ -225,31 +234,26 @@
 	const focusId = $derived(matches[matchIndex]?.id ?? '');
 	const expansionKey = $derived(JSON.stringify([selectedId, direction, edgeType]));
 	const cursor = $derived(cursors[expansionKey]);
-	function countBranch(relationFilter = '') {
-		if (!detail) return 0;
-		const from = scene.parent.get(selectedId);
-		const neighbors = new SvelteSet<string>();
-		let unlisted = 0;
-		for (const [relation, count] of Object.entries(detail.relation_counts)) {
-			if (relationFilter && relationFilter !== relation) continue;
-			const previews = detail.relations[relation] ?? [];
-			for (const node of previews) neighbors.add(node.id);
-			unlisted += count - previews.length;
-			// The incoming path can be outside the five previews for this relationship.
-			if (
-				from &&
-				count > previews.length &&
-				!previews.some((n) => n.id === from) &&
-				edges.some((edge) => connects(edge, relation, from))
-			)
-				unlisted--;
-		}
-		if (from) neighbors.delete(from);
-		neighbors.delete(selectedId);
-		return neighbors.size + unlisted;
+	function countConnections(result: GraphDetail) {
+		const previews = Object.values(result.relations).flat();
+		const total = Object.values(result.relation_counts).reduce((sum, count) => sum + count, 0);
+		return (
+			total -
+			previews.length +
+			new Set(previews.map((node) => node.id).filter((id) => id !== result.node.id)).size
+		);
 	}
-	const branchCount = $derived(countBranch());
-	const matchingCount = $derived(edgeType ? countBranch(edgeType) : branchCount);
+
+	function countBranch(id: string) {
+		return Math.max(0, (degrees.get(id) ?? 0) - Number(scene.parent.has(id)));
+	}
+	const branchCount = $derived(countBranch(selectedId));
+	const matchingCount = $derived.by(() => {
+		if (!edgeType) return branchCount;
+		const from = scene.parent.get(selectedId);
+		const back = from && edges.some((edge) => connects(edge, edgeType, from));
+		return Math.max(0, (detail?.relation_counts[edgeType] ?? 0) - (back ? 1 : 0));
+	});
 	const canExpand = $derived(matchingCount > 0 && cursor !== null);
 	const branchLabel = $derived(
 		groupCount ? $t(closed ? 'workspaceGraph.reopen' : 'workspaceGraph.collapse') : ''
@@ -266,6 +270,86 @@
 		)
 	);
 
+	function branchControl(id: string) {
+		const selected = id === selectedId;
+		const loaded = Boolean(branches[id]?.length);
+		const expanded = loaded && !folded.includes(id);
+		const count = countBranch(id);
+		if (!expanded && !count) return null;
+		if (selected && !loaded && detail && !canExpand) return null;
+		const busy = selected && (expansionLoading || toggleAfterDetail);
+		const label = loaded
+			? $t(expanded ? 'workspaceGraph.collapse' : 'workspaceGraph.reopen')
+			: selected
+				? expansionLabel
+				: $t('workspaceGraph.expand');
+		return { count, expanded, busy, label };
+	}
+
+	// A complete two-hop read covers every direct neighbor of this center.
+	// Keep only degrees: previewing a count must never add nodes or evidence edges.
+	async function loadCounts(center: string, ids: string[], signal: AbortSignal) {
+		try {
+			const page = await readGraph(workspaceId, signal, {
+				root_node_id: center,
+				depth: 2,
+				limit: 200
+			});
+			if (signal.aborted || page.root_node_id !== center) return;
+			if (page.truncated) {
+				// A partial graph cannot prove any particular node is a leaf.
+				for (const id of ids) {
+					if (degrees.has(id) || id === selectedId) continue;
+					try {
+						const result = await readNodeDetail(workspaceId, id, signal);
+						if (signal.aborted) return;
+						if (!degrees.has(id)) degrees.set(id, countConnections(result));
+					} catch (error) {
+						// A missing sibling must not prevent counts for the rest of the group.
+						if (
+							signal.aborted ||
+							(getApiErrorReason(error) !== 'graph_node_not_found' && invalidate(error))
+						)
+							return;
+					}
+				}
+				return;
+			}
+			const adjacent = new SvelteMap<string, Set<string>>();
+			for (const { source, target } of page.edges) {
+				if (source === target) continue;
+				if (!adjacent.has(source)) adjacent.set(source, new SvelteSet());
+				if (!adjacent.has(target)) adjacent.set(target, new SvelteSet());
+				adjacent.get(source)!.add(target);
+				adjacent.get(target)!.add(source);
+			}
+			for (const id of [center, ...(adjacent.get(center) ?? [])]) {
+				if (!degrees.has(id)) degrees.set(id, adjacent.get(id)?.size ?? 0);
+			}
+		} catch (error) {
+			// Counts are optional; selecting the node still reads its own detail.
+			if (!signal.aborted && getApiErrorReason(error) !== 'graph_node_not_found') invalidate(error);
+		}
+	}
+
+	$effect(() => {
+		const ids = visible;
+		const { parent } = scene;
+		const request = new AbortController();
+		untrack(() => {
+			const pending = new SvelteMap<string, string[]>();
+			for (const id of ids) {
+				// On return the selected detail can belong to a child, not the root.
+				if (degrees.has(id) || id === selectedId) continue;
+				const center = parent.get(id) ?? id;
+				if (!pending.has(center)) pending.set(center, []);
+				pending.get(center)!.push(id);
+			}
+			for (const [center, children] of pending) void loadCounts(center, children, request.signal);
+		});
+		return () => request.abort();
+	});
+
 	$effect(() => {
 		const id = workspaceId;
 		const identity = scope;
@@ -274,6 +358,7 @@
 			else {
 				reading.place = undefined;
 				details.clear();
+				degrees.clear();
 				graph = detail = null;
 			}
 		});
@@ -332,6 +417,7 @@
 		resetExpansion();
 		reading.place = undefined;
 		details.clear();
+		degrees.clear();
 		graph = detail = null;
 		rootError = errorMessage(error);
 		return true;
@@ -341,6 +427,7 @@
 		const saved = restore && reading.place?.scope === scope ? reading.place : undefined;
 		reading.place = undefined;
 		details.clear();
+		degrees.clear();
 		initialView = undefined;
 		trail = [];
 		position = -1;
@@ -453,6 +540,7 @@
 			const result = await readNodeDetail(workspaceId, id, request.signal);
 			if (request.signal.aborted) return;
 			detail = result;
+			degrees.set(id, countConnections(result));
 			if (['workspace', 'document'].includes(result.node.kind)) {
 				if (details.size >= 32) details.delete(details.keys().next().value!);
 				details.set(id, { value: result, until: Date.now() + 15_000 });
@@ -462,7 +550,9 @@
 				toggleBranch();
 			}
 		} catch (error) {
-			if (!request.signal.aborted && !invalidate(error)) detailError = errorMessage(error);
+			if (request.signal.aborted) return;
+			toggleAfterDetail = false;
+			if (!invalidate(error)) detailError = errorMessage(error);
 		}
 	}
 
@@ -682,11 +772,8 @@
 							{selectedId}
 							{focusId}
 							onSelect={selectNode}
-							onToggle={toggleBranch}
-							{branchCount}
-							expanded={groupCount > 0 && !closed}
-							toggleLabel={branchLabel || (canExpand ? expansionLabel : '')}
-							{expansionLoading}
+							onToggle={toggleFromCanvas}
+							{branchControl}
 						/>
 					</SvelteFlowProvider>
 				{/if}

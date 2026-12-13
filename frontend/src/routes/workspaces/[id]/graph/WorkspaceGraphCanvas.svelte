@@ -110,12 +110,17 @@
 				targetPosition: vertical ? Position.Top : Position.Left,
 				width: nodeWidth,
 				height: nodeHeight,
-				class: node.id === focusId ? 'search-match' : '',
-				selected: node.id === selectedId,
 				hidden: !visible.has(node.id),
 				ariaRole: 'button',
 				ariaLabel: node.name,
-				domAttributes: { 'aria-pressed': node.id === selectedId }
+				domAttributes: {
+					get 'aria-pressed'() {
+						return node.id === selectedId;
+					},
+					get 'data-match'() {
+						return node.id === focusId ? 'yes' : undefined;
+					}
+				}
 			};
 		});
 	});
@@ -123,12 +128,7 @@
 	const connections = $derived(
 		edges.map((edge): Edge => {
 			const active = highlighted.has(edge.id);
-			const adjacent = edge.source === selectedId || edge.target === selectedId;
-			const color = active
-				? 'var(--brand-primary)'
-				: adjacent
-					? 'var(--text-secondary)'
-					: 'var(--border-strong)';
+			const color = active ? 'var(--brand-primary)' : 'var(--graph-wire, var(--border-strong))';
 			return {
 				id: edge.id,
 				source: edge.source,
@@ -137,12 +137,17 @@
 				ariaLabel: $t(`workspaceGraph.relations.${edge.kind}`),
 				selectable: false,
 				focusable: false,
+				domAttributes: {
+					get 'data-adjacent'() {
+						return edge.source === selectedId || edge.target === selectedId ? 'yes' : undefined;
+					}
+				},
 				style: `stroke:${color};stroke-width:${active ? 2.5 : 1.5}`,
 				markerEnd: active ? { type: MarkerType.ArrowClosed, color } : undefined
 			};
 		})
 	);
-	const selected = $derived(positioned.find((node) => node.selected && !node.hidden));
+	const selected = $derived(positioned.find((node) => node.id === selectedId && !node.hidden));
 	const expandSide = $derived.by(() => {
 		const { x, y, zoom } = viewport.current;
 		if (!selected || zoom < 0.65) return null;
@@ -250,7 +255,7 @@
 	>
 		<Background />
 		{#if expansionLabel && expandSide}
-			<NodeToolbar nodeId={selectedId} position={expandSide} offset={8}>
+			<NodeToolbar isVisible nodeId={selectedId} position={expandSide} offset={8}>
 				<button
 					type="button"
 					class="expand nodrag nopan"
@@ -349,7 +354,10 @@
 		outline: 2px solid var(--brand-primary);
 		outline-offset: -2px;
 	}
-	.viewport :global(.svelte-flow__node.search-match) {
+	.viewport :global(.svelte-flow__edge[data-adjacent='yes']) {
+		--graph-wire: var(--text-secondary);
+	}
+	.viewport :global(.svelte-flow__node[data-match='yes']) {
 		outline: 2px dashed var(--brand-primary);
 		outline-offset: 3px;
 		border-radius: 8px;

@@ -355,20 +355,20 @@ test('cycles visible matches locally and reads detail only on confirmation', asy
 	const before = requests.length;
 	const search = page.getByRole('searchbox');
 	await search.fill('POWER');
-	await expect(paper).toHaveClass(/search-match/);
+	await expect(paper).toHaveAttribute('data-match', 'yes');
 	await search.press('ArrowDown');
-	await expect(objective).toHaveClass(/search-match/);
+	await expect(objective).toHaveAttribute('data-match', 'yes');
 	await page.getByRole('button', { name: 'Next match' }).click();
-	await expect(paper).toHaveClass(/search-match/);
+	await expect(paper).toHaveAttribute('data-match', 'yes');
 	await page.getByRole('button', { name: 'Previous match' }).click();
-	await expect(objective).toHaveClass(/search-match/);
+	await expect(objective).toHaveAttribute('data-match', 'yes');
 	await expect(root).toHaveAttribute('aria-pressed', 'true');
 	expect(requests.length).toBe(before);
 	await search.press('Enter');
 	await expect(page.locator('aside dt').filter({ hasText: 'Has finding' })).toBeVisible();
 	await expect(objective).toHaveAttribute('aria-pressed', 'true');
 	await page.getByRole('combobox', { name: 'Node type' }).selectOption('document');
-	await expect(paper).toHaveClass(/search-match/);
+	await expect(paper).toHaveAttribute('data-match', 'yes');
 	await expect(page.getByRole('button', { name: 'Next match' })).toHaveCount(0);
 	await search.fill('not present');
 	await expect(page.getByText('No visible nodes match this search.')).toBeVisible();
@@ -429,6 +429,39 @@ test('V1: reject a stale selection and discard the graph on lost access', async 
 	await canvas.locator('.svelte-flow__node[data-id="objective"]').click();
 	await expect(page.getByRole('alert')).toBeVisible();
 	await expect(canvas).toHaveCount(0);
+});
+
+test('V2: changing the match and selection keeps edge geometry', async ({ page, browserName }) => {
+	test.skip(browserName !== 'chromium', 'Chromium profiler');
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const probe = await page.context().newCDPSession(page);
+	await probe.send('Profiler.enable');
+	await probe.send('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+	async function paths() {
+		const { result } = await probe.send('Profiler.takePreciseCoverage');
+		return result
+			.flatMap((s) => s.functions)
+			.filter((f) => f.functionName === 'getSmoothStepPath')
+			.reduce((n, f) => n + f.ranges[0].count, 0);
+	}
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await expect(canvas.locator('.svelte-flow__edge-path')).toHaveCount(2);
+	const initial = await paths();
+	const before = requests.length;
+	const search = page.getByRole('searchbox');
+	await search.fill('power');
+	await search.press('ArrowDown');
+	await expect(canvas.locator('[data-match="yes"]')).toHaveAttribute('data-id', 'objective');
+	expect(requests.length).toBe(before);
+	await search.press('Enter');
+	await expect(canvas.locator('[aria-pressed="true"]')).toHaveAttribute('data-id', 'objective');
+	await expect(canvas.locator('[data-adjacent="yes"]')).toHaveCount(1);
+	const repeated = await paths();
+	await probe.detach();
+	if (process.env.GRAPH_PROFILE === '1') expect(initial).toBeGreaterThan(0);
+	expect(repeated).toBe(0);
 });
 
 test.describe('touch canvas', () => {

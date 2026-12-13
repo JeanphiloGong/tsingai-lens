@@ -15,7 +15,6 @@
 
 	let {
 		data,
-		selected,
 		sourcePosition = Position.Right,
 		targetPosition = Position.Left
 	}: NodeProps<Node<GraphNode>> = $props();
@@ -37,7 +36,7 @@
 </script>
 
 <Handle type="target" position={targetPosition} isConnectable={false} aria-hidden="true" />
-<div class="node-card" class:selected>
+<div class="node-card">
 	<span class="node-card__kind"
 		><Icon size={15} aria-hidden="true" />{$t(kindKey)}
 		{#if stateLabel}<span class="node-card__state" title={stateLabel}>{stateLabel}</span>{/if}
@@ -66,17 +65,17 @@
 	}
 
 	.node-card:hover,
-	.node-card.selected {
+	:global([aria-pressed='true']) > .node-card {
 		border-color: var(--brand-primary);
 	}
 
-	.node-card.selected {
+	:global([aria-pressed='true']) > .node-card {
 		outline: 1px solid var(--brand-primary);
 		background: linear-gradient(var(--brand-soft), var(--brand-soft)), var(--bg-page);
 	}
 
-	.selected .node-card__kind,
-	.selected .node-card__state {
+	:global([aria-pressed='true']) > .node-card .node-card__kind,
+	:global([aria-pressed='true']) > .node-card .node-card__state {
 		color: var(--info-text);
 	}
 

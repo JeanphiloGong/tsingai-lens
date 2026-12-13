@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +15,7 @@ import (
 // This synthetic fixture is confined to TEST_USER_DATABASE_URL.
 func TestCatalogReadCheckpoint(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
 	identity := &service.Service{Pool: pool}
 	if err = identity.Bootstrap(ctx, "reader@example.test", "tutorial-only-password"); err != nil {

@@ -243,6 +243,7 @@ async def test_read_selected_branch_with_scoped_feedback(
         await repository.read_current_path(conversation_id="wrong-workspace", user_id="owner")
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["head"], indirect=True)
 def test_conversation_rename_round_trip_preserves_history(postgres_sync_engine) -> None:
     config = Config("alembic.ini")
     with postgres_sync_engine.begin() as db:

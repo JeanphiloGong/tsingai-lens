@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"sync"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 
 func TestInitializeAdmin(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	identity := &Service{Pool: pool}
 	if err := identity.Bootstrap(ctx, "initial@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)

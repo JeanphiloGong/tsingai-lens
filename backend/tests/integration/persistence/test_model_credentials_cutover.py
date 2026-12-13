@@ -39,6 +39,7 @@ def migrate(engine, config, target):
         command.upgrade(config, target)
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["head"], indirect=True)
 async def test_legacy_import_is_atomic_and_final_migration_refuses_missing_keys(postgres_sync_engine, monkeypatch):
     engine = postgres_sync_engine
     config = legacy_table(engine)

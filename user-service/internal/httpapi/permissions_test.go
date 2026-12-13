@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"net/http/httptest"
@@ -25,26 +26,8 @@ type managementFixture struct {
 func newManagementFixture(t *testing.T) *managementFixture {
 	t.Helper()
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
-	// Catalog data is shared only inside this disposable test database.
-	reset := `TRUNCATE users CASCADE;
- DELETE FROM group_permissions;
- DELETE FROM groups WHERE NOT is_system;
- DELETE FROM permissions WHERE NOT is_system;
- INSERT INTO group_permissions VALUES
- ('admin','users.manage'),('admin','models.manage'),('annotator','research.read_all'),('annotator','annotation.annotate'),
- ('reviewer','research.read_all'),('reviewer','annotation.review'),
- ('publisher','research.read_all'),('publisher','dataset.publish'),('publisher','dataset.download'),
- ('publisher','training_data.read'),('publisher','training_data.export');`
-	if _, err = pool.Exec(ctx, reset); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := pool.Exec(ctx, reset); err != nil {
-			t.Error(err)
-		}
-	})
 	users := &service.Service{Pool: pool}
 	if err = users.Bootstrap(ctx, "admin@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)

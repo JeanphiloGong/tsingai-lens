@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestRegistrationInputAndOrigin(t *testing.T) {
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	identity := &service.Service{Pool: pool, RegistrationEnabled: true}
 	handler := Router(identity, "http://localhost:5173", false, "")
 	cases := []struct{ path, body, code string }{

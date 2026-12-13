@@ -3,20 +3,18 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
 )
 
-// Run only against the disposable database created by the tutorial.
 func TestLoginLifecycle(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
 	s := &service.Service{Pool: pool}
 	password := "tutorial-only-password"
@@ -101,7 +99,7 @@ func TestLoginLifecycle(t *testing.T) {
 }
 
 func TestOriginAndSessionBoundaries(t *testing.T) {
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	account := &service.Service{Pool: pool}
 	if err := account.Bootstrap(context.Background(), "owner@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
@@ -137,29 +135,4 @@ func TestOriginAndSessionBoundaries(t *testing.T) {
 	if response.Code != 200 || !response.Result().Cookies()[0].Secure {
 		t.Fatal("secure-cookie configuration was not applied", response.Code)
 	}
-}
-
-func testPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	databaseURL := os.Getenv("TEST_USER_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("set TEST_USER_DATABASE_URL to a disposable migrated *_test database")
-	}
-	config, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		t.Fatal("invalid TEST_USER_DATABASE_URL")
-	}
-	// These integration tests clear account data; never accept an ordinary database.
-	if !strings.HasSuffix(config.ConnConfig.Database, "_test") {
-		t.Fatal("TEST_USER_DATABASE_URL must name a disposable *_test database")
-	}
-	pool, err := pgxpool.NewWithConfig(context.Background(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(context.Background(), "TRUNCATE users CASCADE; TRUNCATE auth_audit, email_challenges, auth_rate_limits"); err != nil {
-		t.Fatal(err)
-	}
-	return pool
 }

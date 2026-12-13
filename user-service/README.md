@@ -52,14 +52,16 @@ generated files.
 
 ## Run locally
 
-Use a separate PostgreSQL instance for this local tutorial. The default
-`127.0.0.1:55447` port keeps it separate from other Lens development databases.
-Create the instance and its two databases once:
+Use your existing PostgreSQL instance or start the loopback-only example below.
+Keep `lens_users_demo` for local logins and `lens_test` for automated tests.
+If the backend already uses `lens_test`, reuse it and adjust the test URL in
+`.env` to match its host and port. Do not create a second test database.
+For a fresh standalone setup, run once:
 
 ```sh
 podman run -d --name lens-user-tutorial-local --security-opt label=disable -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55447:5432 docker.io/library/postgres:18-bookworm
 podman exec lens-user-tutorial-local pg_isready -U postgres
-podman exec lens-user-tutorial-local createdb -U postgres lens_users_test
+podman exec lens-user-tutorial-local createdb -U postgres lens_test
 podman exec lens-user-tutorial-local createdb -U postgres lens_users_demo
 ```
 
@@ -84,10 +86,9 @@ set -a
 set +a
 ```
 
-With Goose v3.24.3 available, apply pending migrations to both databases:
+With Goose v3.24.3 on `PATH`, migrate the running service database only:
 
 ```sh
-goose -dir migrations postgres "$TEST_USER_DATABASE_URL" up
 goose -dir migrations postgres "$USER_DATABASE_URL" up
 ```
 
@@ -292,19 +293,23 @@ HTTP 429 includes `Retry-After` and the matching JSON `retry_after` in seconds.
 
 ## Test
 
-Set `TEST_USER_DATABASE_URL` to a **disposable database whose name ends in
-`_test`**, separate from the running service database. Integration tests clear
-its account, challenge and rate-limit data. Apply migrations and run packages serially:
+Set `TEST_USER_DATABASE_URL` to a PostgreSQL URL for a **disposable `*_test`
+database**, separate from the running service database. It can be the same
+`lens_test` database as the [backend tests](../backend/tests/README.md#shared-postgresql-test-database).
+The role needs `CONNECT` and `CREATE` on that database. Each `testdb.Pool(t)`
+creates a private `lens_identity_*` schema and runs Goose there. All connections
+in the pool use only that schema. Teardown removes it even if the test closed
+the pool. Do not pre-migrate the shared database. Run from `user-service/`
+after exporting the test URL and installing Goose v3.24.3 on `PATH`:
 
 ```sh
-goose -dir migrations postgres "$TEST_USER_DATABASE_URL" up
-go test -race -p 1 ./... -count=1
+go test -race ./... -count=1
 go vet ./...
 ```
 
 Without `TEST_USER_DATABASE_URL`, database tests explicitly skip; the domain,
 password and error-contract unit tests still run. A configured database with a
-different naming suffix is rejected before clearing data. The suite exercises
+different naming suffix is rejected before creating a schema. The suite exercises
 initial-account and administrator concurrency, password verification, token-digest persistence,
 login/current-user/logout, self-service password changes, session expiry and
 revocation, disabled accounts, Cookie/Origin rules, strict JSON parsing and
@@ -324,4 +329,4 @@ V6 adds catalog, staff and administration transaction tests, including last
 administrator races, rejected audit writes, immediate permission revocation,
 protected built-in entries, credential-change reauthentication and concurrent
 password recovery/disable. These tests use the same guarded disposable
-`*_test` database; run packages serially as shown above.
+`*_test` database and can run concurrently with the backend suite.

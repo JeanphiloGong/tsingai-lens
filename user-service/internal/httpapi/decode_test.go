@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 func TestDecodeSingleJSON(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
 	account := &service.Service{Pool: pool}
 	if err = account.Bootstrap(ctx, "review@example.test", "review-only-password"); err != nil {
@@ -30,7 +31,8 @@ func TestDecodeSingleJSON(t *testing.T) {
 		{"trailing whitespace", login + " \n\t", 200},
 	} {
 		t.Run(item.name, func(t *testing.T) {
-			if _, err = pool.Exec(ctx, "TRUNCATE sessions"); err != nil {
+			var before int
+			if err = pool.QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&before); err != nil {
 				t.Fatal(err)
 			}
 			request := httptest.NewRequest("POST", "/v1/login", strings.NewReader(item.body))
@@ -45,7 +47,7 @@ func TestDecodeSingleJSON(t *testing.T) {
 			if item.status == 200 {
 				expected = 1
 			}
-			if response.Code != item.status || count != expected || len(response.Result().Cookies()) != expected {
+			if response.Code != item.status || count-before != expected || len(response.Result().Cookies()) != expected {
 				t.Fatal(response.Code, count, response.Body.String())
 			}
 		})

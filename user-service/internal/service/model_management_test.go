@@ -2,12 +2,13 @@ package service
 
 import (
 	"context"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"testing"
 )
 
 func TestPublisherReceivesTrainingDataPermissions(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	identity := &Service{Pool: pool}
 	if err := identity.Bootstrap(ctx, "publisher@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
@@ -29,7 +30,7 @@ func TestPublisherReceivesTrainingDataPermissions(t *testing.T) {
 
 func TestModelAdministrationCanBeRevokedIndependently(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	identity := &Service{Pool: pool}
 	if err := identity.Bootstrap(ctx, "model-admin@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
@@ -48,11 +49,6 @@ func TestModelAdministrationCanBeRevokedIndependently(t *testing.T) {
 	if _, err = pool.Exec(ctx, "DELETE FROM group_permissions WHERE group_code='admin' AND permission_code='models.manage'"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if _, err := pool.Exec(ctx, "INSERT INTO group_permissions VALUES ('admin','models.manage') ON CONFLICT DO NOTHING"); err != nil {
-			t.Error(err)
-		}
-	})
 	allowed, err = identity.Check(ctx, user.ID, "models.manage")
 	if err != nil || allowed {
 		t.Fatal("model grant did not revoke immediately", allowed, err)

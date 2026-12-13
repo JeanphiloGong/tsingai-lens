@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -34,7 +35,7 @@ func TestTrustedProxy(t *testing.T) {
 }
 
 func TestReadiness(t *testing.T) {
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	response := httptest.NewRecorder()
 	Router(&service.Service{Pool: pool}, "https://lens.example.test", true, "").ServeHTTP(
 		response, httptest.NewRequest("GET", "/ready", nil),

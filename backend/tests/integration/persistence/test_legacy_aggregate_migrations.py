@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -9,7 +10,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import MetaData, Table, inspect, select
 
 from infra.persistence.postgres.base import Base
-from tests.integration.persistence.database_cleanup import reset_postgres_schema
+
+pytestmark = pytest.mark.parametrize("postgres_sync_engine", ["base"], indirect=True)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 
@@ -24,7 +26,6 @@ def _upgrade(connection, revision: str) -> None:
 
 
 def test_discovery_adds_boolean_to_legacy_postgres_workspace(postgres_sync_engine):
-    reset_postgres_schema(postgres_sync_engine)
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE workspaces (workspace_id TEXT PRIMARY KEY)")
         connection.exec_driver_sql("INSERT INTO workspaces VALUES ('workspace-1')")
@@ -35,7 +36,6 @@ def test_discovery_adds_boolean_to_legacy_postgres_workspace(postgres_sync_engin
 
 
 def test_workspace_count_removal_preserves_referencing_documents(postgres_sync_engine):
-    reset_postgres_schema(postgres_sync_engine)
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql(
             "CREATE TABLE workspaces (workspace_id TEXT PRIMARY KEY, "
@@ -58,7 +58,6 @@ def test_workspace_count_removal_preserves_referencing_documents(postgres_sync_e
 
 
 def test_objective_owner_constraint_preserves_referencing_analyses(postgres_sync_engine):
-    reset_postgres_schema(postgres_sync_engine)
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE workspaces (workspace_id TEXT PRIMARY KEY)")
         connection.exec_driver_sql(
@@ -79,7 +78,6 @@ def test_objective_owner_constraint_preserves_referencing_analyses(postgres_sync
 
 
 def test_preparation_merge_keeps_current_source_and_stale_profile_fingerprints(postgres_sync_engine):
-    reset_postgres_schema(postgres_sync_engine)
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE documents (document_id VARCHAR(64) PRIMARY KEY)")
         connection.exec_driver_sql("INSERT INTO documents VALUES ('document-1')")
@@ -106,7 +104,6 @@ def test_preparation_merge_keeps_current_source_and_stale_profile_fingerprints(p
 
 
 def test_result_merge_uses_authoritative_children_and_preserves_reviews(postgres_sync_engine):
-    reset_postgres_schema(postgres_sync_engine)
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql(
             "CREATE TABLE objective_analyses (workspace_id TEXT, objective_id TEXT, "
@@ -157,7 +154,6 @@ def test_result_merge_uses_authoritative_children_and_preserves_reviews(postgres
 def test_source_tree_cutover_preserves_table_and_reference_provenance(
     postgres_sync_engine,
 ):
-    reset_postgres_schema(postgres_sync_engine)
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql(
             "CREATE TABLE workspaces (workspace_id VARCHAR(64) PRIMARY KEY)"
@@ -283,7 +279,6 @@ def test_empty_postgres_database_replays_all_model_boundary_migrations(
 ):
     from alembic import command
 
-    reset_postgres_schema(postgres_sync_engine)
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     with postgres_sync_engine.begin() as connection:
         config.attributes["connection"] = connection

@@ -8,7 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from infra.persistence.file.object_store import FileObjectStore
-from sqlalchemy import create_engine
+from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -17,33 +17,57 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests.integration.persistence.database_cleanup import reset_postgres_schema
+from tests.support.postgres_schema import isolated_schema
 
 
-@pytest.fixture
-def postgres_sync_engine(request):
+@pytest.fixture(scope="session")
+def postgres_test_url():
     database_url = os.getenv("LENS_TEST_DATABASE_URL")
     if not database_url:
         pytest.skip("LENS_TEST_DATABASE_URL is not configured")
-    url = make_url(database_url)
-    if url.drivername != "postgresql+psycopg" or not str(url.database).endswith(
-        "_test"
-    ):
-        pytest.fail(
-            "LENS_TEST_DATABASE_URL must use postgresql+psycopg and a *_test database"
-        )
+    return make_url(database_url)
 
-    engine = create_engine(url)
+
+def _migrate(engine, revision):
     config = Config(str(ROOT / "alembic.ini"))
-    reset_postgres_schema(engine)
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, revision)
+
+
+@pytest.fixture(scope="session")
+def postgres_runtime_schema(postgres_test_url):
+    with isolated_schema(postgres_test_url) as engine:
+        _migrate(engine, "head")
+        inspector = inspect(engine)
+        schema = inspector.default_schema_name
+        quote = engine.dialect.identifier_preparer.quote
+        tables = ", ".join(
+            f"{quote(schema)}.{quote(name)}"
+            for name in inspector.get_table_names(schema=schema)
+            if name != "alembic_version"
+        )
+        yield engine, tables
+
+
+@pytest.fixture
+def postgres_sync_engine(request, postgres_test_url):
+    # Schema-changing tests explicitly request a revision (or an empty base).
+    if hasattr(request, "param"):
+        with isolated_schema(postgres_test_url) as engine:
+            if request.param != "base":
+                _migrate(engine, request.param)
+            yield engine
+        return
+
+    engine, tables = request.getfixturevalue("postgres_runtime_schema")
     try:
-        with engine.begin() as connection:
-            config.attributes["connection"] = connection
-            command.upgrade(config, getattr(request, "param", "head"))
         yield engine
     finally:
-        reset_postgres_schema(engine)
-        engine.dispose()
+        # API and concurrency tests commit on independent connections. Never
+        # cascade to tables outside the worker's own migrated schema.
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f"TRUNCATE {tables} RESTART IDENTITY")
 
 
 @pytest.fixture

@@ -95,6 +95,7 @@ async def test_priority_orders_enabled_models_with_stable_name_and_id_ties(postg
     ]
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["head"], indirect=True)
 def test_priority_migration_preserves_existing_connections(postgres_sync_engine):
     from pathlib import Path
     from alembic import command

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -48,7 +49,7 @@ func TestErrorContract(t *testing.T) {
 
 func TestDatabaseErrorResponses(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
 	s := &service.Service{Pool: pool}
 	if err = s.Bootstrap(ctx, "error-test@example.test", "tutorial-only-password"); err != nil {

@@ -284,13 +284,13 @@ python3 ../scripts/check_docs_governance.py
 ```
 
 Run the PostgreSQL migration tests only against a disposable database whose
-name ends in `_test`; their fixtures reset its schema:
+name ends in `_test`. The [test fixtures](../../tests/README.md#shared-postgresql-test-database)
+apply Alembic in private schemas and remove them at teardown. The user-service
+tests can share this database. Do not run manual migrations in its `public` schema.
 
 ```bash
 export LENS_TEST_DATABASE_URL='postgresql+psycopg://lens:<password>@localhost:5432/lens_test'
 pytest -q tests/integration/persistence/test_migrations.py tests/integration/persistence/test_legacy_aggregate_migrations.py
-LENS_DATABASE_URL="$LENS_TEST_DATABASE_URL" alembic upgrade head
-LENS_DATABASE_URL="$LENS_TEST_DATABASE_URL" alembic current --check-heads
 ```
 
 For the supported Compose deployment, health diagnosis, upgrade, backup, and

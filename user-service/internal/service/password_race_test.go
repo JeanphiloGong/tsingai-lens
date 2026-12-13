@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 func TestPasswordChangeRecoveryAndDisable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	mailbox := newTestMailbox(t)
 	var err error
 	identity := &Service{Pool: pool, RegistrationEnabled: true, ChallengeSecret: "local-test-secret-at-least-32-bytes", SMTP: SMTPSettings{Address: mailbox.address, From: "Lens <noreply@example.test>", TLSMode: "none"}}

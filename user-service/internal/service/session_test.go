@@ -4,17 +4,14 @@ import (
 	"context"
 	"errors"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"os"
-	"strings"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"sync"
 	"testing"
 )
 
-// This test owns only the disposable TEST_USER_DATABASE_URL database.
 func TestStoredSession(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
 	service := Service{Pool: pool}
 	if err = service.Bootstrap(ctx, "owner@example.test", "tutorial-only-password"); err != nil {
@@ -45,7 +42,7 @@ func TestStoredSession(t *testing.T) {
 
 func TestBootstrapRules(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	account := &Service{Pool: pool}
 	for _, input := range []struct{ email, password string }{
 		{"owner@example.test", "short"},
@@ -87,29 +84,4 @@ func TestBootstrapRules(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 1 || succeeded != 1 || conflicted != 1 {
 		t.Fatal("bootstrap must create exactly one initial account", count, succeeded, conflicted, err)
 	}
-}
-
-func testPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	databaseURL := os.Getenv("TEST_USER_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("set TEST_USER_DATABASE_URL to a disposable migrated *_test database")
-	}
-	config, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		t.Fatal("invalid TEST_USER_DATABASE_URL")
-	}
-	// These integration tests clear account data; never accept an ordinary database.
-	if !strings.HasSuffix(config.ConnConfig.Database, "_test") {
-		t.Fatal("TEST_USER_DATABASE_URL must name a disposable *_test database")
-	}
-	pool, err := pgxpool.NewWithConfig(context.Background(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(context.Background(), "TRUNCATE users CASCADE; TRUNCATE auth_audit, email_challenges, auth_rate_limits"); err != nil {
-		t.Fatal(err)
-	}
-	return pool
 }

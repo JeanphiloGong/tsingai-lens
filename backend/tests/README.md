@@ -38,17 +38,32 @@ Run commands from `backend/` with the existing development environment:
 .venv/bin/python -m pytest -q tests/unit/research/test_task_execution_service.py
 ```
 
-For the complete suite, use `.venv/bin/python -m pytest -q tests`. Database-backed
-service and repository tests require `LENS_TEST_DATABASE_URL` to name a dedicated `*_test` database
-using the `postgresql+psycopg` driver. They reset that database's schema and run
-migrations; never point them at development or production data. Without the
-test URL, PostgreSQL cases are skipped, which is not storage acceptance.
-Both unit and integration directories use the PostgreSQL fixtures in
-`tests/conftest.py`. Each test receives a migrated, isolated database schema;
-the fixtures reset only the explicitly configured test database. The async
-engine uses `NullPool` so synchronous API tests and asynchronous service calls
-can use their own event loops. Model and parser responses may remain deterministic
-test inputs; no reusable in-memory repositories are maintained.
+For the complete suite, use `.venv/bin/python -m pytest -q tests`.
+
+## Shared PostgreSQL test database
+
+Create one disposable `lens_test` database, separate from both running services.
+The test role needs `CONNECT` and `CREATE` on that database, not `CREATEDB`.
+Use `postgresql+psycopg://` for `LENS_TEST_DATABASE_URL` and `postgres://` for
+the [user-service test URL](../../user-service/README.md#test) with the same
+host, port and database. Only names ending in `_test` are accepted. Missing
+test URLs skip PostgreSQL checks and do not prove storage acceptance.
+
+```bash
+.venv/bin/python -m pytest -q tests/integration/persistence/test_postgres_schema.py tests/integration/test_workspace_graph.py
+```
+
+`tests/conftest.py` migrates one private `lens_backend_*` schema per pytest
+worker. Connections use only that schema, including async `NullPool` connections
+on other event loops. Tests can commit: teardown truncates the worker's own
+application tables and resets sequences, retaining `alembic_version`. It never
+resets `public`. The worker removes its schema at session teardown.
+
+Tests that change DDL must request a **private per-test schema** using
+`@pytest.mark.parametrize("postgres_sync_engine", ["base"], indirect=True)`.
+Use `base` for an empty schema, a revision ID for historical data, or `head`
+to change the latest schema. Identity import tests use two temporary schemas
+in the same database. No manual migration of `public` is required.
 
 See [Objective Analysis Verification](objective-analysis-verification.md) for
 the four-paper flow, real P002 Source fixture, numeric table regressions, and

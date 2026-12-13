@@ -1,31 +1,19 @@
 from pathlib import Path
-import os
-import uuid
 
 import psycopg
-from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
 import pytest
 
 from scripts.import_legacy_users import import_users
+from tests.support.postgres_schema import isolated_schema
 
 
 @pytest.fixture
-def identity_databases():
-    url = os.environ.get("LENS_TEST_DATABASE_URL", "")
-    if not url:
-        pytest.skip("LENS_TEST_DATABASE_URL is not configured")
-    options = conninfo_to_dict(url.replace("postgresql+psycopg://", "postgresql://", 1))
-    assert options["dbname"].endswith("_test"), "Only disposable test databases are allowed"
-    names = [f"lens_import_{uuid.uuid4().hex[:10]}_{kind}_test" for kind in ("source", "target")]
-    admin_url = make_conninfo(**(options | {"dbname": "postgres"}))
-    created = []
-    try:
-        with psycopg.connect(admin_url, autocommit=True) as admin:
-            for name in names:
-                admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-                created.append(name)
-        source_url, target_url = [make_conninfo(**(options | {"dbname": name})) for name in names]
+def identity_schemas(postgres_test_url):
+    with isolated_schema(postgres_test_url) as old, isolated_schema(postgres_test_url) as new:
+        source_url, target_url = (
+            engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+            for engine in (old, new)
+        )
         with psycopg.connect(source_url) as source:
             source.execute("""CREATE TABLE auth_users (
                 user_id TEXT PRIMARY KEY, email TEXT NOT NULL, display_name TEXT,
@@ -40,14 +28,10 @@ def identity_databases():
             for migration in sorted(migrations.glob("*.sql")):
                 target.execute(migration.read_text().split("-- +goose Down")[0])
         yield source_url, target_url
-    finally:
-        with psycopg.connect(admin_url, autocommit=True) as admin:
-            for name in created:
-                admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
-def test_import_preserves_credentials_and_identity_without_reviving_sessions(identity_databases):
-    source_url, target_url = identity_databases
+def test_import_preserves_credentials_and_identity_without_reviving_sessions(identity_schemas):
+    source_url, target_url = identity_schemas
     assert import_users(source_url, target_url) == 2
     with psycopg.connect(target_url) as target:
         assert target.execute("SELECT user_id, password_hash FROM users ORDER BY user_id").fetchall() == [
@@ -61,8 +45,8 @@ def test_import_preserves_credentials_and_identity_without_reviving_sessions(ide
         assert source.execute("SELECT count(*) FROM auth_sessions").fetchone()[0] == 1
 
 
-def test_import_refuses_an_initialized_target(identity_databases):
-    source_url, target_url = identity_databases
+def test_import_refuses_an_initialized_target(identity_schemas):
+    source_url, target_url = identity_schemas
     assert import_users(source_url, target_url) == 2
     with pytest.raises(RuntimeError, match="empty"):
         import_users(source_url, target_url)
@@ -70,8 +54,8 @@ def test_import_refuses_an_initialized_target(identity_databases):
         assert target.execute("SELECT count(*) FROM users").fetchone()[0] == 2
 
 
-def test_invalid_source_rolls_back_the_entire_import(identity_databases):
-    source_url, target_url = identity_databases
+def test_invalid_source_rolls_back_the_entire_import(identity_schemas):
+    source_url, target_url = identity_schemas
     with psycopg.connect(source_url) as source:
         source.execute("UPDATE auth_users SET email='Invalid@example.test' WHERE user_id='original-reader'")
     with pytest.raises(psycopg.errors.CheckViolation):

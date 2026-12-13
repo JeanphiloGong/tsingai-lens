@@ -12,7 +12,6 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from infra.persistence.postgres.base import Base
-from tests.integration.persistence.database_cleanup import reset_postgres_schema
 from sqlalchemy import (
     JSON,
     Column,
@@ -73,10 +72,10 @@ def _expected_pre_identity_tables() -> list[str]:
     )
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["base"], indirect=True)
 def test_model_connection_migration_creates_schema_and_protects_records(
     postgres_sync_engine,
 ) -> None:
-    reset_postgres_schema(postgres_sync_engine)
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     with postgres_sync_engine.begin() as connection:
         config.attributes["connection"] = connection
@@ -129,10 +128,10 @@ def test_model_connection_migration_creates_schema_and_protects_records(
         )
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["base"], indirect=True)
 def test_model_connection_revision_removal_preserves_configuration(
     postgres_sync_engine,
 ) -> None:
-    reset_postgres_schema(postgres_sync_engine)
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     with postgres_sync_engine.begin() as connection:
         config.attributes["connection"] = connection
@@ -169,10 +168,10 @@ def test_model_connection_revision_removal_preserves_configuration(
         assert dict(connection.execute(select(connections)).mappings().one()) == expected
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["base"], indirect=True)
 def test_model_connection_revision_removal_refuses_duplicate_ids_without_data_loss(
     postgres_sync_engine,
 ) -> None:
-    reset_postgres_schema(postgres_sync_engine)
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     with postgres_sync_engine.begin() as connection:
         config.attributes["connection"] = connection
@@ -1703,10 +1702,10 @@ def test_postgres_migration_head_matches_current_metadata(postgres_sync_engine) 
         command.check(config)
 
 
+@pytest.mark.parametrize("postgres_sync_engine", ["base"], indirect=True)
 def test_external_identity_cutover_preserves_collection_owner_and_requires_restore(
     postgres_sync_engine,
 ) -> None:
-    reset_postgres_schema(postgres_sync_engine)
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     with postgres_sync_engine.begin() as connection:
         config.attributes["connection"] = connection

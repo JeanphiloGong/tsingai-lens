@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,19 +13,15 @@ import (
 
 func TestLoginLimitIndependentOfRegistration(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
-	var err error
 	for _, enabled := range []bool{true, false} {
 		name := "closed_registration"
 		if enabled {
 			name = "open_registration"
 		}
 		t.Run(name, func(t *testing.T) {
-			if _, err = pool.Exec(ctx, "TRUNCATE users,auth_rate_limits CASCADE"); err != nil {
-				t.Fatal(err)
-			}
+			pool := testdb.Pool(t)
 			account := &service.Service{Pool: pool, RegistrationEnabled: enabled}
-			if err = account.Bootstrap(ctx, "rate-review@example.test", "review-only-password"); err != nil {
+			if err := account.Bootstrap(ctx, "rate-review@example.test", "review-only-password"); err != nil {
 				t.Fatal(err)
 			}
 			handler := Router(account, "http://review.test", false, "")
@@ -47,7 +44,7 @@ func TestLoginLimitIndependentOfRegistration(t *testing.T) {
 				}
 			}
 			var count int
-			if err = pool.QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&count); err != nil || count != 0 {
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&count); err != nil || count != 0 {
 				t.Fatal(count, err)
 			}
 		})
@@ -55,7 +52,7 @@ func TestLoginLimitIndependentOfRegistration(t *testing.T) {
 }
 
 func TestLoginLimitsCountSuccessfulAndFailedAttempts(t *testing.T) {
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	account := &service.Service{Pool: pool}
 	const email = "login-count@example.test"
 	const password = "tutorial-only-password"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"sync"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 
 func TestRegistration(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	mailbox := newTestMailbox(t)
 	s := Service{Pool: pool, RegistrationEnabled: true, ChallengeSecret: "local-test-secret-at-least-32-bytes", SMTP: SMTPSettings{Address: mailbox.address, From: "Lens <noreply@example.test>", TLSMode: "none"}}
 	codeFor := func(email string) string { return mailbox.codeFor(t, email) }
@@ -141,7 +142,7 @@ func TestRegistration(t *testing.T) {
 
 func TestEmailChallengeTransactionRollback(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	mailbox := newTestMailbox(t)
 	identity := Service{Pool: pool, RegistrationEnabled: true, ChallengeSecret: "local-test-secret-at-least-32-bytes", SMTP: SMTPSettings{Address: mailbox.address, From: "Lens <noreply@example.test>", TLSMode: "none"}}
 	email, password := "atomic@example.test", "tutorial-only-password"

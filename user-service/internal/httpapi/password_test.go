@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +15,7 @@ import (
 
 func TestChangePassword(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
+	pool := testdb.Pool(t)
 	var err error
 	userService := &service.Service{Pool: pool}
 	password := "tutorial-only-password"

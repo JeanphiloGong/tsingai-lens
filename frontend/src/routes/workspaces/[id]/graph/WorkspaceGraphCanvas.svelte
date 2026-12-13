@@ -15,6 +15,7 @@
 	} from '@xyflow/svelte';
 	import { LocateFixed, LoaderCircle, Plus } from '@lucide/svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import '@xyflow/svelte/dist/style.css';
 	import { t } from '../../../_shared/i18n';
 	import type { GraphEdge, GraphNode } from '../../../_shared/workspaceGraph';
@@ -24,6 +25,7 @@
 		initialView?: Viewport;
 		onViewport: (view: Viewport) => void;
 		nodes: GraphNode[];
+		parent: Map<string, string>;
 		edges: GraphEdge[];
 		visible: Set<string>;
 		highlighted: Set<string>;
@@ -39,6 +41,7 @@
 		initialView,
 		onViewport,
 		nodes,
+		parent,
 		edges,
 		visible,
 		highlighted,
@@ -51,25 +54,9 @@
 	}: Props = $props();
 
 	const nodeTypes = { workspaceObject: WorkspaceGraphNode };
-	// Signed depths keep paper structure and published evidence on opposite sides.
-	const depths: Record<string, number> = {
-		workspace: 0,
-		document: -1,
-		section: -2,
-		paragraph: -3,
-		table: -3,
-		figure: -3,
-		objective: 1,
-		finding: 2,
-		experiment: 3,
-		variant: 4,
-		parameter: 5,
-		test_condition: 5,
-		measurement: 6,
-		comparison: 6
-	};
 	const nodeWidth = 220;
 	const nodeHeight = 78;
+	let frameElement = $state<HTMLDivElement>();
 	let width = $state(0);
 	let height = $state(0);
 	const vertical = $derived(width > 0 && width < 600);
@@ -89,23 +76,23 @@
 	});
 
 	const positioned = $derived.by(() => {
-		const rows: Record<number, number> = {};
-		const occupied = [...new Set(nodes.map((node) => Math.abs(depths[node.kind] ?? 6)))].sort(
-			(a, b) => a - b
-		);
+		const slots = new SvelteMap<string, { column: number; row: number }>();
+		const occupied = new SvelteSet<string>();
 		return nodes.map((node): Node<GraphNode> => {
-			const depth = depths[node.kind] ?? 6;
-			const column = occupied.indexOf(Math.abs(depth));
-			const row = rows[depth] ?? 0;
-			rows[depth] = row + 1;
-			const lane = Math.sign(depth) * (row + 0.5);
+			const from = slots.get(parent.get(node.id) ?? '');
+			const column = from ? from.column + 1 : 0;
+			const base = from?.row ?? 0;
+			let row = base;
+			for (let i = 1; occupied.has(`${column}:${row}`); i++) {
+				row = base + (i % 2 ? -1 : 1) * Math.ceil(i / 2);
+			}
+			occupied.add(`${column}:${row}`);
+			slots.set(node.id, { column, row });
 			return {
 				id: node.id,
 				data: node,
 				type: 'workspaceObject',
-				position: vertical
-					? { x: (depth ? lane + 0.5 : 0) * 244, y: column * 144 }
-					: { x: column * 298, y: lane * 96 },
+				position: vertical ? { x: row * 244, y: column * 144 } : { x: column * 298, y: row * 96 },
 				sourcePosition: vertical ? Position.Bottom : Position.Right,
 				targetPosition: vertical ? Position.Top : Position.Left,
 				width: nodeWidth,
@@ -174,8 +161,10 @@
 
 	// Pan only as far as needed to reveal the new page. For a long branch,
 	// start at its nearest end instead of shrinking the entire graph to fit.
-	function revealBranch(added: Node[], anchor: Node, firstPage: boolean) {
+	function revealBranch(added: Node[], anchor: Node) {
 		const { x, y, zoom } = getViewport();
+		const top = frameElement?.getBoundingClientRect().top ?? 0;
+		const usable = vertical && top > 0 ? Math.min(height, Math.max(0, innerHeight - top)) : height;
 		function offset(axis: 'x' | 'y', current: number, size: number, itemSize: number) {
 			const start = anchor.position[axis] * zoom;
 			const positions = added.map((node) => node.position[axis] * zoom);
@@ -183,35 +172,38 @@
 			const high = Math.max(start, ...positions);
 			const end = size - itemSize * zoom;
 			if (high - low <= end - 40) {
-				if (firstPage) return (end - low - high) / 2;
 				return Math.max(20 - low, Math.min(current, end - 20 - high));
 			}
 			const nearest = positions.reduce((a, b) =>
 				Math.abs(a - start) <= Math.abs(b - start) ? a : b
 			);
-			if (Math.abs(nearest - start) > end - 40) return end / 2 - nearest;
+			if (Math.abs(nearest - start) > end - 40) return end / 2 - start;
 			return (end - start - nearest) / 2;
 		}
 		void setViewport(
-			{ x: offset('x', x, width, nodeWidth), y: offset('y', y, height, nodeHeight), zoom },
+			{
+				x: offset('x', x, width, nodeWidth),
+				y: offset('y', y, usable || height, nodeHeight),
+				zoom
+			},
 			motion
 		);
 	}
 
-	let loaded = 0;
+	let previous: Set<string> | undefined;
 	$effect(() => {
 		if (!width || !height || !visible.size) return;
-		const count = nodes.length;
+		const ids = visible;
 		const match = focusId;
 		const frame = requestAnimationFrame(() => {
 			const anchor = selected ?? positioned.find((item) => !item.hidden)!;
-			// Merging by ID preserves the existing order and appends only new neighbors.
-			const added = positioned.slice(loaded).filter((item) => !item.hidden);
-			if (!loaded && initialView) void setViewport(initialView);
-			else if (loaded && added.length) revealBranch(added, anchor, loaded === 1);
+			const added = positioned.filter((n) => !n.hidden && !previous?.has(n.id));
+			if (!previous && initialView) void setViewport(initialView);
+			else if (previous && added.length) revealBranch(added, anchor);
 			else if (match) locate(match, Math.max(1, getViewport().zoom));
-			else if (!loaded || count === loaded) locate(anchor.id, getViewport().zoom, !!loaded);
-			loaded = count;
+			else if (!previous || ids === previous || !previous.has(anchor.id))
+				locate(anchor.id, getViewport().zoom, !!previous);
+			previous = ids;
 		});
 		return () => cancelAnimationFrame(frame);
 	});
@@ -219,6 +211,7 @@
 
 <div
 	class="viewport"
+	bind:this={frameElement}
 	bind:clientWidth={width}
 	bind:clientHeight={height}
 	role="region"

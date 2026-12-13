@@ -2,10 +2,12 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { getContext, untrack } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { authState } from '../../../_shared/authState';
 	import {
 		ArrowUpRight,
+		ChevronLeft,
+		ChevronRight,
 		ChevronDown,
 		ChevronUp,
 		GitFork,
@@ -31,7 +33,51 @@
 
 	const workspaceId = $derived(page.params.id ?? '');
 	type Step = { id: string; direction: NeighborDirection; relation: string };
-	type Place = { scope: string; steps: Step[]; selected: string; view?: Viewport };
+	type Place = {
+		scope: string;
+		steps: Step[];
+		selected: string;
+		view?: Viewport;
+		groups?: Record<string, number>;
+		folded?: string[];
+	};
+	const groupSize = 5;
+	let selectedId = $state('');
+	let branches = $state<Record<string, string[]>>({});
+	let groups = $state<Record<string, number>>({});
+	let folded = $state<string[]>([]);
+	const group = $derived(groups[selectedId] ?? 0);
+	const groupCount = $derived(Math.ceil((branches[selectedId]?.length ?? 0) / groupSize));
+	const closed = $derived(folded.includes(selectedId));
+
+	function rememberGroups() {
+		matchIndex = 0;
+		if (reading.place) {
+			reading.place.groups = { ...groups };
+			reading.place.folded = [...folded];
+		}
+	}
+
+	function showGroup(index: number) {
+		groups[selectedId] = index;
+		folded = folded.filter((id) => id !== selectedId);
+		rememberGroups();
+	}
+
+	function toggleBranch() {
+		if (closed) showGroup(group);
+		else {
+			folded.push(selectedId);
+			rememberGroups();
+		}
+	}
+
+	function addBranch(index: Record<string, string[]>, page: GraphPage) {
+		const center = page.root_node_id;
+		const seen = new SvelteSet(index[center] ?? []);
+		for (const edge of page.edges) seen.add(edge.source === center ? edge.target : edge.source);
+		index[center] = [...seen];
+	}
 	const reading = getContext<{ place?: Place }>('graph-reading');
 	const scope = $derived(
 		$authState.status === 'authenticated'
@@ -42,7 +88,6 @@
 	let initialView = $state<Viewport>();
 	let graph = $state<GraphPage | null>(null);
 	let detail = $state<GraphDetail | null>(null);
-	let selectedId = $state('');
 	let query = $state('');
 	let matchIndex = $state(0);
 	let inspector = $state<HTMLElement>();
@@ -63,6 +108,24 @@
 	const nodes = $derived(graph?.nodes ?? []);
 	const edges = $derived(graph?.edges ?? []);
 	const selected = $derived(nodes.find((node) => node.id === selectedId));
+	const scene = $derived.by(() => {
+		const parent = new SvelteMap<string, string>();
+		const queue = graph ? [graph.root_node_id] : [];
+		const reached = new SvelteSet(queue);
+		const hidden = new Set(folded);
+		for (const center of queue) {
+			if (hidden.has(center)) continue;
+			const start = (groups[center] ?? 0) * groupSize;
+			for (const id of (branches[center] ?? []).slice(start, start + groupSize)) {
+				if (reached.has(id)) continue;
+				reached.add(id);
+				parent.set(id, center);
+				queue.push(id);
+			}
+		}
+		const byId = new Map(nodes.map((n) => [n.id, n]));
+		return { parent, reached, items: queue.map((id) => byId.get(id)!) };
+	});
 	const kinds = $derived([...new Set(nodes.map((node) => node.kind))].sort());
 	const finding = $derived(detail && 'finding' in detail ? detail : null);
 	const highlighted = $derived(new Set(finding?.evidence_edge_ids ?? []));
@@ -70,7 +133,9 @@
 		chainOnly ? edges.filter((edge) => highlighted.has(edge.id)) : edges
 	);
 	const visible = $derived.by(() => {
-		const ids = new Set(nodes.filter((node) => !kind || node.kind === kind).map((node) => node.id));
+		const ids = new Set(
+			scene.items.filter((node) => !kind || node.kind === kind).map((node) => node.id)
+		);
 		if (!chainOnly) return ids;
 		const chain = new Set([
 			selectedId,
@@ -176,6 +241,9 @@
 		reading.place = undefined;
 		details.clear();
 		initialView = undefined;
+		branches = {};
+		groups = {};
+		folded = [];
 		rootRequest?.abort();
 		detailRequest?.abort();
 		resetExpansion();
@@ -195,6 +263,7 @@
 			if (request.signal.aborted) return;
 			let fresh = result;
 			const next: Record<string, string | null> = {};
+			const restored: Record<string, string[]> = {};
 			for (const step of saved?.steps ?? []) {
 				const key = JSON.stringify([step.id, step.direction, step.relation]);
 				if (next[key] === null || !fresh.nodes.some((n) => n.id === step.id)) {
@@ -208,12 +277,22 @@
 				});
 				if (request.signal.aborted) return;
 				fresh = mergePage(fresh, part);
+				addBranch(restored, part);
 				next[key] = part.next_cursor;
 			}
 			if (saved && fresh.nodes.some((n) => n.id === saved.selected)) {
 				reading.place = saved;
 				initialView = saved.view;
 				graph = fresh;
+				branches = restored;
+				folded = saved.folded ?? [];
+				for (const [center, index] of Object.entries(saved.groups ?? {})) {
+					if (index * groupSize < (restored[center]?.length ?? 0)) groups[center] = index;
+				}
+				if (!scene.reached.has(saved.selected)) {
+					void loadRoot(id);
+					return;
+				}
 				cursors = next;
 				void selectNode(saved.selected);
 			} else {
@@ -286,6 +365,14 @@
 			});
 			if (request.signal.aborted || key !== expansionKey) return;
 			graph = mergePage(graph, result);
+			const previous = branches[selectedId]?.length ?? 0;
+			addBranch(branches, result);
+			const first = result.edges[0];
+			if (first) {
+				const other = first.source === selectedId ? first.target : first.source;
+				const ids = branches[selectedId];
+				showGroup(Math.floor((ids.length > previous ? previous : ids.indexOf(other)) / groupSize));
+			}
 			if (reading.place) {
 				if (restart || reading.place.steps.length >= 12) reading.place = undefined;
 				else reading.place.steps.push({ id: selected.id, direction, relation: edgeType });
@@ -440,7 +527,8 @@
 							onViewport={(view) => {
 								if (reading.place) reading.place.view = { ...view };
 							}}
-							{nodes}
+							nodes={scene.items}
+							parent={scene.parent}
 							edges={visibleEdges}
 							{visible}
 							{highlighted}
@@ -460,6 +548,32 @@
 					{#if selected}<span>{$t(`workspaceGraph.nodeKinds.${selected.kind}`)}</span>{/if}
 				</header>
 				{#if selected}<p class="node-title">{selected.name}</p>{/if}
+				{#if groupCount}
+					<div class="branch-tools">
+						<button type="button" class="clear" disabled={expansionLoading} onclick={toggleBranch}>
+							{$t(closed ? 'workspaceGraph.reopen' : 'workspaceGraph.collapse')}
+						</button>
+						{#if groupCount > 1 && !closed}
+							<button
+								type="button"
+								class="tool"
+								disabled={group === 0 || expansionLoading}
+								title={$t('workspaceGraph.prevGroup')}
+								aria-label={$t('workspaceGraph.prevGroup')}
+								onclick={() => showGroup(group - 1)}><ChevronLeft size={16} /></button
+							>
+							<span>{group + 1} / {groupCount}</span>
+							<button
+								type="button"
+								class="tool"
+								disabled={group + 1 === groupCount || expansionLoading}
+								title={$t('workspaceGraph.nextGroup')}
+								aria-label={$t('workspaceGraph.nextGroup')}
+								onclick={() => showGroup(group + 1)}><ChevronRight size={16} /></button
+							>
+						{/if}
+					</div>
+				{/if}
 				<div class="expansion">
 					<label
 						>{$t('workspaceGraph.directionLabel')}
@@ -755,6 +869,20 @@
 		margin-top: var(--space-2);
 		font-size: 15px;
 		line-height: 1.45;
+	}
+	.branch-tools {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		font-variant-numeric: tabular-nums;
+		margin-top: var(--space-2);
+	}
+	.branch-tools .clear {
+		margin-right: auto;
+		min-height: 36px;
+	}
+	.branch-tools button:disabled {
+		color: var(--text-disabled);
 	}
 	.expansion {
 		display: grid;

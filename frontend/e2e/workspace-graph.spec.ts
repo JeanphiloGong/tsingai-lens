@@ -279,20 +279,22 @@ test('cancels pending detail and expansion reads when the selection changes', as
 	await expect(page.getByRole('button', { name: 'Results' })).toHaveCount(0);
 });
 
-test('expands in place, pans a long branch and returns from an overview at reading scale', async ({
+test('V3: browse 22 neighbors in groups without losing the anchor or rereading pages', async ({
 	page
 }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await mockGraph(page);
-	const sections = Array.from({ length: 20 }, (_, i) => ({
+	const sections = Array.from({ length: 22 }, (_, i) => ({
 		id: `section-${i}`,
 		name: `Results ${i + 1}`,
-		kind: 'section',
+		kind: i === 1 ? 'paragraph' : 'section',
 		state: null
 	}));
 	let paperReads = 0;
 	await page.route(`**${graph}/nodes/paper/neighbors*`, (route) => {
 		paperReads++;
+		const more = new URL(route.request().url()).searchParams.get('cursor') === 'next';
+		const chunk = more ? sections.slice(20) : sections.slice(0, 20);
 		return route.fulfill({
 			json: {
 				code: 200,
@@ -300,13 +302,14 @@ test('expands in place, pans a long branch and returns from an overview at readi
 				meta: null,
 				data: {
 					root_node_id: 'paper',
-					nodes: [nodes[1], ...sections],
-					edges: sections.map((section) => ({
+					nodes: [nodes[1], ...chunk],
+					edges: chunk.map((section) => ({
 						...edges[1],
+						kind: `contains_${section.kind}`,
 						id: `edge-${section.id}`,
 						target: section.id
 					})),
-					next_cursor: null,
+					next_cursor: more ? null : 'next',
 					truncated: false
 				}
 			}
@@ -323,12 +326,40 @@ test('expands in place, pans a long branch and returns from an overview at readi
 	await expect.poll(paperWidth).toBeGreaterThan(initial);
 	const zoomed = await paperWidth();
 	await paper.dblclick();
-	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(23);
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(8);
 	await expect(canvas.getByRole('button', { name: 'Results 1', exact: true })).toBeInViewport({
 		ratio: 1
 	});
 	await expect(paper).toHaveAttribute('aria-pressed', 'true');
 	await expect(paper).toBeInViewport({ ratio: 1 });
+	const direct = canvas.locator('[data-id="edge-section-1"] .svelte-flow__edge-path');
+	await expect(direct).toBeVisible();
+	const crossesSection = await direct.evaluate((element: SVGPathElement) => {
+		const section = document.querySelector('.svelte-flow__node[data-id="section-0"]')!;
+		const box = section.getBoundingClientRect();
+		const matrix = element.getScreenCTM()!;
+		const length = element.getTotalLength();
+		for (let d = 0; d < length; d++) {
+			const { x, y } = element.getPointAtLength(d).matrixTransform(matrix);
+			if (x > box.left && x < box.right && y > box.top && y < box.bottom) return true;
+		}
+		return false;
+	});
+	expect(crossesSection).toBe(false);
+	const aside = page.locator('aside');
+	await paper.click({ trial: true });
+	const anchor = await paper.boundingBox();
+	await aside.getByRole('button', { name: 'Load more' }).click();
+	await expect(canvas.getByRole('button', { name: 'Results 21' })).toBeInViewport({ ratio: 1 });
+	await expect(paper).toBeInViewport({ ratio: 1 });
+	await paper.click({ trial: true });
+	expect(await paper.boundingBox()).toEqual(anchor);
+	await aside.getByRole('button', { name: 'Previous group' }).click();
+	await expect(canvas.getByRole('button', { name: 'Results 20' })).toBeVisible();
+	await aside.getByRole('button', { name: 'Collapse branch' }).click();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(3);
+	await aside.getByRole('button', { name: 'Reopen branch' }).click();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(8);
 	const top = await paper.evaluate((node) => node.getBoundingClientRect().top);
 	await canvas.hover();
 	await page.mouse.wheel(0, -180);
@@ -341,7 +372,27 @@ test('expands in place, pans a long branch and returns from an overview at readi
 	await canvas.getByRole('button', { name: 'Center selected node at 100%' }).click();
 	await expect.poll(paperWidth).toBeCloseTo(initial, 1);
 	await expect(paper).toBeInViewport({ ratio: 1 });
-	expect(paperReads).toBe(1);
+	expect(paperReads).toBe(2);
+});
+
+test('V3: folding one path keeps the same table reachable from a measurement', async ({ page }) => {
+	await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const node = (id: string) => page.locator(`.svelte-flow__node[data-id="${id}"]`);
+	for (const id of ['root', 'paper', 'section', 'experiment', 'low']) {
+		await node(id).press('Enter');
+		await page.locator('aside').getByRole('button', { name: 'Expand neighbors' }).click();
+		await expect(
+			page.locator('aside').getByRole('button', { name: 'Collapse branch' })
+		).toBeVisible();
+	}
+	await node('section').press('Enter');
+	await page.getByRole('button', { name: 'Collapse branch' }).click();
+	await expect(node('table')).toHaveCount(1);
+	await expect(page.locator('.svelte-flow__edge[data-id="a"]')).toHaveCount(1);
+	await node('low').press('Enter');
+	await page.getByRole('button', { name: 'Collapse branch' }).click();
+	await expect(node('table')).toHaveCount(0);
 });
 
 test('cycles visible matches locally and reads detail only on confirmation', async ({ page }) => {

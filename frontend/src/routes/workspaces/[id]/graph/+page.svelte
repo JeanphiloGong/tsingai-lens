@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { untrack } from 'svelte';
+	import { getContext, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+	import { authState } from '../../../_shared/authState';
 	import {
 		ArrowUpRight,
 		ChevronDown,
@@ -11,8 +13,8 @@
 		Search,
 		X
 	} from '@lucide/svelte';
-	import { SvelteFlowProvider } from '@xyflow/svelte';
-	import { errorMessage } from '../../../_shared/api';
+	import { SvelteFlowProvider, type Viewport } from '@xyflow/svelte';
+	import { errorMessage, getApiErrorReason } from '../../../_shared/api';
 	import { t } from '../../../_shared/i18n';
 	import {
 		graphStateLabel,
@@ -28,6 +30,16 @@
 	import WorkspaceGraphCanvas from './WorkspaceGraphCanvas.svelte';
 
 	const workspaceId = $derived(page.params.id ?? '');
+	type Step = { id: string; direction: NeighborDirection; relation: string };
+	type Place = { scope: string; steps: Step[]; selected: string; view?: Viewport };
+	const reading = getContext<{ place?: Place }>('graph-reading');
+	const scope = $derived(
+		$authState.status === 'authenticated'
+			? JSON.stringify([$authState.user?.user_id, workspaceId])
+			: ''
+	);
+	const details = new SvelteMap<string, { value: GraphDetail; until: number }>();
+	let initialView = $state<Viewport>();
 	let graph = $state<GraphPage | null>(null);
 	let detail = $state<GraphDetail | null>(null);
 	let selectedId = $state('');
@@ -92,7 +104,15 @@
 
 	$effect(() => {
 		const id = workspaceId;
-		untrack(() => void loadRoot(id));
+		const identity = scope;
+		untrack(() => {
+			if (identity) void loadRoot(id, true);
+			else {
+				reading.place = undefined;
+				details.clear();
+				graph = detail = null;
+			}
+		});
 		return () => {
 			rootRequest?.abort();
 			detailRequest?.abort();
@@ -129,7 +149,33 @@
 		emptyExpansion = false;
 	}
 
-	async function loadRoot(id: string) {
+	function mergePage(current: GraphPage, result: GraphPage): GraphPage {
+		const byNode = new Map([...current.nodes, ...result.nodes].map((node) => [node.id, node]));
+		const byEdge = new Map([...current.edges, ...result.edges].map((edge) => [edge.id, edge]));
+		return { ...current, nodes: [...byNode.values()], edges: [...byEdge.values()] };
+	}
+
+	function invalidate(error: unknown) {
+		const reason = getApiErrorReason(error);
+		if (reason === 'graph_node_not_found' && graph && selectedId !== graph.root_node_id) {
+			void loadRoot(workspaceId);
+			return true;
+		}
+		if (reason !== 'workspace_not_found' && reason !== 'permission_denied') return false;
+		detailRequest?.abort();
+		resetExpansion();
+		reading.place = undefined;
+		details.clear();
+		graph = detail = null;
+		rootError = errorMessage(error);
+		return true;
+	}
+
+	async function loadRoot(id: string, restore = false) {
+		const saved = restore && reading.place?.scope === scope ? reading.place : undefined;
+		reading.place = undefined;
+		details.clear();
+		initialView = undefined;
 		rootRequest?.abort();
 		detailRequest?.abort();
 		resetExpansion();
@@ -147,10 +193,42 @@
 		try {
 			const result = await readGraph(id, request.signal);
 			if (request.signal.aborted) return;
-			graph = result;
-			void selectNode(result.root_node_id);
+			let fresh = result;
+			const next: Record<string, string | null> = {};
+			for (const step of saved?.steps ?? []) {
+				const key = JSON.stringify([step.id, step.direction, step.relation]);
+				if (next[key] === null || !fresh.nodes.some((n) => n.id === step.id)) {
+					void loadRoot(id);
+					return;
+				}
+				const part = await readNeighbors(id, step.id, request.signal, {
+					direction: step.direction,
+					edge_types: step.relation,
+					cursor: next[key] ?? undefined
+				});
+				if (request.signal.aborted) return;
+				fresh = mergePage(fresh, part);
+				next[key] = part.next_cursor;
+			}
+			if (saved && fresh.nodes.some((n) => n.id === saved.selected)) {
+				reading.place = saved;
+				initialView = saved.view;
+				graph = fresh;
+				cursors = next;
+				void selectNode(saved.selected);
+			} else {
+				reading.place = { scope, steps: [], selected: result.root_node_id };
+				graph = result;
+				void selectNode(result.root_node_id);
+			}
 		} catch (error) {
-			if (!request.signal.aborted) rootError = errorMessage(error);
+			if (request.signal.aborted) return;
+			if (
+				saved &&
+				['graph_node_not_found', 'invalid_graph_cursor'].includes(getApiErrorReason(error) ?? '')
+			) {
+				void loadRoot(id);
+			} else rootError = errorMessage(error);
 		}
 	}
 
@@ -159,19 +237,36 @@
 		detailRequest?.abort();
 		resetExpansion();
 		selectedId = id;
+		if (reading.place) reading.place.selected = id;
 		inspector?.scrollTo(0, 0);
 		edgeType = '';
 		if (chainOnly) matchIndex = 0;
 		chainOnly = false;
-		detail = null;
 		detailError = '';
+		const hit = details.get(id);
+		if (
+			hit &&
+			hit.until > Date.now() &&
+			hit.value.node.state === selected?.state &&
+			hit.value.node.name === selected?.name
+		) {
+			detail = hit.value;
+			return;
+		}
+		details.delete(id);
+		detail = null;
 		const request = new AbortController();
 		detailRequest = request;
 		try {
 			const result = await readNodeDetail(workspaceId, id, request.signal);
-			if (!request.signal.aborted) detail = result;
+			if (request.signal.aborted) return;
+			detail = result;
+			if (['workspace', 'document'].includes(result.node.kind)) {
+				if (details.size >= 32) details.delete(details.keys().next().value!);
+				details.set(id, { value: result, until: Date.now() + 15_000 });
+			}
 		} catch (error) {
-			if (!request.signal.aborted) detailError = errorMessage(error);
+			if (!request.signal.aborted && !invalidate(error)) detailError = errorMessage(error);
 		}
 	}
 
@@ -190,13 +285,17 @@
 				cursor: restart ? undefined : (cursor ?? undefined)
 			});
 			if (request.signal.aborted || key !== expansionKey) return;
-			const byNode = new Map([...nodes, ...result.nodes].map((node) => [node.id, node]));
-			const byEdge = new Map([...edges, ...result.edges].map((edge) => [edge.id, edge]));
-			graph = { ...graph, nodes: [...byNode.values()], edges: [...byEdge.values()] };
+			graph = mergePage(graph, result);
+			if (reading.place) {
+				if (restart || reading.place.steps.length >= 12) reading.place = undefined;
+				else reading.place.steps.push({ id: selected.id, direction, relation: edgeType });
+			}
 			cursors[key] = result.next_cursor;
 			emptyExpansion = !result.edges.length;
 		} catch (error) {
-			if (!request.signal.aborted && key === expansionKey) expansionError = errorMessage(error);
+			if (!request.signal.aborted && key === expansionKey && !invalidate(error)) {
+				expansionError = errorMessage(error);
+			}
 		} finally {
 			if (!request.signal.aborted) expansionLoading = false;
 		}
@@ -337,6 +436,10 @@
 						</p>{/if}
 					<SvelteFlowProvider>
 						<WorkspaceGraphCanvas
+							{initialView}
+							onViewport={(view) => {
+								if (reading.place) reading.place.view = { ...view };
+							}}
 							{nodes}
 							edges={visibleEdges}
 							{visible}

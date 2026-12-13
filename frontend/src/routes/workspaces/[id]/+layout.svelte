@@ -2,7 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { onMount, setContext } from 'svelte';
+	import { authState } from '../../_shared/authState';
 	import { errorMessage } from '../../_shared/api';
 	import {
 		workspaces,
@@ -16,6 +17,15 @@
 	let deleteError = '';
 
 	$: workspaceId = $page.params.id ?? '';
+	const reading = { scope: '', place: undefined };
+	setContext('graph-reading', reading);
+	$: {
+		const scope = JSON.stringify([$authState.status, $authState.user?.user_id, workspaceId]);
+		if (reading.scope !== scope) {
+			reading.scope = scope;
+			reading.place = undefined;
+		}
+	}
 	$: workspace = $workspaces.find((item) => item.workspace_id === workspaceId);
 	$: workspaceName = workspace?.name;
 	$: documentCount = workspace?.documents.length ?? workspace?.paper_count ?? 0;

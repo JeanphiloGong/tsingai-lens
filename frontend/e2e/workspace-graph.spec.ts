@@ -68,6 +68,8 @@ async function mockGraph(page: Page) {
 			route.fulfill({ json: { code: 200, message: 'OK', data, meta: null } });
 		if (url.pathname === '/api/v1/workspaces') return reply({ items: [workspace] });
 		if (url.pathname === '/api/v1/workspaces/lab') return reply(workspace);
+		if (url.pathname === '/api/v1/workspaces/lab/objectives')
+			return reply({ workspace_id: 'lab', objectives: [] });
 		if (!url.pathname.startsWith(graph)) return route.abort();
 		requests.push(url);
 		const [, id, action] = url.pathname.slice(graph.length + 1).split('/');
@@ -375,6 +377,60 @@ test('cycles visible matches locally and reads detail only on confirmation', asy
 	expect(requests.slice(before).map((r) => r.pathname)).toEqual([`${graph}/nodes/objective`]);
 });
 
+test('V1: reuse a recent paper but revalidate when returning or refreshing', async ({ page }) => {
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const paper = canvas.locator('[data-id="paper"].svelte-flow__node');
+	const reads = () => requests.filter((r) => r.pathname === `${graph}/nodes/paper`).length;
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await paper.click();
+	await expect(page.locator('aside')).toContainText('Contains section');
+	await canvas.locator('.svelte-flow__node[data-id="root"]').click();
+	await paper.click();
+	await expect(page.locator('aside')).toContainText('Contains section');
+	expect(reads()).toBe(1);
+	await canvas.getByRole('button', { name: 'Zoom in' }).click();
+	await expect
+		.poll(() => paper.evaluate((n) => n.getBoundingClientRect().width))
+		.toBeGreaterThan(230);
+	const before = await canvas.locator('.svelte-flow__viewport').getAttribute('style');
+	await page
+		.getByRole('navigation', { name: 'Workspace navigation' })
+		.getByRole('link', { name: 'Objectives' })
+		.click();
+	await page.waitForURL('**/objectives');
+	await page.goBack();
+	await expect(paper).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('aside')).toContainText('Contains section');
+	await expect(canvas.locator('.svelte-flow__viewport')).toHaveAttribute('style', before!);
+	expect(reads()).toBe(2);
+	await page.getByRole('button', { name: 'Refresh graph' }).click();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(1);
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await paper.click();
+	await expect.poll(reads).toBe(3);
+});
+
+test('V1: reject a stale selection and discard the graph on lost access', async ({ page }) => {
+	await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const reject = (id: string, code: string) =>
+		page.route(`**${graph}/nodes/${id}`, (r) =>
+			r.fulfill({ json: { code: 200100, message: 'Missing', data: { code }, meta: null } })
+		);
+	await reject('paper', 'graph_node_not_found');
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await canvas.locator('.svelte-flow__node[data-id="paper"]').click();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(1);
+	await reject('objective', 'workspace_not_found');
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await canvas.locator('.svelte-flow__node[data-id="objective"]').click();
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(canvas).toHaveCount(0);
+});
+
 test.describe('touch canvas', () => {
 	test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
 	test('opens a branch on the canvas without losing the selected paper', async ({ page }) => {
@@ -392,4 +448,27 @@ test.describe('touch canvas', () => {
 		expect(await paper.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(200);
 		await expect(page.locator('aside')).toContainText('Power and porosity.pdf');
 	});
+});
+
+test('expires paper details without extending their lifetime on a cache hit', async ({ page }) => {
+	const requests = await mockGraph(page);
+	const start = Date.UTC(2026, 0, 1);
+	await page.clock.setFixedTime(start);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	const paper = canvas.locator('.svelte-flow__node[data-id="paper"]');
+	const root = canvas.locator('.svelte-flow__node[data-id="root"]');
+	for (const [elapsed, count] of [
+		[0, 1],
+		[14_999, 1],
+		[15_000, 2]
+	]) {
+		await page.clock.setFixedTime(start + elapsed);
+		await paper.click();
+		await expect(page.locator('aside')).toContainText('Contains section');
+		expect(requests.filter((r) => r.pathname === `${graph}/nodes/paper`)).toHaveLength(count);
+		await root.click();
+		await expect(page.locator('aside')).toContainText('Contains objective');
+	}
 });

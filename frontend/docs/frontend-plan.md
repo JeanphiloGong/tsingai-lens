@@ -29,7 +29,11 @@ Analysis，不写 Finding，也不提供旧的 Evidence Map 或 review 页面。
 
 `/workspaces/{workspace_id}/graph` 是只读图谱。首次请求同源
 `GET /api/v1/workspaces/{workspace_id}/graph`，只加载工作区根节点。
-选择节点时读取 `GET …/graph/nodes/{node_id}`，按方向和关系展开时读取
+选择节点时读取 `GET …/graph/nodes/{node_id}`。在本次图谱访问中，工作区和论文
+详情可在 15 秒内复用，最多保留 32 条；结论和原文等详情在重新选中时重读。
+从同一工作区的子页面返回时，重新读取根和最多 12 步已成功的展开，沿用新响应的
+游标。只在内存中保留阅读位置，刷新图谱或切换身份、工作区时清除。
+按方向和关系展开时读取
 `GET …/graph/nodes/{node_id}/neighbors`。节点类型只筛选已加载画布，
 分页游标按工作区、节点、方向和关系隔离。证据链只展示当前发布结论的
 `evidence_edge_ids` 中已加载的边。原文链接携带 `source_ref` 和

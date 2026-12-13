@@ -9,6 +9,7 @@
 		SvelteFlow,
 		type Edge,
 		type Node,
+		type Viewport,
 		useSvelteFlow,
 		useViewport
 	} from '@xyflow/svelte';
@@ -20,6 +21,8 @@
 	import WorkspaceGraphNode from './WorkspaceGraphNode.svelte';
 
 	type Props = {
+		initialView?: Viewport;
+		onViewport: (view: Viewport) => void;
 		nodes: GraphNode[];
 		edges: GraphEdge[];
 		visible: Set<string>;
@@ -33,6 +36,8 @@
 	};
 
 	let {
+		initialView,
+		onViewport,
 		nodes,
 		edges,
 		visible,
@@ -197,7 +202,8 @@
 			const anchor = selected ?? positioned.find((item) => !item.hidden)!;
 			// Merging by ID preserves the existing order and appends only new neighbors.
 			const added = positioned.slice(loaded).filter((item) => !item.hidden);
-			if (loaded && added.length) revealBranch(added, anchor, loaded === 1);
+			if (!loaded && initialView) void setViewport(initialView);
+			else if (loaded && added.length) revealBranch(added, anchor, loaded === 1);
 			else if (match) locate(match, Math.max(1, getViewport().zoom));
 			else if (!loaded || count === loaded) locate(anchor.id, getViewport().zoom, !!loaded);
 			loaded = count;
@@ -214,6 +220,7 @@
 	aria-label={$t('workspaceGraph.canvasLabel')}
 >
 	<SvelteFlow
+		onmove={(_, view) => onViewport(view)}
 		nodes={positioned}
 		edges={connections}
 		{nodeTypes}

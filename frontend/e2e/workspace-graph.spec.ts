@@ -629,6 +629,80 @@ test('returns to the original neighbor group after following a preview', async (
 	expect(reads).toBe(1);
 });
 
+test('V5: only the arriving branch moves; hover and interruption do not read neighbors', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	const node = (id: string) => canvas.locator(`.svelte-flow__node[data-id="${id}"]`);
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await page.waitForFunction(() => document.getAnimations().some((a) => a.id === 'graph-link'));
+	const moving = await page.evaluate(() =>
+		document
+			.getAnimations()
+			.filter((a) => a.id.startsWith('graph-'))
+			.map((a) => [
+				a.id,
+				(a.effect as KeyframeEffect).target?.closest('[data-id]')?.getAttribute('data-id')
+			])
+	);
+	expect(moving).toContainEqual(['graph-arrival', 'paper']);
+	expect(moving).toContainEqual(['graph-link', 'p']);
+	expect(moving).not.toContainEqual(['graph-arrival', 'root']);
+	await node('paper').press('Enter');
+	await expect(page.locator('aside h2')).toHaveText('Power and porosity.pdf');
+	await expect(page.locator('aside dt').first()).toBeVisible();
+	const count = requests.length;
+	await node('paper').hover();
+	await expect(canvas.locator('[data-trace="yes"]')).toHaveAttribute('data-id', 'p');
+	await expect(node('objective')).toHaveAttribute('data-muted', 'yes');
+	await page.mouse.move(1, 1);
+	await expect(canvas.locator('[data-trace="yes"]')).toHaveCount(0);
+	expect(requests.length).toBe(count);
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await page.waitForFunction(() => document.getAnimations().some((a) => a.id === 'graph-arrival'));
+	await page.locator('aside').getByRole('button', { name: 'Collapse branch' }).click();
+	await expect(node('section')).toHaveCount(0);
+	await expect(node('paper')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('starts a branch on its first visible frame and lets a drag interrupt it', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.locator('.svelte-flow');
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(1);
+	const firstFrame = page.waitForFunction(() => {
+		const card = document.querySelector('.svelte-flow__node[data-id="paper"] .node-card');
+		if (!card || getComputedStyle(card).visibility === 'hidden') return;
+		const opacity = Number(getComputedStyle(card).opacity);
+		// A paused arrival can only disappear through cancellation, not a slow test run.
+		const arrival = card.getAnimations().find((a) => a.id === 'graph-arrival');
+		arrival?.pause();
+		return { opacity, state: arrival?.playState };
+	});
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	const sample = await (await firstFrame).jsonValue();
+	expect(sample.opacity).toBeCloseTo(0.35);
+	expect(sample.state).toBe('paused');
+	const box = (await canvas.boundingBox())!;
+	await page.mouse.move(box.x + 40, box.y + 40);
+	await page.mouse.down();
+	const root = canvas.locator('.svelte-flow__node[data-id="root"]');
+	const start = (await root.boundingBox())!;
+	await page.mouse.move(box.x + 90, box.y + 60);
+	await page.mouse.up();
+	expect((await root.boundingBox())!.x - start.x).toBeCloseTo(50);
+	expect(
+		await page.evaluate(() => document.getAnimations().some((a) => a.id.startsWith('graph-')))
+	).toBe(false);
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(3);
+});
+
 test.describe('touch canvas', () => {
 	test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
 	test('opens a branch on the canvas without losing the selected paper', async ({ page }) => {
@@ -639,6 +713,9 @@ test.describe('touch canvas', () => {
 		await expand.tap();
 		const paper = canvas.getByRole('button', { name: 'Power and porosity.pdf' });
 		await expect(paper).toBeInViewport({ ratio: 1 });
+		expect(
+			await page.evaluate(() => document.getAnimations().some((a) => a.id.startsWith('graph-')))
+		).toBe(false);
 		await paper.tap();
 		await expand.tap();
 		await expect(canvas.getByRole('button', { name: 'Results' })).toBeInViewport({ ratio: 1 });
@@ -649,6 +726,12 @@ test.describe('touch canvas', () => {
 		await page.getByRole('button', { name: 'Locate on canvas' }).tap();
 		await expect(canvas).toBeInViewport({ ratio: 1 });
 		await expect(paper).toBeInViewport({ ratio: 1 });
+		const controls = canvas.locator('.svelte-flow__controls');
+		const section = canvas.getByRole('button', { name: 'Results' });
+		const bounds = (await section.boundingBox())!;
+		expect((await controls.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+		await controls.getByRole('button', { name: 'Zoom in' }).tap();
+		await expect.poll(async () => (await paper.boundingBox())!.width).toBeGreaterThan(220);
 	});
 });
 

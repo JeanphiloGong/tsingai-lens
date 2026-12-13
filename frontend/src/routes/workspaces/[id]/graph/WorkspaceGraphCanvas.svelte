@@ -15,6 +15,8 @@
 	} from '@xyflow/svelte';
 	import { LocateFixed, LoaderCircle, Plus } from '@lucide/svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import { onDestroy, untrack } from 'svelte';
+	import { createAttachmentKey } from 'svelte/attachments';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import '@xyflow/svelte/dist/style.css';
 	import { t } from '../../../_shared/i18n';
@@ -61,7 +63,78 @@
 	let height = $state(0);
 	const vertical = $derived(width > 0 && width < 600);
 	const viewport = useViewport();
-	const { getViewport, setViewport, setCenter } = useSvelteFlow();
+	const { getEdge, getViewport, setViewport, setCenter } = useSvelteFlow();
+	let hovered = $state('');
+	const neighbors = $derived.by(() => {
+		if (!hovered || !visible.has(hovered)) return null;
+		const near = new SvelteSet([hovered]);
+		for (const edge of edges) {
+			if (edge.source === hovered) near.add(edge.target);
+			if (edge.target === hovered) near.add(edge.source);
+		}
+		return near;
+	});
+	const arrival = createAttachmentKey();
+	const ease = 'cubic-bezier(0.16, 1, 0.3, 1)';
+	let previous: Set<string> | undefined;
+	let entering: Set<string> | undefined;
+	let pendingFocus = 0;
+	let animations: Animation[] = [];
+	function stopArrival() {
+		entering = undefined;
+		for (const animation of animations) animation.cancel();
+		animations = [];
+	}
+	function interrupt() {
+		if (pendingFocus) cancelAnimationFrame(pendingFocus);
+		pendingFocus = 0;
+		stopArrival();
+	}
+	onDestroy(interrupt);
+	// Cards mount before Svelte Flow measures their handles and mounts the SVG paths.
+	$effect.pre(() => {
+		const ids = visible;
+		const before = previous;
+		stopArrival();
+		if (before && !prefersReducedMotion.current) {
+			entering = new Set([...ids].filter((id) => !before.has(id)));
+		}
+	});
+
+	function introduceLink(group: SVGGElement) {
+		if (!entering?.size) return;
+		const edge = untrack(() => getEdge(group.dataset.id!));
+		if (!edge || (!entering.has(edge.source) && !entering.has(edge.target))) return;
+		const path = group.querySelector<SVGPathElement>('.svelte-flow__edge-path');
+		if (!path) return;
+		const length = path.getTotalLength();
+		const start = entering.has(edge.source) ? -length : length;
+		animations.push(
+			path.animate(
+				[
+					{ strokeDasharray: `${length}`, strokeDashoffset: start },
+					{ strokeDasharray: `${length}`, strokeDashoffset: 0 }
+				],
+				{ id: 'graph-link', duration: 160, easing: ease }
+			)
+		);
+	}
+
+	function introduceCard(wrapper: HTMLDivElement) {
+		if (!entering?.has(wrapper.dataset.id!)) return;
+		const card = wrapper.querySelector('.node-card');
+		if (!card) return;
+		const transform = untrack(() => vertical) ? 'translateY(-18px)' : 'translateX(-18px)';
+		animations.push(
+			card.animate(
+				[
+					{ opacity: 0.35, transform },
+					{ opacity: 1, transform: 'none' }
+				],
+				{ id: 'graph-arrival', delay: 35, duration: 210, fill: 'backwards', easing: ease }
+			)
+		);
+	}
 	const motion = $derived({
 		duration: prefersReducedMotion.current ? 0 : 180,
 		interpolate: 'linear' as const
@@ -101,8 +174,12 @@
 				ariaRole: 'button',
 				ariaLabel: node.name,
 				domAttributes: {
+					[arrival]: introduceCard,
 					get 'aria-pressed'() {
 						return node.id === selectedId;
+					},
+					get 'data-muted'() {
+						return neighbors && !neighbors.has(node.id) ? 'yes' : undefined;
 					},
 					get 'data-match'() {
 						return node.id === focusId ? 'yes' : undefined;
@@ -125,6 +202,10 @@
 				selectable: false,
 				focusable: false,
 				domAttributes: {
+					[arrival]: introduceLink,
+					get 'data-trace'() {
+						return edge.source === hovered || edge.target === hovered ? 'yes' : undefined;
+					},
 					get 'data-adjacent'() {
 						return edge.source === selectedId || edge.target === selectedId ? 'yes' : undefined;
 					}
@@ -160,7 +241,11 @@
 	}
 
 	export function revealSelection() {
-		requestAnimationFrame(() => locate(selectedId, getViewport().zoom));
+		cancelAnimationFrame(pendingFocus);
+		pendingFocus = requestAnimationFrame(() => {
+			pendingFocus = 0;
+			locate(selectedId, getViewport().zoom);
+		});
 	}
 
 	// Pan only as far as needed to reveal the new page. For a long branch,
@@ -194,7 +279,6 @@
 		);
 	}
 
-	let previous: Set<string> | undefined;
 	$effect(() => {
 		if (!width || !height || !visible.size) return;
 		const ids = visible;
@@ -203,8 +287,9 @@
 			const anchor = selected ?? positioned.find((item) => !item.hidden)!;
 			const added = positioned.filter((n) => !n.hidden && !previous?.has(n.id));
 			if (!previous && initialView) void setViewport(initialView);
-			else if (previous && added.length) revealBranch(added, anchor);
-			else if (match) locate(match, Math.max(1, getViewport().zoom));
+			else if (previous && added.length) {
+				if (!pendingFocus) revealBranch(added, anchor);
+			} else if (match) locate(match, Math.max(1, getViewport().zoom));
 			else if (!previous || ids === previous || !previous.has(anchor.id))
 				locate(anchor.id, getViewport().zoom, !!previous);
 			previous = ids;
@@ -215,13 +300,27 @@
 
 <div
 	class="viewport"
+	class:vertical
 	bind:this={frameElement}
+	onpointerdowncapture={interrupt}
 	bind:clientWidth={width}
 	bind:clientHeight={height}
 	role="region"
 	aria-label={$t('workspaceGraph.canvasLabel')}
 >
 	<SvelteFlow
+		onnodepointerenter={({ node, event }) => {
+			if (event.pointerType !== 'touch') hovered = node.id;
+		}}
+		onnodepointerleave={({ node }) => {
+			if (hovered === node.id) hovered = '';
+		}}
+		onmovestart={(event) => {
+			if (event) {
+				hovered = '';
+				interrupt();
+			}
+		}}
 		onmove={(_, view) => onViewport(view)}
 		nodes={positioned}
 		edges={connections}
@@ -307,6 +406,25 @@
 		overflow: hidden;
 		box-shadow: var(--shadow-sm);
 	}
+	/* Clip the drawing, leaving the controls below the vertical reading path. */
+	.viewport.vertical {
+		margin-bottom: 52px;
+		overflow: visible;
+	}
+	.viewport.vertical :global(.svelte-flow) {
+		overflow: visible;
+	}
+	.viewport.vertical :global(.svelte-flow__zoom) {
+		overflow: clip;
+	}
+	.viewport.vertical :global(.svelte-flow__controls) {
+		bottom: -44px;
+		margin: 0 var(--space-2);
+	}
+	.viewport.vertical :global(.svelte-flow__attribution) {
+		bottom: -35px;
+		right: var(--space-2);
+	}
 	.viewport :global(.svelte-flow__controls-button) {
 		width: 36px;
 		height: 36px;
@@ -353,6 +471,12 @@
 	}
 	.viewport :global(.svelte-flow__edge[data-adjacent='yes']) {
 		--graph-wire: var(--text-secondary);
+	}
+	.viewport :global(.svelte-flow__edge-path) {
+		transition: stroke var(--motion-fast) var(--ease-standard);
+	}
+	.viewport :global(.svelte-flow__edge[data-trace='yes']) {
+		--graph-wire: var(--brand-primary);
 	}
 	.viewport :global(.svelte-flow__node[data-match='yes']) {
 		outline: 2px dashed var(--brand-primary);

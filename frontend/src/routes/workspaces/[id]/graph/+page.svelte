@@ -665,13 +665,16 @@
 						onclick={locateSelection}><LocateFixed size={17} /></button
 					>
 				</header>
-				<h2 class="node-title" bind:this={title} tabindex="-1">{selected?.name}</h2>
+				<h2 class="node-title" bind:this={title} tabindex="-1">
+					{#key selectedId}<span>{selected?.name}</span>{/key}
+				</h2>
 				{#snippet actions()}
 					{#if groupCount}
 						<div class="branch-tools">
 							<button
 								type="button"
 								class="clear"
+								aria-expanded={!closed}
 								disabled={expansionLoading}
 								onclick={toggleBranch}
 							>
@@ -1057,6 +1060,22 @@
 	.node-title:focus-visible {
 		outline: 2px solid var(--brand-primary);
 		outline-offset: 2px;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.node-title span {
+			animation: change-title 120ms var(--ease-standard);
+		}
+		.branch-tools button[aria-expanded='false'] {
+			animation: change-title 110ms var(--ease-standard);
+		}
+	}
+	@keyframes change-title {
+		from {
+			opacity: 0.5;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 	dl .related {
 		display: block;

@@ -60,10 +60,14 @@
 		cursor: pointer;
 		color: var(--text-primary);
 		transition:
+			opacity var(--motion-fast) var(--ease-standard),
 			border-color var(--motion-fast) var(--ease-standard),
 			background-color var(--motion-fast) var(--ease-standard);
 	}
 
+	:global([data-muted='yes']:not(:focus-visible):not([aria-pressed='true'])) > .node-card {
+		opacity: 0.8;
+	}
 	.node-card:hover,
 	:global([aria-pressed='true']) > .node-card {
 		border-color: var(--brand-primary);

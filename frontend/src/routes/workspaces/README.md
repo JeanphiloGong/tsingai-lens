@@ -31,7 +31,17 @@ Double-click it or use the adjacent plus button to load one page of neighbors
 with the same direction, relationship and cursor as the detail panel. Expansion
 pans to new neighbors without changing the zoom. Drag or scroll to pan, pinch
 or use the zoom controls to change scale. Fit to view shows the overview;
-the locate control restores the selected node at 100%.
+the locate control restores the selected node at 100%. Browse loaded neighbors
+in groups of five. Collapsing a branch retains nodes reached from another
+open branch. Hover highlights direct connections without reading details.
+Reduced motion removes branch movement without disabling selection.
+
+The inspector lists related nodes before expansion options. A preview uses
+the matching edge, loading the first page in both directions if needed.
+Previous and next revisit selections on this page. Returning within the same
+workspace layout replays at most twelve successful reads against a fresh root;
+refreshing the graph discards that position. Only workspace and paper details
+can be reused locally for up to fifteen seconds, never across route entries.
 
 Search previews visible matches locally. Use the arrows to cycle and Enter to
 select a result. Evidence-chain mode uses only the selected Finding's published

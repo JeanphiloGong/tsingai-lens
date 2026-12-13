@@ -1,0 +1,395 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { GraphNode, GraphEdge } from '../src/routes/_shared/workspaceGraph';
+
+test.use({ locale: 'en-US' });
+
+const graph = '/api/v1/workspaces/lab/graph';
+const nodes: GraphNode[] = [
+	{ id: 'root', kind: 'workspace', name: 'LPBF 316L', state: null },
+	{ id: 'paper', kind: 'document', name: 'Power and porosity.pdf', state: 'ready' },
+	{ id: 'section', kind: 'section', name: 'Results', state: null },
+	{ id: 'table', kind: 'table', name: 'Table 2', state: null },
+	{
+		id: 'objective',
+		kind: 'objective',
+		name: 'How does power affect porosity?',
+		state: 'confirmed'
+	},
+	{ id: 'finding', kind: 'finding', name: 'Lower porosity at 200 W', state: 'published' },
+	{ id: 'experiment', kind: 'experiment', name: 'Laser power series', state: null },
+	{ id: 'low', kind: 'measurement', name: 'Porosity: 0.8%', state: null },
+	{ id: 'high', kind: 'measurement', name: 'Porosity: 0.3%', state: null }
+];
+const edges: GraphEdge[] = [
+	{ id: 'p', source: 'root', target: 'paper', kind: 'contains_document' },
+	{ id: 's', source: 'paper', target: 'section', kind: 'contains_section' },
+	{ id: 't', source: 'section', target: 'table', kind: 'contains_table' },
+	{ id: 'o', source: 'root', target: 'objective', kind: 'contains_objective' },
+	{ id: 'f', source: 'objective', target: 'finding', kind: 'has_finding' },
+	{ id: 'paper-exp', source: 'paper', target: 'experiment', kind: 'has_experiment' },
+	{ id: 'exp', source: 'finding', target: 'experiment', kind: 'uses_experiment' },
+	{ id: 'm1', source: 'experiment', target: 'low', kind: 'has_measurement' },
+	{ id: 'm2', source: 'experiment', target: 'high', kind: 'has_measurement' },
+	{ id: 'a', source: 'low', target: 'table', kind: 'supported_by' },
+	{ id: 'b', source: 'high', target: 'table', kind: 'supported_by' }
+];
+const table = {
+	node_id: 'table',
+	document_id: 'paper',
+	source_kind: 'table',
+	source_ref: 'tab:2',
+	source_version: 'v1',
+	name: 'Table 2',
+	page: 6,
+	unavailable_reason: null
+};
+const citations = [
+	{ ...table, quote: '160 W: 0.8%' },
+	{ ...table, quote: '200 W: 0.3%' }
+];
+
+async function mockGraph(page: Page) {
+	const workspace = {
+		workspace_id: 'lab',
+		name: 'LPBF 316L',
+		documents: [{ document_id: 'paper', status: 'ready' }]
+	};
+	const requests: URL[] = [];
+	await page.route('**/user-api/v1/**', (route) =>
+		route.fulfill({
+			json: route.request().url().endsWith('/permissions')
+				? { permission_codes: [] }
+				: { user_id: 'reader', email: 'reader@example.test', display_name: 'Reader' }
+		})
+	);
+	await page.route('**/api/v1/**', async (route) => {
+		const url = new URL(route.request().url());
+		const reply = (data: unknown) =>
+			route.fulfill({ json: { code: 200, message: 'OK', data, meta: null } });
+		if (url.pathname === '/api/v1/workspaces') return reply({ items: [workspace] });
+		if (url.pathname === '/api/v1/workspaces/lab') return reply(workspace);
+		if (!url.pathname.startsWith(graph)) return route.abort();
+		requests.push(url);
+		const [, id, action] = url.pathname.slice(graph.length + 1).split('/');
+		const node = nodes.find((item) => item.id === (id ?? 'root'))!;
+		const adjacent = edges.filter((edge) => edge.source === id || edge.target === id);
+		if (!id || action === 'neighbors') {
+			const direction = url.searchParams.get('direction');
+			const type = url.searchParams.get('edge_types');
+			const matched = adjacent.filter(
+				(edge) =>
+					(!type || type === edge.kind) &&
+					(direction !== 'in' || edge.target === id) &&
+					(direction !== 'out' || edge.source === id)
+			);
+			const ids = new Set([node.id, ...matched.flatMap((edge) => [edge.source, edge.target])]);
+			return reply({
+				root_node_id: node.id,
+				nodes: nodes.filter((item) => ids.has(item.id)),
+				edges: matched,
+				next_cursor: null,
+				truncated: false
+			});
+		}
+		const relations: Record<string, GraphNode[]> = {};
+		for (const edge of adjacent) {
+			const other = edge.source === id ? edge.target : edge.source;
+			(relations[edge.kind] ??= []).push(nodes.find((item) => item.id === other)!);
+		}
+		const detail = {
+			node,
+			attribute_items: [],
+			relations,
+			relation_counts: Object.fromEntries(
+				Object.entries(relations).map(([kind, items]) => [kind, items.length])
+			)
+		};
+		if (id === 'table') return reply({ ...detail, source: table });
+		if (id === 'finding')
+			return reply({
+				...detail,
+				finding: { objective_id: 'power', finding_id: 'porosity' },
+				limitations: ['Single alloy'],
+				evidence_edge_ids: ['exp', 'm1', 'm2', 'a', 'b'],
+				sources: [
+					...citations,
+					{
+						...table,
+						node_id: 'old',
+						name: 'Previous results',
+						unavailable_reason: 'source_version_changed',
+						quote: 'Original sample notes'
+					}
+				]
+			});
+		if (node.kind === 'measurement')
+			return reply({ ...detail, sources: [citations[id === 'low' ? 0 : 1]] });
+		return reply(detail);
+	});
+	return requests;
+}
+
+test('traces a shared table in both directions and selects published evidence by keyboard', async ({
+	page
+}) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.getByRole('region', { name: 'Interactive workspace evidence graph' });
+	const node = (name: string) => canvas.getByRole('button', { name, exact: true });
+	const details = page.getByRole('complementary', { name: 'Node detail' });
+	const expand = () => details.getByRole('button', { name: 'Expand neighbors' }).click();
+	await expect(node('LPBF 316L')).toHaveAttribute('aria-pressed', 'true');
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(1);
+	expect(requests[0].search).toBe('');
+	await expand();
+	await node('Power and porosity.pdf').click();
+	await expand();
+	await node('Results').click();
+	await expand();
+	await node('Table 2').click();
+	await expect(details.getByRole('link', { name: 'Table 2' })).toHaveAttribute(
+		'href',
+		'/workspaces/lab/documents/paper?view=parsed-paper&source_ref=tab%3A2&source_version=v1'
+	);
+	await expect(details.locator('blockquote')).toHaveCount(0);
+	await details.getByRole('combobox', { name: 'Direction' }).selectOption('in');
+	await details.getByRole('combobox', { name: 'Relationship' }).selectOption('supported_by');
+	await expand();
+	await node('Porosity: 0.3%').click();
+	await expect(details.locator('blockquote')).toHaveText(['200 W: 0.3%']);
+	await details.getByRole('combobox', { name: 'Direction' }).selectOption('both');
+	await expand();
+	await expect(canvas.locator('.svelte-flow__edge')).toHaveCount(8);
+	await node('Laser power series').click();
+	await expand();
+	await expect(canvas.locator('.svelte-flow__edge')).toHaveCount(10);
+	await page.getByRole('searchbox').fill('How does power');
+	await page.getByRole('searchbox').press('Enter');
+	await page.getByRole('searchbox').press('Escape');
+	await expect(node('How does power affect porosity?')).toHaveAttribute('aria-pressed', 'true');
+	await expand();
+	// The experiment already exposed the Finding. Wait for the Objective's own edge.
+	await expect(canvas.locator('.svelte-flow__edge')).toHaveCount(11);
+	await node('Lower porosity at 200 W').press('Enter');
+	await expect(details.getByRole('link', { name: 'Open in Objective' })).toHaveAttribute(
+		'href',
+		'/workspaces/lab/objectives/power?finding_id=porosity'
+	);
+	await expect(details.locator('blockquote')).toHaveText([
+		'160 W: 0.8%',
+		'200 W: 0.3%',
+		'Original sample notes'
+	]);
+	await expect(
+		details.getByText('This citation belongs to an older parsed version.')
+	).toBeVisible();
+	await expect(details.getByRole('link', { name: 'Previous results' })).toHaveCount(0);
+	await expect(node('Table 2')).toHaveCount(1);
+	await page.getByLabel('Evidence chain only').check();
+	await expect(canvas.locator('.svelte-flow__edge')).toHaveCount(5);
+	await expect(node('Power and porosity.pdf')).toHaveCount(0);
+	await page.getByRole('combobox', { name: 'Node type' }).selectOption('table');
+	await expect(page.getByText('The selected node is outside the current filter.')).toBeVisible();
+	await page.getByRole('status').getByRole('button', { name: 'Clear filters' }).click();
+	await expect(node('Lower porosity at 200 W')).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('searchbox').fill('Table 2');
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(9);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(details.getByText('Single alloy')).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	expect(errors).toEqual([]);
+});
+
+test('keeps continuation tied to expansion inputs and restarts after a stale cursor', async ({
+	page
+}) => {
+	await mockGraph(page);
+	const cursors: (string | null)[] = [];
+	await page.route(`**${graph}/nodes/root/neighbors*`, (route) => {
+		const query = new URL(route.request().url()).searchParams;
+		cursors.push(query.get('cursor'));
+		if (query.has('cursor'))
+			return route.fulfill({
+				json: {
+					code: 200100,
+					message: 'Invalid cursor',
+					data: { code: 'invalid_graph_cursor' },
+					meta: null
+				}
+			});
+		if (cursors.length > 1) return route.fallback();
+		return route.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: {
+					root_node_id: 'root',
+					nodes: nodes.slice(0, 2),
+					edges: [edges[0]],
+					next_cursor: 'next',
+					truncated: false
+				}
+			}
+		});
+	});
+	await page.goto('/workspaces/lab/graph');
+	const details = page.getByRole('complementary', { name: 'Node detail' });
+	await details.getByRole('button', { name: 'Expand neighbors' }).click();
+	const direction = page.getByRole('combobox', { name: 'Direction' });
+	await expect(details.getByRole('button', { name: 'Load more' })).toBeVisible();
+	await direction.selectOption('in');
+	await expect(details.getByRole('button', { name: 'Expand neighbors' })).toBeVisible();
+	await direction.selectOption('both');
+	await page.getByRole('combobox', { name: 'Node type' }).selectOption('document');
+	await details.getByRole('button', { name: 'Load more' }).click();
+	await expect(page.getByRole('alert')).toContainText('The neighborhood has changed');
+	await expect(page.getByRole('button', { name: 'Power and porosity.pdf' })).toBeVisible();
+	await details.getByRole('button', { name: 'Restart expansion' }).click();
+	await page.getByRole('combobox', { name: 'Node type' }).selectOption('');
+	await expect(page.getByRole('button', { name: 'How does power affect porosity?' })).toBeVisible();
+	expect(cursors).toEqual([null, 'next', null]);
+});
+
+test('cancels pending detail and expansion reads when the selection changes', async ({ page }) => {
+	await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const expand = page.locator('aside').getByRole('button', { name: 'Expand neighbors' });
+	await expand.click();
+	const paper = `${graph}/nodes/paper`;
+	const pending = new Set<string>();
+	await page.route(`**${paper}**`, async (route) => {
+		pending.add(new URL(route.request().url()).pathname);
+		await route.request().response();
+	});
+	const cancelled = new Set<string>();
+	page.on('requestfailed', (request) => cancelled.add(new URL(request.url()).pathname));
+	await page.getByRole('button', { name: 'Power and porosity.pdf' }).click();
+	await expand.click();
+	await expect.poll(() => pending.size).toBe(2);
+	await page.getByRole('button', { name: 'How does power affect porosity?' }).click();
+	await expect(page.locator('aside dt').filter({ hasText: 'Has finding' })).toBeVisible();
+	await expect.poll(() => [...cancelled].sort()).toEqual([paper, `${paper}/neighbors`]);
+	await expand.click();
+	await expect(page.getByRole('button', { name: 'Lower porosity at 200 W' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Results' })).toHaveCount(0);
+});
+
+test('expands in place, pans a long branch and returns from an overview at reading scale', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await mockGraph(page);
+	const sections = Array.from({ length: 20 }, (_, i) => ({
+		id: `section-${i}`,
+		name: `Results ${i + 1}`,
+		kind: 'section',
+		state: null
+	}));
+	let paperReads = 0;
+	await page.route(`**${graph}/nodes/paper/neighbors*`, (route) => {
+		paperReads++;
+		return route.fulfill({
+			json: {
+				code: 200,
+				message: 'OK',
+				meta: null,
+				data: {
+					root_node_id: 'paper',
+					nodes: [nodes[1], ...sections],
+					edges: sections.map((section) => ({
+						...edges[1],
+						id: `edge-${section.id}`,
+						target: section.id
+					})),
+					next_cursor: null,
+					truncated: false
+				}
+			}
+		});
+	});
+	await page.goto('/workspaces/lab/graph');
+	const canvas = page.getByRole('region', { name: 'Interactive workspace evidence graph' });
+	const paper = canvas.getByRole('button', { name: 'Power and porosity.pdf' });
+	const paperWidth = () => paper.evaluate((node) => node.getBoundingClientRect().width);
+	await canvas.getByRole('button', { name: 'Expand neighbors' }).click();
+	await expect(paper).toBeInViewport({ ratio: 1 });
+	const initial = await paperWidth();
+	await canvas.getByRole('button', { name: 'Zoom in' }).click();
+	await expect.poll(paperWidth).toBeGreaterThan(initial);
+	const zoomed = await paperWidth();
+	await paper.dblclick();
+	await expect(canvas.locator('.svelte-flow__node')).toHaveCount(23);
+	await expect(canvas.getByRole('button', { name: 'Results 1', exact: true })).toBeInViewport({
+		ratio: 1
+	});
+	await expect(paper).toHaveAttribute('aria-pressed', 'true');
+	await expect(paper).toBeInViewport({ ratio: 1 });
+	const top = await paper.evaluate((node) => node.getBoundingClientRect().top);
+	await canvas.hover();
+	await page.mouse.wheel(0, -180);
+	await expect
+		.poll(() => paper.evaluate((node) => node.getBoundingClientRect().top))
+		.toBeGreaterThan(top + 100);
+	expect(await paperWidth()).toBeCloseTo(zoomed, 1);
+	await canvas.getByRole('button', { name: 'Fit to view' }).click();
+	await expect(canvas.getByRole('button', { name: 'Results 20' })).toBeInViewport();
+	await canvas.getByRole('button', { name: 'Center selected node at 100%' }).click();
+	await expect.poll(paperWidth).toBeCloseTo(initial, 1);
+	await expect(paper).toBeInViewport({ ratio: 1 });
+	expect(paperReads).toBe(1);
+});
+
+test('cycles visible matches locally and reads detail only on confirmation', async ({ page }) => {
+	const requests = await mockGraph(page);
+	await page.goto('/workspaces/lab/graph');
+	const root = page.getByRole('button', { name: 'LPBF 316L' });
+	await root.dblclick();
+	const paper = page.getByRole('button', { name: 'Power and porosity.pdf' });
+	const objective = page.getByRole('button', { name: 'How does power affect porosity?' });
+	await expect(paper).toBeVisible();
+	const before = requests.length;
+	const search = page.getByRole('searchbox');
+	await search.fill('POWER');
+	await expect(paper).toHaveClass(/search-match/);
+	await search.press('ArrowDown');
+	await expect(objective).toHaveClass(/search-match/);
+	await page.getByRole('button', { name: 'Next match' }).click();
+	await expect(paper).toHaveClass(/search-match/);
+	await page.getByRole('button', { name: 'Previous match' }).click();
+	await expect(objective).toHaveClass(/search-match/);
+	await expect(root).toHaveAttribute('aria-pressed', 'true');
+	expect(requests.length).toBe(before);
+	await search.press('Enter');
+	await expect(page.locator('aside dt').filter({ hasText: 'Has finding' })).toBeVisible();
+	await expect(objective).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('combobox', { name: 'Node type' }).selectOption('document');
+	await expect(paper).toHaveClass(/search-match/);
+	await expect(page.getByRole('button', { name: 'Next match' })).toHaveCount(0);
+	await search.fill('not present');
+	await expect(page.getByText('No visible nodes match this search.')).toBeVisible();
+	await search.press('Escape');
+	await expect(search).toHaveValue('');
+	expect(requests.slice(before).map((r) => r.pathname)).toEqual([`${graph}/nodes/objective`]);
+});
+
+test.describe('touch canvas', () => {
+	test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+	test('opens a branch on the canvas without losing the selected paper', async ({ page }) => {
+		await mockGraph(page);
+		await page.goto('/workspaces/lab/graph');
+		const canvas = page.getByRole('region', { name: 'Interactive workspace evidence graph' });
+		const expand = canvas.getByRole('button', { name: 'Expand neighbors' });
+		await expand.tap();
+		const paper = canvas.getByRole('button', { name: 'Power and porosity.pdf' });
+		await expect(paper).toBeInViewport({ ratio: 1 });
+		await paper.tap();
+		await expand.tap();
+		await expect(canvas.getByRole('button', { name: 'Results' })).toBeInViewport({ ratio: 1 });
+		await expect(paper).toHaveAttribute('aria-pressed', 'true');
+		expect(await paper.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(200);
+		await expect(page.locator('aside')).toContainText('Power and porosity.pdf');
+	});
+});

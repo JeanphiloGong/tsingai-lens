@@ -57,7 +57,7 @@ describe('current workspace layout', () => {
 		render(Layout);
 		const navigation = browserPage.getByRole('navigation', { name: 'Workspace navigation' });
 
-		for (const name of ['Objectives', 'Papers', 'AI Copilot']) {
+		for (const name of ['Objectives', 'Papers', 'Graph', 'AI Copilot']) {
 			await expect
 				.element(navigation.getByRole('link', { name }))
 				.not.toHaveAttribute('aria-disabled');

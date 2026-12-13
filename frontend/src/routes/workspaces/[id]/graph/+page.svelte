@@ -1,0 +1,744 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { untrack } from 'svelte';
+	import {
+		ArrowUpRight,
+		ChevronDown,
+		ChevronUp,
+		GitFork,
+		RefreshCw,
+		Search,
+		X
+	} from '@lucide/svelte';
+	import { SvelteFlowProvider } from '@xyflow/svelte';
+	import { errorMessage } from '../../../_shared/api';
+	import { t } from '../../../_shared/i18n';
+	import {
+		graphStateLabel,
+		readGraph,
+		readNeighbors,
+		readNodeDetail,
+		type GraphDetail,
+		type GraphPage,
+		type NeighborDirection,
+		type SourceLink,
+		type SourceCitation
+	} from '../../../_shared/workspaceGraph';
+	import WorkspaceGraphCanvas from './WorkspaceGraphCanvas.svelte';
+
+	const workspaceId = $derived(page.params.id ?? '');
+	let graph = $state<GraphPage | null>(null);
+	let detail = $state<GraphDetail | null>(null);
+	let selectedId = $state('');
+	let query = $state('');
+	let matchIndex = $state(0);
+	let inspector = $state<HTMLElement>();
+	let kind = $state('');
+	let chainOnly = $state(false);
+	let direction = $state<NeighborDirection>('both');
+	let edgeType = $state('');
+	let cursors = $state<Record<string, string | null>>({});
+	let rootError = $state('');
+	let detailError = $state('');
+	let expansionError = $state('');
+	let expansionLoading = $state(false);
+	let emptyExpansion = $state(false);
+	let rootRequest: AbortController | undefined;
+	let detailRequest: AbortController | undefined;
+	let expansionRequest: AbortController | undefined;
+
+	const nodes = $derived(graph?.nodes ?? []);
+	const edges = $derived(graph?.edges ?? []);
+	const selected = $derived(nodes.find((node) => node.id === selectedId));
+	const kinds = $derived([...new Set(nodes.map((node) => node.kind))].sort());
+	const finding = $derived(detail && 'finding' in detail ? detail : null);
+	const highlighted = $derived(new Set(finding?.evidence_edge_ids ?? []));
+	const canvasEdges = $derived(
+		chainOnly ? edges.filter((edge) => highlighted.has(edge.id)) : edges
+	);
+	const visible = $derived.by(() => {
+		const ids = new Set(nodes.filter((node) => !kind || node.kind === kind).map((node) => node.id));
+		if (!chainOnly) return ids;
+		const chain = new Set([
+			selectedId,
+			...canvasEdges.flatMap((edge) => [edge.source, edge.target])
+		]);
+		return new Set([...ids].filter((id) => chain.has(id)));
+	});
+	const visibleEdges = $derived(
+		canvasEdges.filter((edge) => visible.has(edge.source) && visible.has(edge.target))
+	);
+	const term = $derived(query.trim().toLocaleLowerCase());
+	const matches = $derived(
+		term
+			? nodes.filter((node) => visible.has(node.id) && node.name.toLocaleLowerCase().includes(term))
+			: []
+	);
+	const focusId = $derived(matches[matchIndex]?.id ?? '');
+	const expansionKey = $derived(JSON.stringify([selectedId, direction, edgeType]));
+	const cursor = $derived(cursors[expansionKey]);
+	const expansionLabel = $derived(
+		$t(
+			expansionLoading
+				? 'workspaceGraph.expanding'
+				: expansionError
+					? 'workspaceGraph.restart'
+					: cursor
+						? 'workspaceGraph.loadMore'
+						: 'workspaceGraph.expand'
+		)
+	);
+
+	$effect(() => {
+		const id = workspaceId;
+		untrack(() => void loadRoot(id));
+		return () => {
+			rootRequest?.abort();
+			detailRequest?.abort();
+			expansionRequest?.abort();
+		};
+	});
+
+	function clearFilters() {
+		query = '';
+		matchIndex = 0;
+		kind = '';
+		chainOnly = false;
+	}
+
+	function stepMatch(delta: number) {
+		matchIndex = (matchIndex + delta + matches.length) % matches.length;
+	}
+
+	function searchKey(event: KeyboardEvent) {
+		if (event.isComposing || !matches.length) return;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			void selectNode(focusId);
+		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			stepMatch(event.key === 'ArrowDown' ? 1 : -1);
+		}
+	}
+
+	function resetExpansion() {
+		expansionRequest?.abort();
+		expansionLoading = false;
+		expansionError = '';
+		emptyExpansion = false;
+	}
+
+	async function loadRoot(id: string) {
+		rootRequest?.abort();
+		detailRequest?.abort();
+		resetExpansion();
+		clearFilters();
+		graph = null;
+		detail = null;
+		selectedId = '';
+		direction = 'both';
+		edgeType = '';
+		cursors = {};
+		rootError = '';
+		detailError = '';
+		const request = new AbortController();
+		rootRequest = request;
+		try {
+			const result = await readGraph(id, request.signal);
+			if (request.signal.aborted) return;
+			graph = result;
+			void selectNode(result.root_node_id);
+		} catch (error) {
+			if (!request.signal.aborted) rootError = errorMessage(error);
+		}
+	}
+
+	async function selectNode(id: string) {
+		if (id === selectedId && !detailError) return;
+		detailRequest?.abort();
+		resetExpansion();
+		selectedId = id;
+		inspector?.scrollTo(0, 0);
+		edgeType = '';
+		if (chainOnly) matchIndex = 0;
+		chainOnly = false;
+		detail = null;
+		detailError = '';
+		const request = new AbortController();
+		detailRequest = request;
+		try {
+			const result = await readNodeDetail(workspaceId, id, request.signal);
+			if (!request.signal.aborted) detail = result;
+		} catch (error) {
+			if (!request.signal.aborted) detailError = errorMessage(error);
+		}
+	}
+
+	async function expand(restart = false) {
+		if (!graph || !selected || expansionLoading || (!restart && cursor === null)) return;
+		const key = expansionKey;
+		const request = new AbortController();
+		expansionRequest = request;
+		expansionLoading = true;
+		expansionError = '';
+		emptyExpansion = false;
+		try {
+			const result = await readNeighbors(workspaceId, selected.id, request.signal, {
+				direction,
+				edge_types: edgeType,
+				cursor: restart ? undefined : (cursor ?? undefined)
+			});
+			if (request.signal.aborted || key !== expansionKey) return;
+			const byNode = new Map([...nodes, ...result.nodes].map((node) => [node.id, node]));
+			const byEdge = new Map([...edges, ...result.edges].map((edge) => [edge.id, edge]));
+			graph = { ...graph, nodes: [...byNode.values()], edges: [...byEdge.values()] };
+			cursors[key] = result.next_cursor;
+			emptyExpansion = !result.edges.length;
+		} catch (error) {
+			if (!request.signal.aborted && key === expansionKey) expansionError = errorMessage(error);
+		} finally {
+			if (!request.signal.aborted) expansionLoading = false;
+		}
+	}
+
+	function sourceHref(source: SourceLink): `/workspaces/${string}` {
+		const params = new URLSearchParams({
+			view: 'parsed-paper',
+			source_ref: source.source_ref,
+			source_version: source.source_version
+		});
+		return `/workspaces/${encodeURIComponent(workspaceId)}/documents/${encodeURIComponent(source.document_id)}?${params}`;
+	}
+</script>
+
+<svelte:head><title>{$t('workspaceGraph.title')}</title></svelte:head>
+
+{#snippet sourceRow(source: SourceLink | SourceCitation)}
+	<div class="source">
+		{#if source.unavailable_reason}
+			<strong>{source.name}</strong>
+			<p class="warning" role="status">
+				{$t(`workspaceGraph.sourceStates.${source.unavailable_reason}`)}
+			</p>
+		{:else}
+			<a href={resolve(sourceHref(source))}
+				>{source.name}<ArrowUpRight size={15} aria-hidden="true" /></a
+			>
+		{/if}
+		{#if source.page !== null}<small>{$t('workspaceGraph.page', { page: source.page })}</small>{/if}
+		{#if 'quote' in source && source.quote}<blockquote>{source.quote}</blockquote>{/if}
+	</div>
+{/snippet}
+
+<section class="graph-page" aria-labelledby="graph-title">
+	<header class="graph-heading">
+		<h1 id="graph-title">{$t('workspaceGraph.title')}</h1>
+		{#if graph}
+			<span class="count"
+				>{$t('workspaceGraph.visibleCount', {
+					nodes: visible.size,
+					edges: visibleEdges.length
+				})}</span
+			>
+			<button
+				class="tool"
+				type="button"
+				title={$t('workspaceGraph.refresh')}
+				aria-label={$t('workspaceGraph.refresh')}
+				onclick={() => loadRoot(workspaceId)}
+			>
+				<RefreshCw size={16} aria-hidden="true" />
+			</button>
+		{/if}
+	</header>
+	{#if rootError}
+		<div class="notice" role="alert">
+			{rootError}
+			<button type="button" class="btn btn--ghost" onclick={() => loadRoot(workspaceId)}
+				>{$t('workspaceGraph.retry')}</button
+			>
+		</div>
+	{:else if !graph}
+		<p role="status">{$t('workspaceGraph.loading')}</p>
+	{:else}
+		<div class="graph-body">
+			<section class="canvas" aria-label={$t('workspaceGraph.filtersLabel')}>
+				<div class="toolbar">
+					<div class="search">
+						<Search size={16} aria-hidden="true" />
+						<input
+							type="search"
+							aria-label={$t('workspaceGraph.searchLabel')}
+							placeholder={$t('workspaceGraph.searchPlaceholder')}
+							bind:value={query}
+							oninput={() => (matchIndex = 0)}
+							onkeydown={searchKey}
+						/>
+						{#if matches.length}
+							<span class="match-count" role="status">{matchIndex + 1} / {matches.length}</span>
+							{#if matches.length > 1}
+								<button
+									type="button"
+									aria-label={$t('workspaceGraph.previousMatch')}
+									title={$t('workspaceGraph.previousMatch')}
+									onclick={() => stepMatch(-1)}><ChevronUp size={16} /></button
+								>
+								<button
+									type="button"
+									aria-label={$t('workspaceGraph.nextMatch')}
+									title={$t('workspaceGraph.nextMatch')}
+									onclick={() => stepMatch(1)}><ChevronDown size={16} /></button
+								>
+							{/if}
+						{/if}
+					</div>
+					<select
+						bind:value={kind}
+						onchange={() => (matchIndex = 0)}
+						aria-label={$t('workspaceGraph.nodeTypeLabel')}
+					>
+						<option value="">{$t('workspaceGraph.allNodeTypes')}</option>
+						{#each kinds as item (item)}<option value={item}
+								>{$t(`workspaceGraph.nodeKinds.${item}`)}</option
+							>{/each}
+					</select>
+					{#if highlighted.size}
+						<label class="toggle">
+							<input type="checkbox" onchange={() => (matchIndex = 0)} bind:checked={chainOnly} />
+							{$t('workspaceGraph.evidenceOnly')}
+						</label>
+					{/if}
+					{#if kind || chainOnly}
+						<button
+							class="tool"
+							type="button"
+							title={$t('workspaceGraph.clearFilters')}
+							aria-label={$t('workspaceGraph.clearFilters')}
+							onclick={clearFilters}
+						>
+							<X size={16} aria-hidden="true" />
+						</button>
+					{/if}
+				</div>
+				{#if selected && !visible.has(selected.id)}
+					<div class="notice" role="status">
+						{$t('workspaceGraph.selectedHidden')}
+						<button type="button" class="clear" onclick={clearFilters}
+							>{$t('workspaceGraph.clearFilters')}</button
+						>
+					</div>
+				{/if}
+				{#if !visible.size}
+					<p class="notice" role="status">{$t('workspaceGraph.noVisible')}</p>
+				{:else}
+					{#if term && !focusId}<p class="notice" role="status">
+							{$t('workspaceGraph.noMatches')}
+						</p>{/if}
+					<SvelteFlowProvider>
+						<WorkspaceGraphCanvas
+							{nodes}
+							edges={visibleEdges}
+							{visible}
+							{highlighted}
+							{selectedId}
+							{focusId}
+							onSelect={selectNode}
+							onExpand={() => expand(Boolean(expansionError))}
+							expansionLabel={cursor === null ? '' : expansionLabel}
+							{expansionLoading}
+						/>
+					</SvelteFlowProvider>
+				{/if}
+			</section>
+			<aside bind:this={inspector} aria-labelledby="graph-detail">
+				<header class="detail-heading">
+					<h2 id="graph-detail">{$t('workspaceGraph.detailTitle')}</h2>
+					{#if selected}<span>{$t(`workspaceGraph.nodeKinds.${selected.kind}`)}</span>{/if}
+				</header>
+				{#if selected}<p class="node-title">{selected.name}</p>{/if}
+				<div class="expansion">
+					<label
+						>{$t('workspaceGraph.directionLabel')}
+						<select bind:value={direction} disabled={expansionLoading} onchange={resetExpansion}>
+							{#each ['both', 'out', 'in'] as option (option)}<option value={option}
+									>{$t(`workspaceGraph.directions.${option}`)}</option
+								>{/each}
+						</select>
+					</label>
+					<label
+						>{$t('workspaceGraph.edgeTypeLabel')}
+						<select bind:value={edgeType} disabled={expansionLoading} onchange={resetExpansion}>
+							<option value="">{$t('workspaceGraph.allRelations')}</option>
+							{#each Object.keys(detail?.relation_counts ?? {}).sort() as relation (relation)}
+								<option value={relation}>{$t(`workspaceGraph.relations.${relation}`)}</option>
+							{/each}
+						</select>
+					</label>
+					{#if expansionError}
+						<p role="alert">{expansionError}</p>
+						<button type="button" class="btn btn--ghost" onclick={() => expand(true)}>
+							<RefreshCw size={16} aria-hidden="true" />{$t('workspaceGraph.restart')}
+						</button>
+					{:else if cursor === null}
+						<p role="status">
+							{$t(emptyExpansion ? 'workspaceGraph.empty' : 'workspaceGraph.expanded')}
+						</p>
+					{:else}
+						<button
+							type="button"
+							class="btn btn--primary"
+							disabled={expansionLoading || !selected}
+							onclick={() => expand()}
+						>
+							<GitFork size={16} aria-hidden="true" />
+							{expansionLabel}
+						</button>
+					{/if}
+				</div>
+				{#if detailError}
+					<div class="notice" role="alert">
+						{detailError}
+						<button type="button" class="btn btn--ghost" onclick={() => selectNode(selectedId)}
+							>{$t('workspaceGraph.retry')}</button
+						>
+					</div>
+				{:else if !detail}
+					<p role="status">{$t('workspaceGraph.detailLoading')}</p>
+				{:else}
+					{#if detail.attribute_items.length}
+						<dl>
+							{#each detail.attribute_items as attribute (attribute)}
+								{@const isState =
+									attribute.key === 'state' && attribute.value === detail.node.state}
+								<div>
+									<dt>{isState ? $t('workspaceGraph.status') : attribute.label}</dt>
+									<dd>{isState ? graphStateLabel(detail.node, $t) : (attribute.value ?? '—')}</dd>
+								</div>
+							{/each}
+						</dl>
+					{/if}
+					{#if finding}
+						<section>
+							<h3>{$t('workspaceGraph.findingSection')}</h3>
+							<a
+								href={resolve(
+									`/workspaces/${encodeURIComponent(workspaceId)}/objectives/${encodeURIComponent(finding.finding.objective_id)}?finding_id=${encodeURIComponent(finding.finding.finding_id)}`
+								)}
+							>
+								{$t('workspaceGraph.openFinding')}<ArrowUpRight size={15} aria-hidden="true" />
+							</a>
+						</section>
+						{#if finding.limitations.length}
+							<section>
+								<h3>{$t('workspaceGraph.limitations')}</h3>
+								<ul>
+									{#each finding.limitations as limitation, index (index)}<li>
+											{limitation}
+										</li>{/each}
+								</ul>
+							</section>
+						{/if}
+					{/if}
+					{#if 'source' in detail}
+						<section>
+							<h3>{$t('workspaceGraph.sourceSection')}</h3>
+							{#if detail.source}{@render sourceRow(detail.source)}{:else}<p>
+									{$t('workspaceGraph.sourceUnavailable')}
+								</p>{/if}
+						</section>
+					{:else if 'sources' in detail && detail.sources.length}
+						<section>
+							<h3>{$t('workspaceGraph.sourcesSection')} ({detail.sources.length})</h3>
+							{#each detail.sources as source (source)}{@render sourceRow(source)}{/each}
+						</section>
+					{/if}
+					<section>
+						<h3>{$t('workspaceGraph.relationsSection')}</h3>
+						<dl>
+							{#each Object.entries(detail.relation_counts) as [relation, count] (relation)}
+								<div>
+									<dt>{$t(`workspaceGraph.relations.${relation}`)}</dt>
+									<dd>{count}</dd>
+								</div>
+							{/each}
+						</dl>
+						{#if !Object.keys(detail.relation_counts).length}<p>
+								{$t('workspaceGraph.noRelations')}
+							</p>{/if}
+					</section>
+				{/if}
+			</aside>
+		</div>
+	{/if}
+</section>
+
+<style>
+	.graph-page {
+		min-width: 0;
+		font-size: 14px;
+	}
+	.graph-heading,
+	.detail-heading,
+	.toolbar,
+	.search,
+	.toggle,
+	.notice,
+	dl div,
+	a {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.graph-heading {
+		margin-bottom: var(--space-3);
+		flex-wrap: wrap;
+	}
+	h1,
+	h2,
+	h3 {
+		font-weight: 650;
+		line-height: 1.35;
+	}
+	h1 {
+		font-size: 20px;
+		margin-right: auto;
+	}
+	h2 {
+		font-size: 16px;
+	}
+	h3 {
+		font-size: 14px;
+		margin-bottom: var(--space-2);
+	}
+	.count,
+	.detail-heading span,
+	dt,
+	small,
+	.expansion label,
+	[role='status'] {
+		color: var(--text-secondary);
+		font-size: 13px;
+	}
+	.count,
+	dd {
+		font-variant-numeric: tabular-nums;
+	}
+	.graph-body {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 336px;
+		border: 1px solid var(--border-default);
+		border-radius: 12px;
+		overflow: hidden;
+		background: var(--surface-card);
+	}
+	.canvas {
+		min-width: 0;
+	}
+	.toolbar,
+	.notice {
+		padding: var(--space-3);
+		flex-wrap: wrap;
+	}
+	.search,
+	select,
+	.tool {
+		min-height: 36px;
+		border: 1px solid var(--border-strong);
+		border-radius: 8px;
+		color: var(--text-primary);
+		background: var(--surface-card);
+		font-size: 13px;
+	}
+	.search {
+		flex: 1 1 220px;
+		min-width: 0;
+		padding: 0 2px 0 10px;
+		gap: 0;
+		color: var(--text-secondary);
+	}
+	.search :global(svg) {
+		flex-shrink: 0;
+	}
+	.match-count {
+		margin-inline: 4px;
+		white-space: nowrap;
+		font-variant-numeric: tabular-nums;
+	}
+	.search button {
+		display: grid;
+		place-items: center;
+		flex: 0 0 32px;
+		height: 32px;
+		border-radius: 6px;
+	}
+	.search input {
+		width: 100%;
+		min-width: 0;
+		color: var(--text-primary);
+		border: 0;
+		padding: 0 8px;
+		background: transparent;
+		caret-color: var(--brand-primary);
+		outline: none;
+		box-shadow: none;
+	}
+	.search input::placeholder {
+		color: var(--text-secondary);
+	}
+	.search:focus-within {
+		border-color: var(--brand-primary);
+		box-shadow: var(--focus-ring);
+	}
+	select {
+		min-width: 0;
+		max-width: 100%;
+		padding: 4px 8px;
+	}
+	.toggle {
+		font-size: 13px;
+		padding-inline: 4px;
+	}
+	.toggle input {
+		accent-color: var(--brand-primary);
+		width: 16px;
+		height: 16px;
+	}
+	.tool {
+		width: 36px;
+		display: grid;
+		place-items: center;
+	}
+	.search button:hover,
+	.tool:hover {
+		color: var(--brand-primary);
+		background: var(--brand-soft);
+	}
+	.graph-page :is(button, select, a):focus-visible {
+		outline: 2px solid var(--brand-primary);
+		outline-offset: 1px;
+	}
+	button:not(:disabled),
+	select:not(:disabled) {
+		cursor: pointer;
+	}
+	.notice {
+		justify-content: space-between;
+		background: var(--bg-subtle);
+	}
+	[role='alert'] {
+		color: var(--danger-text);
+	}
+	.warning {
+		color: var(--warning-text);
+	}
+	aside {
+		border-left: 1px solid var(--border-default);
+		min-width: 0;
+		max-height: clamp(430px, calc(100dvh - 325px), 840px);
+		padding: var(--space-4);
+		overflow: auto;
+		overflow-wrap: anywhere;
+	}
+	.detail-heading,
+	dl div {
+		justify-content: space-between;
+	}
+	.detail-heading span {
+		color: var(--info-text);
+		font-weight: 600;
+	}
+	.node-title {
+		margin-top: var(--space-2);
+		font-size: 15px;
+		line-height: 1.45;
+	}
+	.expansion {
+		display: grid;
+		grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+		gap: 10px;
+		margin: var(--space-4) 0;
+	}
+	.expansion label {
+		display: grid;
+		gap: 4px;
+	}
+	.expansion p,
+	.expansion button {
+		grid-column: 1 / -1;
+	}
+	.expansion button {
+		min-height: 38px;
+		padding: 7px 12px;
+		font-size: 14px;
+	}
+	aside section,
+	aside > dl {
+		border-top: 1px solid var(--border-default);
+		padding: var(--space-3) 0;
+	}
+	dl div {
+		align-items: baseline;
+		padding-block: 3px;
+	}
+	dd {
+		text-align: right;
+		font-weight: 550;
+	}
+	a,
+	.clear {
+		width: fit-content;
+		color: var(--brand-primary);
+		font-weight: 550;
+		gap: 4px;
+	}
+	a:hover,
+	.clear {
+		text-decoration: underline;
+	}
+	ul {
+		padding-left: 18px;
+		list-style: disc;
+	}
+	.source + .source {
+		margin-top: var(--space-3);
+	}
+	.source small {
+		display: block;
+	}
+	blockquote {
+		margin-top: 4px;
+		font-size: 14px;
+		white-space: pre-wrap;
+	}
+	@media (max-width: 960px) {
+		.graph-body {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		aside {
+			border-left: 0;
+			border-top: 1px solid var(--border-default);
+			max-height: none;
+		}
+	}
+	@media (max-width: 640px) {
+		.graph-heading h1 {
+			font-size: 18px;
+		}
+		.toolbar {
+			padding: var(--space-2);
+		}
+		.search {
+			flex-basis: 100%;
+		}
+		.toolbar select {
+			flex: 1 1 auto;
+		}
+		.toolbar .toggle {
+			min-height: 36px;
+		}
+		.search input {
+			font-size: 16px;
+		}
+	}
+</style>

@@ -23,6 +23,8 @@ const ERROR_CODE_TRANSLATIONS = {
 	invalid_request: 'onboarding.invalidRequest',
 	identity_unavailable: 'onboarding.unavailable',
 	workspace_not_found: 'error.workspaceNotFound',
+	graph_node_not_found: 'workspaceGraph.nodeMissing',
+	invalid_graph_cursor: 'workspaceGraph.cursorExpired',
 	graph_not_ready: 'error.graphNotReady',
 	community_not_found: 'error.communityNotFound',
 	chat_session_busy: 'error.chatSessionBusy',

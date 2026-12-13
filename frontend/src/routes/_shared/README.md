@@ -38,6 +38,9 @@ This node owns browser-side helpers shared across frontend routes.
   fixed-version PaperExperiment analysis projections. It does not start analysis,
   write Findings, load Evidence maps, or expose review/curation endpoints.
 
+- `workspaceGraph.ts`
+  Workspace graph root, one-hop neighbor pages and typed node details. Source
+  links identify the parsed version; only citations include excerpts.
 - `experimentPlans.ts`
   Objective-scoped, human-authored experiment-plan drafts. Historical plans
   may retain source provenance returned by the API.

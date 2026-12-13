@@ -13,10 +13,12 @@ fixed PaperExperiment result inspection.
 - /workspaces/[id]/objectives lists Objective summaries.
 - /workspaces/[id]/objectives/[objective_id] reads Objective detail and a fixed
   experiment-analysis projection.
+- /workspaces/[id]/graph is a secondary, read-only view of papers, Objectives,
+  currently published Findings and their supporting experiments and sources.
 - /workspaces/[id]/assistant owns Conversation Agent interaction.
 
-The workspace navigation has no Graph page, Evidence Map page, Finding review
-page or legacy Objective Analysis action.
+The workspace navigation has no legacy Evidence Map, Finding review page or
+Objective Analysis action.
 
 ## Objective reads
 

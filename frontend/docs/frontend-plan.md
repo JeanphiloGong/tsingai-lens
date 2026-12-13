@@ -16,8 +16,7 @@ frontend/src/routes/_shared/api.ts。
 
 Objective 页面负责读取 Objective 和 PaperExperiment 投影。Research 执行由
 Work Item Task 负责，前端按事件流显示运行进度。页面不创建 Objective
-Analysis，不写 Finding，不读取独立来源事实资源，也不提供旧的 Graph 或
-review 页面。
+Analysis，不写 Finding，也不提供旧的 Evidence Map 或 review 页面。
 
 ## 工作空间页面
 
@@ -27,6 +26,14 @@ review 页面。
 /workspaces/{workspace_id}/objectives 展示候选和已发布 Objective 摘要。
 /workspaces/{workspace_id}/objectives/{objective_id} 展示 Objective 详情和
 固定版本 PaperExperiment 分析结果。
+
+`/workspaces/{workspace_id}/graph` 是只读图谱。首次请求同源
+`GET /api/v1/workspaces/{workspace_id}/graph`，只加载工作区根节点。
+选择节点时读取 `GET …/graph/nodes/{node_id}`，按方向和关系展开时读取
+`GET …/graph/nodes/{node_id}/neighbors`。节点类型只筛选已加载画布，
+分页游标按工作区、节点、方向和关系隔离。证据链只展示当前发布结论的
+`evidence_edge_ids` 中已加载的边。原文链接携带 `source_ref` 和
+`source_version`，不可定位的引用保留摘录和原因，不生成跳转链接。
 
 /workspaces/{workspace_id}/assistant 是 Conversation Agent 入口。它拥有
 会话、消息、Operation 和审批轨迹，Research 真值由 Research 模块维护。

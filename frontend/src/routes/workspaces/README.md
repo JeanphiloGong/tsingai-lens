@@ -14,6 +14,10 @@ result reads.
   and, when a published version exists, the fixed experiment-analysis
   projection.
 - /workspaces/{workspace_id}/assistant owns Conversation Agent interaction.
+- /workspaces/{workspace_id}/graph provides a read-only Svelte Flow view of the
+  current published evidence graph. It consumes the Workspace Graph API,
+  expands neighbors on demand, and opens node details without creating graph
+  records or modifying research facts.
 
 Objective pages are read-oriented. They render Finding projections embedded in
 the fixed analysis snapshot. They do not start an Objective analysis, write or
@@ -22,6 +26,14 @@ Research execution begins through the Research Work Item Task API and its event
 stream. PaperExperiment SourceReference values and Finding support views are
 rendered from the fixed analysis projection.
 
-The Graph route and old Objective review surfaces were removed with the retired
-backend contracts. Workspace navigation keeps the active document, Objective,
-assistant, and Work Item entry points.
+The Graph route starts at the Workspace node. Select a node to read its details.
+Double-click it or use the adjacent plus button to load one page of neighbors
+with the same direction, relationship and cursor as the detail panel. Expansion
+pans to new neighbors without changing the zoom. Drag or scroll to pan, pinch
+or use the zoom controls to change scale. Fit to view shows the overview;
+the locate control restores the selected node at 100%.
+
+Search previews visible matches locally. Use the arrows to cycle and Enter to
+select a result. Evidence-chain mode uses only the selected Finding's published
+edge IDs, even when different Findings cite the same table. This route does not
+restore the retired Evidence Map or Objective review workflows.

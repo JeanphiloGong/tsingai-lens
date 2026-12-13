@@ -25,7 +25,8 @@
 		workspace?.documents.filter((document) => document.status === 'processing').length ?? 0;
 	$: currentPath = $page.url.pathname;
 	$: isFindingRoute = Boolean($page.params.objective_id);
-	$: isObjectivesRoute = currentPath.startsWith(`/workspaces/${workspaceId}/objectives`);
+	$: compactContext = currentPath.startsWith(`/workspaces/${workspaceId}/objectives`) ||
+		currentPath === `/workspaces/${workspaceId}/graph`;
 	$: statusTone = processingDocumentCount ? 'processing' : readyDocumentCount ? 'ready' : 'pending';
 	$: statusLabel = processingDocumentCount
 		? $t('overview.currentModel.status.processing')
@@ -73,7 +74,7 @@
 	}
 </script>
 
-{#if isObjectivesRoute}
+{#if compactContext}
 	<div class="workspace-context-bar">
 		<a
 			href={resolve('/workspaces/[id]', { id: workspaceId })}
@@ -121,7 +122,7 @@
 	class:workspace-tabs--compact={isFindingRoute}
 	aria-label={$t('workspace.tabsLabel')}
 >
-	{#each [['', 'overview'], ['/documents', 'papers'], ['/objectives', 'objectives'], ['/assistant', 'assistant'], ['/settings', 'settings']] as [suffix, label] (suffix)}
+	{#each [['', 'overview'], ['/documents', 'papers'], ['/objectives', 'objectives'], ['/graph', 'graph'], ['/assistant', 'assistant'], ['/settings', 'settings']] as [suffix, label] (suffix)}
 		{@const href = `/workspaces/${workspaceId}${suffix}`}
 		{@const active = suffix ? currentPath.startsWith(href) : currentPath === href}
 		<a

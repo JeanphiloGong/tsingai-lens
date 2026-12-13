@@ -3,19 +3,21 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
 	"strings"
 	"testing"
 
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/ratelimit"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 )
 
 func TestRegistrationInputAndOrigin(t *testing.T) {
 	pool := testdb.Pool(t)
-	identity := &service.Service{Pool: pool, RegistrationEnabled: true}
+	identity := app.New(pool, auth.Config{RegistrationEnabled: true})
 	handler := Router(identity, "http://localhost:5173", false, "")
 	cases := []struct{ path, body, code string }{
 		{"/v1/email-challenges", `{"email":"invalid","purpose":"register"}`, "invalid_request"},
@@ -59,7 +61,7 @@ func TestRegistrationInputAndOrigin(t *testing.T) {
 }
 
 func TestRegistrationSwitch(t *testing.T) {
-	handler := Router(&service.Service{}, "http://localhost:5173", false, "")
+	handler := Router(app.New(nil, auth.Config{}), "http://localhost:5173", false, "")
 	for _, path := range []string{"/v1/email-challenges", "/v1/register", "/v1/password-resets"} {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
 		request.Header.Set("Origin", "http://localhost:5173")
@@ -73,7 +75,7 @@ func TestRegistrationSwitch(t *testing.T) {
 
 func TestRetryAfterErrorResponse(t *testing.T) {
 	response := httptest.NewRecorder()
-	writeError(response, fmt.Errorf("private rate detail: %w", &service.RateLimited{Seconds: 42}))
+	writeError(response, fmt.Errorf("private rate detail: %w", &ratelimit.Limited{Seconds: 42}))
 	var body ErrorResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)

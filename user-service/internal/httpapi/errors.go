@@ -8,12 +8,13 @@ import (
 	"strconv"
 
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/ratelimit"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/transport"
 )
 
 // writeError maps categories to HTTP status, without exposing diagnostic error text
 func writeError(w http.ResponseWriter, err error) {
-	err = service.ClassifyDependencyError(err)
+	err = transport.ClassifyDependencyError(err)
 	statusCode := http.StatusInternalServerError
 	errorCode := "internal_error"
 
@@ -39,13 +40,9 @@ func writeError(w http.ResponseWriter, err error) {
 		}
 	}
 
-	// detects the rate-limit response path selected above
 	if statusCode == http.StatusTooManyRequests {
-		// declares `rate` as a pointer to `service.RateLimited`, initially `nil`
-		var rate *service.RateLimited
-
+		var rate *ratelimit.Limited
 		if errors.As(err, &rate) {
-			// adds the HTTP `Retry-After` response header, telling the client how many seconds it should wait before retrying
 			w.Header().Set("Retry-After", strconv.Itoa(rate.Seconds))
 			respond(w, statusCode, ErrorResponse{
 				Code:       errorCode,

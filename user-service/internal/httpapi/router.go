@@ -3,11 +3,13 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
-	"github.com/go-chi/chi/v5"
 	"io"
 	"net"
 	"net/http"
+
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
+	"github.com/go-chi/chi/v5"
 )
 
 type OKResponse struct {
@@ -29,12 +31,12 @@ func decode(w http.ResponseWriter, r *http.Request, destination any) bool {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
-		writeError(w, service.ErrInvalid)
+		writeError(w, domain.ErrInvalid)
 		return false
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		writeError(w, service.ErrInvalid)
+		writeError(w, domain.ErrInvalid)
 		return false
 	}
 	return true
@@ -53,20 +55,20 @@ func clientIP(r *http.Request, trustedProxy string) string {
 	return host
 }
 
-func Router(s *service.Service, origin string, secure bool, trustedProxy string) http.Handler {
+func Router(modules *app.Modules, origin string, secure bool, trustedProxy string) http.Handler {
 	router := chi.NewRouter()
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			// Reject cross-origin writes including login; browser clients send Origin.
 			if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != origin {
-				writeError(w, service.ErrForbidden)
+				writeError(w, domain.ErrForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	})
-	handler := &Handler{Service: s, SecureCookie: secure, TrustedProxy: trustedProxy}
+	handler := &Handler{Modules: modules, SecureCookie: secure, TrustedProxy: trustedProxy}
 	router.Get("/ready", handler.Ready)
 	router.Post("/v1/login", handler.Login)
 	router.Post("/v1/logout", handler.Logout)

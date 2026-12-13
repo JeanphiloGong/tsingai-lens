@@ -1,54 +1,24 @@
-package service
+package user
 
 import (
 	"context"
 	"errors"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"sync"
 	"testing"
-)
 
-func TestStoredSession(t *testing.T) {
-	ctx := context.Background()
-	pool := testdb.Pool(t)
-	var err error
-	service := Service{Pool: pool}
-	if err = service.Bootstrap(ctx, "owner@example.test", "tutorial-only-password"); err != nil {
-		t.Fatal(err)
-	}
-	user, sessionToken, err := service.Login(ctx, "owner@example.test", "tutorial-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := service.Resolve(ctx, sessionToken)
-	if err != nil || got.ID != user.ID {
-		t.Fatalf("resolve: %+v %v", got, err)
-	}
-	var stored string
-	if err = pool.QueryRow(ctx, "SELECT token_hash FROM sessions").Scan(&stored); err != nil {
-		t.Fatal(err)
-	}
-	if stored == sessionToken || stored != tokenHash(sessionToken) {
-		t.Fatal("stored token must be a SHA-256 digest")
-	}
-	if err = service.Logout(ctx, sessionToken); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = service.Resolve(ctx, sessionToken); err != domain.ErrUnauthenticated {
-		t.Fatalf("logout: %v", err)
-	}
-}
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
+)
 
 func TestBootstrapRules(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
-	account := &Service{Pool: pool}
+	account := New(pool)
 	for _, input := range []struct{ email, password string }{
 		{"owner@example.test", "short"},
 		{"not-an-email", "tutorial-only-password"},
 	} {
-		if err := account.Bootstrap(ctx, input.email, input.password); !errors.Is(err, ErrInvalid) {
+		if err := account.Bootstrap(ctx, input.email, input.password); !errors.Is(err, domain.ErrInvalid) {
 			t.Fatalf("invalid bootstrap: %v", err)
 		}
 	}
@@ -75,7 +45,7 @@ func TestBootstrapRules(t *testing.T) {
 		switch {
 		case err == nil:
 			succeeded++
-		case errors.Is(err, ErrConflict):
+		case errors.Is(err, domain.ErrConflict):
 			conflicted++
 		default:
 			t.Fatalf("concurrent bootstrap: %v", err)

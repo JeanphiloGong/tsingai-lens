@@ -15,6 +15,30 @@ digests. Sessions expire after 24 hours; revoked sessions and disabled accounts
 cannot authenticate. The `lens_session` cookie is HttpOnly, SameSite=Lax and
 Secure unless local HTTP development explicitly disables Secure.
 
+## Internal modules
+
+`cmd/user-service` creates one PostgreSQL pool. `internal/app` assembles the
+modules for the HTTP and gRPC listeners in the same process. It has no business
+methods. The initialization commands only construct the module they need.
+
+| Package under `internal/` | Responsibility |
+| --- | --- |
+| `auth` | Password login, registration, password change and recovery. Owns the transaction that consumes a valid email proof together with the account change. |
+| `challenge` | Issue and verify purpose-bound codes, including delivery state, expiry and wrong attempts. |
+| `session` | Issue, resolve and revoke sessions. Recheck the session after acquiring the account lock for sensitive writes. |
+| `user` | Bootstrap the first account, list accounts and change their active status. |
+| `access` | Initialize the first administrator, evaluate permissions, manage groups and memberships, and audit administrative writes. |
+
+`domain` holds shared rules and error codes. `credential`, `mail` and `ratelimit`
+own hashing, SMTP and persistent limits. `store.InTx` supplies one set of sqlc
+queries to every participant in a transaction. `httpapi` and `rpc` share
+dependency error classification in `transport` and own their wire formats.
+
+Login attempts count even if password verification fails. Invalid email proofs
+commit verification counters without changing an account. Database errors roll
+back the transaction, including session revocation if the audit of a user
+deactivation fails. See the [data model](docs/data-model.md) for persistence rules.
+
 ## Generate and build
 
 Run from `user-service/` with the Go version declared in `go.mod`:
@@ -125,7 +149,7 @@ mounts, the user-service image, explicit migrations, backups and CI/CD setup.
 
 ## V4 mTLS and Lens integration
 
-The HTTP and gRPC listeners share one Service and PostgreSQL pool. Set
+The gRPC listener uses the same session and access modules as HTTP. Set
 `RPC_ADDR`, `RPC_CERT`, `RPC_KEY` and `RPC_CA` before starting the server.
 The certificate and matching key identify this service; the CA pool verifies
 client certificates. TLS 1.3 and a trusted client certificate are required.
@@ -190,9 +214,9 @@ there is no administrator account-creation or password-reset endpoint.
 
 Migration 00003 seeds four groups and six permission codes; 00004 adds catalog
 metadata and structured audit details while preserving existing associations.
-Migration 00006 adds the SFT review and export permissions and grants them to
-the publisher group.
-The admin group initially grants only `users.manage`. Scientific read,
+Migration 00005 adds `models.manage` to the admin group independently of
+`users.manage`. Migration 00006 grants the SFT review and export permissions to
+the publisher group. Scientific read,
 annotation and publication codes are registered for subsequent capabilities;
 their business entrypoints are outside V6. Registering a code does not add an
 automatic enforcement rule.

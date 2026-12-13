@@ -4,23 +4,25 @@ import (
 	"context"
 	"errors"
 
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/access"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
 	pb "github.com/JeanphiloGong/tsingai-lens/user-service/internal/gen/userv1"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/session"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/transport"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// declares `Server`, the struct ype whose `Resolve` method appears below
 type Server struct {
 	pb.UnimplementedIdentityServer
-	Service *service.Service
+	Sessions *session.Service
+	Access   *access.Service
 }
 
 // declares a helper that takes an `error` and returns an `error` suitable for the RPC response
 func rpcError(err error) error {
 	// replaces `err` with the result of classifying the original error before the helper inspects it
-	err = service.ClassifyDependencyError(err)
+	err = transport.ClassifyDependencyError(err)
 
 	// declares a local pointer to a `domain.Error`, initially `nil`
 	var businessError *domain.Error
@@ -38,12 +40,8 @@ func rpcError(err error) error {
 	return status.Error(codes.Internal, "internal_error")
 }
 
-// declares `Resolve` as a method on `*Server`;
 func (s *Server) Resolve(ctx context.Context, request *pb.ResolveRequest) (*pb.ResolveReply, error) {
-	// asks the Service to resolve the session from the request
-	user, err := s.Service.Resolve(ctx, request.SessionToken)
-
-	// checks whether the service reported a filure
+	user, err := s.Sessions.Resolve(ctx, request.SessionToken)
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -56,11 +54,11 @@ func (s *Server) Resolve(ctx context.Context, request *pb.ResolveRequest) (*pb.R
 }
 
 func (s *Server) Check(ctx context.Context, request *pb.CheckRequest) (*pb.CheckReply, error) {
-	user, err := s.Service.Resolve(ctx, request.SessionToken)
+	user, err := s.Sessions.Resolve(ctx, request.SessionToken)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	allowed, err := s.Service.Check(ctx, user.ID, request.PermissionCode)
+	allowed, err := s.Access.Check(ctx, user.ID, request.PermissionCode)
 	if err != nil {
 		return nil, rpcError(err)
 	}

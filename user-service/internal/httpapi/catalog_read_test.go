@@ -3,13 +3,14 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 )
 
 // This synthetic fixture is confined to TEST_USER_DATABASE_URL.
@@ -17,11 +18,11 @@ func TestCatalogReadCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	identity := &service.Service{Pool: pool}
-	if err = identity.Bootstrap(ctx, "reader@example.test", "tutorial-only-password"); err != nil {
+	identity := app.New(pool, auth.Config{})
+	if err = identity.Users.Bootstrap(ctx, "reader@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
 	}
-	_, token, err := identity.Login(ctx, "reader@example.test", "tutorial-only-password")
+	_, token, err := identity.Auth.LoginWithPassword(ctx, "reader@example.test", "tutorial-only-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestCatalogReadCheckpoint(t *testing.T) {
 	if response := get("/v1/admin/groups"); response.Code != 403 {
 		t.Fatal(response.Code, response.Body)
 	}
-	if err = identity.InitializeAdmin(ctx, "reader@example.test"); err != nil {
+	if err = identity.Access.InitializeAdmin(ctx, "reader@example.test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/v1/admin/users", "/v1/admin/groups", "/v1/admin/permissions"} {

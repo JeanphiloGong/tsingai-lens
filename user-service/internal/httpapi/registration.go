@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"net/http"
+
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/challenge"
 )
 
 type SendEmailCodeRequest struct {
@@ -30,13 +32,12 @@ type ResetPasswordRequest struct {
 	Password         string `json:"password"`
 }
 
-// declares the handler method that coordinates the request
 func (h *Handler) SendEmailCode(w http.ResponseWriter, r *http.Request) {
 	var input SendEmailCodeRequest
 	if !decode(w, r, &input) {
 		return
 	}
-	challengeID, err := h.Service.IssueEmailChallenge(r.Context(), input.Email, input.Purpose, clientIP(r, h.TrustedProxy))
+	challengeID, err := h.Auth.IssueEmailChallenge(r.Context(), input.Email, input.Purpose, clientIP(r, h.TrustedProxy))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -44,13 +45,13 @@ func (h *Handler) SendEmailCode(w http.ResponseWriter, r *http.Request) {
 	respond(w, 202, EmailChallengeResponse{ChallengeID: challengeID, ExpiresIn: 600, RetryAfter: 60})
 }
 
-// declares the handler that handles one registration request
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var input RegisterRequest
 	if !decode(w, r, &input) {
 		return
 	}
-	user, err := h.Service.CompleteEmailChallenge(r.Context(), input.ChallengeID, input.Email, "register", input.VerificationCode, input.Password, input.DisplayName, clientIP(r, h.TrustedProxy))
+	proof := challenge.Proof{ID: input.ChallengeID, Email: input.Email, Code: input.VerificationCode, ClientIP: clientIP(r, h.TrustedProxy)}
+	user, err := h.Auth.Register(r.Context(), proof, input.Password, input.DisplayName)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -67,7 +68,8 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	_, err := h.Service.CompleteEmailChallenge(r.Context(), input.ChallengeID, input.Email, "password_reset", input.VerificationCode, input.Password, "", clientIP(r, h.TrustedProxy))
+	proof := challenge.Proof{ID: input.ChallengeID, Email: input.Email, Code: input.VerificationCode, ClientIP: clientIP(r, h.TrustedProxy)}
+	err := h.Auth.ResetPassword(r.Context(), proof, input.Password)
 	if err != nil {
 		writeError(w, err)
 		return

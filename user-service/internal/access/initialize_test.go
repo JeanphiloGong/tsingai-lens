@@ -1,38 +1,40 @@
-package service
+package access_test
 
 import (
 	"context"
 	"errors"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"sync"
 	"testing"
 
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"github.com/jackc/pgx/v5"
 )
 
 func TestInitializeAdmin(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
-	identity := &Service{Pool: pool}
-	if err := identity.Bootstrap(ctx, "initial@example.test", "tutorial-only-password"); err != nil {
+	identity := app.New(pool, auth.Config{})
+	if err := identity.Users.Bootstrap(ctx, "initial@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
 	}
-	user, _, err := identity.Login(ctx, "initial@example.test", "tutorial-only-password")
+	user, _, err := identity.Auth.LoginWithPassword(ctx, "initial@example.test", "tutorial-only-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codes, err := identity.Permissions(ctx, user.ID)
+	codes, err := identity.Access.Permissions(ctx, user.ID)
 	if err != nil || len(codes) != 0 {
 		t.Fatal("bootstrap display name must not grant privileges", codes, err)
 	}
-	if err := identity.InitializeAdmin(ctx, "missing@example.test"); !errors.Is(err, pgx.ErrNoRows) {
+	if err := identity.Access.InitializeAdmin(ctx, "missing@example.test"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("missing user initialized", err)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE users SET active=false WHERE user_id=$1", user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := identity.InitializeAdmin(ctx, user.Email); !errors.Is(err, ErrInvalid) {
+	if err := identity.Access.InitializeAdmin(ctx, user.Email); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatal("disabled user initialized", err)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE users SET active=true WHERE user_id=$1", user.ID); err != nil {
@@ -47,7 +49,7 @@ CREATE TRIGGER reject_initial_audit BEFORE INSERT ON auth_audit FOR EACH ROW EXE
 			t.Error(err)
 		}
 	})
-	if err := identity.InitializeAdmin(ctx, user.Email); err == nil {
+	if err := identity.Access.InitializeAdmin(ctx, user.Email); err == nil {
 		t.Fatal("initialization ignored failed audit")
 	}
 	var memberships, audits int
@@ -69,7 +71,7 @@ CREATE TRIGGER reject_initial_audit BEFORE INSERT ON auth_audit FOR EACH ROW EXE
 		go func() {
 			defer workers.Done()
 			<-start
-			results <- identity.InitializeAdmin(ctx, " INITIAL@example.test ")
+			results <- identity.Access.InitializeAdmin(ctx, " INITIAL@example.test ")
 		}()
 	}
 	close(start)
@@ -80,7 +82,7 @@ CREATE TRIGGER reject_initial_audit BEFORE INSERT ON auth_audit FOR EACH ROW EXE
 		switch {
 		case err == nil:
 			success++
-		case errors.Is(err, ErrConflict):
+		case errors.Is(err, domain.ErrConflict):
 			conflict++
 		default:
 			t.Fatal(err)
@@ -92,11 +94,11 @@ CREATE TRIGGER reject_initial_audit BEFORE INSERT ON auth_audit FOR EACH ROW EXE
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM auth_audit WHERE actor_id=$1 AND target_id=$1 AND target_type='user' AND action='initialize_admin' AND details='{}'::jsonb", user.ID).Scan(&audits); err != nil || audits != 1 {
 		t.Fatal("expected exactly one administrator initialization audit", audits, err)
 	}
-	allowed, err := identity.Check(ctx, user.ID, "users.manage")
+	allowed, err := identity.Access.Check(ctx, user.ID, "users.manage")
 	if err != nil || !allowed {
 		t.Fatal("initialized user cannot manage", allowed, err)
 	}
-	if _, err := identity.Resolve(ctx, "invalid-session"); !errors.Is(err, domain.ErrUnauthenticated) {
+	if _, err := identity.Sessions.Resolve(ctx, "invalid-session"); !errors.Is(err, domain.ErrUnauthenticated) {
 		t.Fatal("initialization bypassed session authentication", err)
 	}
 }

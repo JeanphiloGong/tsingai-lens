@@ -2,34 +2,35 @@ package httpapi
 
 import (
 	"context"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 )
 
 func TestStaffCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	identity := &service.Service{Pool: pool}
-	if err = identity.Bootstrap(ctx, "operator@example.test", "tutorial-only-password"); err != nil {
+	identity := app.New(pool, auth.Config{})
+	if err = identity.Users.Bootstrap(ctx, "operator@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
 	}
-	if err = identity.InitializeAdmin(ctx, "operator@example.test"); err != nil {
+	if err = identity.Access.InitializeAdmin(ctx, "operator@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	admin, adminToken, err := identity.Login(ctx, "operator@example.test", "tutorial-only-password")
+	admin, adminToken, err := identity.Auth.LoginWithPassword(ctx, "operator@example.test", "tutorial-only-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `INSERT INTO users(user_id,email,password_hash) SELECT 'staff','staff@example.test',password_hash FROM users WHERE user_id=$1`, admin.ID); err != nil {
 		t.Fatal(err)
 	}
-	staff, staffToken, err := identity.Login(ctx, "staff@example.test", "tutorial-only-password")
+	staff, staffToken, err := identity.Auth.LoginWithPassword(ctx, "staff@example.test", "tutorial-only-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,19 +53,19 @@ func TestStaffCheckpoint(t *testing.T) {
 		call("PUT", path+"/groups/annotator", "", 200)
 	}
 	call("GET", path+"/groups", "", 200)
-	allowed, err := identity.Check(ctx, staff.ID, "annotation.annotate")
+	allowed, err := identity.Access.Check(ctx, staff.ID, "annotation.annotate")
 	if err != nil || !allowed {
 		t.Fatal(allowed, err)
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		call("DELETE", path+"/groups/annotator", "", 200)
 	}
-	allowed, err = identity.Check(ctx, staff.ID, "annotation.annotate")
+	allowed, err = identity.Access.Check(ctx, staff.ID, "annotation.annotate")
 	if err != nil || allowed {
 		t.Fatal(allowed, err)
 	}
 	call("PATCH", path+"/status", `{"active":false}`, 200)
-	if _, err = identity.Resolve(ctx, staffToken); err == nil {
+	if _, err = identity.Sessions.Resolve(ctx, staffToken); err == nil {
 		t.Fatal("disabled session survived")
 	}
 	call("PATCH", "/v1/admin/users/"+admin.ID+"/status", `{"active":false}`, 409)

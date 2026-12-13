@@ -2,42 +2,43 @@ package httpapi
 
 import (
 	"context"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 )
 
 func TestChangePassword(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	userService := &service.Service{Pool: pool}
+	modules := app.New(pool, auth.Config{})
 	password := "tutorial-only-password"
-	if err = userService.Bootstrap(ctx, "owner@example.test", password); err != nil {
+	if err = modules.Users.Bootstrap(ctx, "owner@example.test", password); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, "INSERT INTO users(user_id,email,password_hash) SELECT 'other','other@example.test',password_hash FROM users"); err != nil {
 		t.Fatal(err)
 	}
-	_, firstToken, err := userService.Login(ctx, "owner@example.test", password)
+	_, firstToken, err := modules.Auth.LoginWithPassword(ctx, "owner@example.test", password, "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, secondToken, err := userService.Login(ctx, "owner@example.test", password)
+	_, secondToken, err := modules.Auth.LoginWithPassword(ctx, "owner@example.test", password, "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, otherToken, err := userService.Login(ctx, "other@example.test", password)
+	_, otherToken, err := modules.Auth.LoginWithPassword(ctx, "other@example.test", password, "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := Router(userService, "http://localhost:5173", false, "")
+	handler := Router(modules, "http://localhost:5173", false, "")
 	call := func(body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest("POST", "/v1/me/password", strings.NewReader(body))
 		request.Header.Set("Origin", "http://localhost:5173")
@@ -60,7 +61,7 @@ func TestChangePassword(t *testing.T) {
 	if wrong.Code != 401 || strings.TrimSpace(wrong.Body.String()) != `{"code":"authentication_required"}` {
 		t.Fatal(wrong.Code, wrong.Body)
 	}
-	if _, err = userService.Resolve(ctx, firstToken); err != nil {
+	if _, err = modules.Sessions.Resolve(ctx, firstToken); err != nil {
 		t.Fatal("rejected request revoked session", err)
 	}
 	changed := call(`{"old_password":"tutorial-only-password","password":"changed-tutorial-password"}`)
@@ -68,18 +69,18 @@ func TestChangePassword(t *testing.T) {
 		t.Fatal(changed.Code, changed.Body, changed.Header())
 	}
 	for _, sessionToken := range []string{firstToken, secondToken} {
-		if _, err = userService.Resolve(ctx, sessionToken); err != domain.ErrUnauthenticated {
+		if _, err = modules.Sessions.Resolve(ctx, sessionToken); err != domain.ErrUnauthenticated {
 			t.Fatal("old session survived", err)
 		}
 	}
-	if _, _, err = userService.Login(ctx, "owner@example.test", password); err != domain.ErrUnauthenticated {
+	if _, _, err = modules.Auth.LoginWithPassword(ctx, "owner@example.test", password, "test-client"); err != domain.ErrUnauthenticated {
 		t.Fatal("old password accepted", err)
 	}
-	_, freshToken, err := userService.Login(ctx, "owner@example.test", "changed-tutorial-password")
+	_, freshToken, err := modules.Auth.LoginWithPassword(ctx, "owner@example.test", "changed-tutorial-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = userService.Resolve(ctx, otherToken); err != nil {
+	if _, err = modules.Sessions.Resolve(ctx, otherToken); err != nil {
 		t.Fatal("another account changed", err)
 	}
 	// Two callers with the same old session cannot both overwrite the password.
@@ -89,7 +90,7 @@ func TestChangePassword(t *testing.T) {
 		callers.Add(1)
 		go func() {
 			defer callers.Done()
-			results <- userService.ChangePassword(ctx, freshToken, "changed-tutorial-password", "second-tutorial-password")
+			results <- modules.Auth.ChangePassword(ctx, freshToken, "changed-tutorial-password", "second-tutorial-password")
 		}()
 	}
 	callers.Wait()

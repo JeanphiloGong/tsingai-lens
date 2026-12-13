@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -24,9 +25,9 @@ func TestErrorContract(t *testing.T) {
 		code   string
 	}{
 		{"wrapped authentication", fmt.Errorf("private context: %w", domain.ErrUnauthenticated), 401, "authentication_required"},
-		{"wrapped forbidden", fmt.Errorf("private context: %w", service.ErrForbidden), 403, "permission_denied"},
-		{"wrapped invalid", fmt.Errorf("private context: %w", service.ErrInvalid), 422, "invalid_request"},
-		{"wrapped conflict", fmt.Errorf("private context: %w", service.ErrConflict), 409, "operation_conflict"},
+		{"wrapped forbidden", fmt.Errorf("private context: %w", domain.ErrForbidden), 403, "permission_denied"},
+		{"wrapped invalid", fmt.Errorf("private context: %w", domain.ErrInvalid), 422, "invalid_request"},
+		{"wrapped conflict", fmt.Errorf("private context: %w", domain.ErrConflict), 409, "operation_conflict"},
 		{"new conflict code", fmt.Errorf("private context: %w", &domain.Error{Kind: domain.Conflict, Code: "another_conflict"}), 409, "another_conflict"},
 		{"unknown category", &domain.Error{Kind: domain.Kind("future"), Code: "must_not_leak"}, 500, "internal_error"},
 		{"unexpected", errors.New("private credentials or diagnostic"), 500, "internal_error"},
@@ -51,8 +52,8 @@ func TestDatabaseErrorResponses(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	s := &service.Service{Pool: pool}
-	if err = s.Bootstrap(ctx, "error-test@example.test", "tutorial-only-password"); err != nil {
+	s := app.New(pool, auth.Config{})
+	if err = s.Users.Bootstrap(ctx, "error-test@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
 	}
 	// An unexpected database failure during login must roll back session creation.
@@ -89,7 +90,7 @@ func TestDatabaseErrorResponses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer refused.Close()
-	unavailableService := &service.Service{Pool: refused}
+	unavailableService := app.New(refused, auth.Config{})
 	request = httptest.NewRequest("GET", "/v1/me", nil)
 	request.Header.Set("Cookie", "lens_session=synthetic-token")
 	response = httptest.NewRecorder()

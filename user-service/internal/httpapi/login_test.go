@@ -3,25 +3,27 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 )
 
 func TestLoginLifecycle(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	s := &service.Service{Pool: pool}
+	s := app.New(pool, auth.Config{})
 	password := "tutorial-only-password"
-	if err = s.Bootstrap(ctx, "owner@example.test", password); err != nil {
+	if err = s.Users.Bootstrap(ctx, "owner@example.test", password); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Bootstrap(ctx, "other@example.test", password); err != service.ErrConflict {
+	if err = s.Users.Bootstrap(ctx, "other@example.test", password); err != domain.ErrConflict {
 		t.Fatalf("second bootstrap: %v", err)
 	}
 	handler := Router(s, "http://localhost:5173", false, "")
@@ -73,7 +75,7 @@ func TestLoginLifecycle(t *testing.T) {
 	if call("GET", "/v1/me", "", cookieHeader).Code != 401 {
 		t.Fatal("revoked session allowed")
 	}
-	_, sessionToken, err := s.Login(ctx, "owner@example.test", password)
+	_, sessionToken, err := s.Auth.LoginWithPassword(ctx, "owner@example.test", password, "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,7 @@ func TestLoginLifecycle(t *testing.T) {
 	if call("GET", "/v1/me", "", CookieName+"="+sessionToken).Code != 401 {
 		t.Fatal("expired session allowed")
 	}
-	_, sessionToken, err = s.Login(ctx, "owner@example.test", password)
+	_, sessionToken, err = s.Auth.LoginWithPassword(ctx, "owner@example.test", password, "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +102,8 @@ func TestLoginLifecycle(t *testing.T) {
 
 func TestOriginAndSessionBoundaries(t *testing.T) {
 	pool := testdb.Pool(t)
-	account := &service.Service{Pool: pool}
-	if err := account.Bootstrap(context.Background(), "owner@example.test", "tutorial-only-password"); err != nil {
+	account := app.New(pool, auth.Config{})
+	if err := account.Users.Bootstrap(context.Background(), "owner@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
 	}
 	handler := Router(account, "https://lens.example.test", true, "")

@@ -2,13 +2,14 @@ package httpapi
 
 import (
 	"context"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -37,7 +38,7 @@ func TestTrustedProxy(t *testing.T) {
 func TestReadiness(t *testing.T) {
 	pool := testdb.Pool(t)
 	response := httptest.NewRecorder()
-	Router(&service.Service{Pool: pool}, "https://lens.example.test", true, "").ServeHTTP(
+	Router(app.New(pool, auth.Config{}), "https://lens.example.test", true, "").ServeHTTP(
 		response, httptest.NewRequest("GET", "/ready", nil),
 	)
 	if response.Code != 200 || strings.TrimSpace(response.Body.String()) != `{"ok":true}` {
@@ -61,7 +62,7 @@ func TestReadinessUnavailable(t *testing.T) {
 	}
 	defer pool.Close()
 	response := httptest.NewRecorder()
-	Router(&service.Service{Pool: pool}, "https://lens.example.test", true, "").ServeHTTP(
+	Router(app.New(pool, auth.Config{}), "https://lens.example.test", true, "").ServeHTTP(
 		response, httptest.NewRequest("GET", "/ready", nil),
 	)
 	if response.Code != 503 || strings.TrimSpace(response.Body.String()) != `{"code":"identity_unavailable"}` {

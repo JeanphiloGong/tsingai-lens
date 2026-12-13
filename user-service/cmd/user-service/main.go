@@ -1,13 +1,10 @@
-// starts a user-service process in one of two modes
-// 1.Bootstram mode: if the sole command-line argument is `bootstrap`, it initializes the service using bootstrap credentials and then exits
-// 2.HTTP mode: otherwise, it configures and starts and HTTP server, waits for a termination signal or a server-start failure, and attempts a timed shoudown
+// Command user-service initializes accounts or serves HTTP and mTLS gRPC.
 package main
 
 import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	pb "github.com/JeanphiloGong/tsingai-lens/user-service/internal/gen/userv1"
 	"log"
 	"net"
 	"net/http"
@@ -16,10 +13,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/access"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/db"
+	pb "github.com/JeanphiloGong/tsingai-lens/user-service/internal/gen/userv1"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/httpapi"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/mail"
 	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/rpc"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/user"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -53,34 +55,33 @@ func main() {
 		log.Fatal("database unavailable")
 	}
 
-	// constructs the service value used by both modes and gives it the pool created above
-	userService := &service.Service{Pool: pool}
-
-	// selects bootstrap mode only when there is exactly one argument after the executable name and that argument is `"bootstrap`
+	// Neither initialization command needs SMTP or listener credentials.
 	if len(os.Args) == 2 && os.Args[1] == "bootstrap" {
-		if err = userService.Bootstrap(ctx, required("BOOTSTRAP_EMAIL"), required("BOOTSTRAP_PASSWORD")); err != nil {
+		if err = user.New(pool).Bootstrap(ctx, required("BOOTSTRAP_EMAIL"), required("BOOTSTRAP_PASSWORD")); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
 
 	if len(os.Args) == 2 && os.Args[1] == "grant-initial-admin" {
-		if err = userService.InitializeAdmin(ctx, required("BOOTSTRAP_EMAIL")); err != nil {
+		if err = access.New(pool).InitializeAdmin(ctx, required("BOOTSTRAP_EMAIL")); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
+
+	var cfg auth.Config
 	if os.Getenv("REGISTRATION_ENABLED") == "true" {
-		userService.RegistrationEnabled = true
-		userService.ChallengeSecret = required("CHALLENGE_SECRET")
-		if len(userService.ChallengeSecret) < 32 {
+		cfg.RegistrationEnabled = true
+		cfg.ChallengeSecret = required("CHALLENGE_SECRET")
+		if len(cfg.ChallengeSecret) < 32 {
 			log.Fatal("CHALLENGE_SECRET needs at least 32 bytes")
 		}
 		smtpTLSMode := os.Getenv("SMTP_TLS_MODE")
 		if smtpTLSMode == "" {
 			smtpTLSMode = "starttls"
 		}
-		userService.SMTP = service.SMTPSettings{
+		cfg.SMTP = mail.SMTPSettings{
 			Address:  required("SMTP_ADDR"),
 			From:     required("SMTP_FROM"),
 			Username: os.Getenv("SMTP_USER"),
@@ -95,6 +96,8 @@ func main() {
 			log.Fatal("initialize administrator before enabling registration")
 		}
 	}
+
+	modules := app.New(pool, cfg)
 
 	// loads the certificate and matching private key that the gRPC server will present during TLS handshakes
 	serverCert, err := tls.LoadX509KeyPair(required("RPC_CERT"), required("RPC_KEY"))
@@ -136,8 +139,7 @@ func main() {
 			ClientAuth: tls.RequireAndVerifyClientCert,
 		})),
 	)
-	// registers an identity-service implementation with the newly created gRPC server
-	pb.RegisterIdentityServer(rpcServer, &rpc.Server{Service: userService})
+	pb.RegisterIdentityServer(rpcServer, &rpc.Server{Sessions: modules.Sessions, Access: modules.Access})
 
 	// opens the network endpoint on which the gRPC server will accept connections
 	listener, err := net.Listen("tcp", required("RPC_ADDR"))
@@ -161,7 +163,7 @@ func main() {
 	// constructs the HTTP server used when bootstrap mode was not selected.
 	server := &http.Server{
 		Addr:              required("HTTP_ADDR"),
-		Handler:           httpapi.Router(userService, required("BROWSER_ORIGIN"), os.Getenv("COOKIE_SECURE") != "false", os.Getenv("TRUSTED_PROXY_IP")),
+		Handler:           httpapi.Router(modules, required("BROWSER_ORIGIN"), os.Getenv("COOKIE_SECURE") != "false", os.Getenv("TRUSTED_PROXY_IP")),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

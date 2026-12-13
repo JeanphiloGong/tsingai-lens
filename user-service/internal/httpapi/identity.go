@@ -50,11 +50,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if err := h.Service.LimitLogin(r.Context(), input.Email, clientIP(r, h.TrustedProxy)); err != nil {
-		writeError(w, err)
-		return
-	}
-	user, sessionToken, err := h.Service.Login(r.Context(), input.Email, input.Password)
+	user, sessionToken, err := h.Auth.LoginWithPassword(r.Context(), input.Email, input.Password, clientIP(r, h.TrustedProxy))
 	if errors.Is(err, domain.ErrUnauthenticated) {
 		respond(w, http.StatusUnauthorized, ErrorResponse{Code: "invalid_credentials"})
 		return
@@ -73,7 +69,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	if err := h.Service.Logout(r.Context(), readSessionToken(r)); err != nil {
+	if err := h.Sessions.Logout(r.Context(), readSessionToken(r)); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -81,9 +77,8 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, OKResponse{OK: true})
 }
 
-// declares a method of Handler that gets the current user's info
 func (h *Handler) CurrentUser(w http.ResponseWriter, r *http.Request) {
-	user, err := h.Service.Resolve(r.Context(), readSessionToken(r))
+	user, err := h.Sessions.Resolve(r.Context(), readSessionToken(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -101,7 +96,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if err := h.Service.ChangePassword(
+	if err := h.Auth.ChangePassword(
 		r.Context(),
 		readSessionToken(r),
 		input.OldPassword,

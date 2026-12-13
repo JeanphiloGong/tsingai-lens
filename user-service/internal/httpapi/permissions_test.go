@@ -4,20 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/domain"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type managementFixture struct {
-	service                                *service.Service
+	modules                                *app.Modules
 	pool                                   *pgxpool.Pool
 	handler                                http.Handler
 	adminID, adminToken, userID, userToken string
@@ -28,14 +30,14 @@ func newManagementFixture(t *testing.T) *managementFixture {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	users := &service.Service{Pool: pool}
-	if err = users.Bootstrap(ctx, "admin@example.test", "tutorial-only-password"); err != nil {
+	modules := app.New(pool, auth.Config{})
+	if err = modules.Users.Bootstrap(ctx, "admin@example.test", "tutorial-only-password"); err != nil {
 		t.Fatal(err)
 	}
-	if err = users.InitializeAdmin(ctx, "admin@example.test"); err != nil {
+	if err = modules.Access.InitializeAdmin(ctx, "admin@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	admin, adminToken, err := users.Login(ctx, "admin@example.test", "tutorial-only-password")
+	admin, adminToken, err := modules.Auth.LoginWithPassword(ctx, "admin@example.test", "tutorial-only-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +46,11 @@ func newManagementFixture(t *testing.T) *managementFixture {
  SELECT 'ordinary','ordinary@example.test',password_hash,now() FROM users WHERE user_id=$1`, admin.ID); err != nil {
 		t.Fatal(err)
 	}
-	user, userToken, err := users.Login(ctx, "ordinary@example.test", "tutorial-only-password")
+	user, userToken, err := modules.Auth.LoginWithPassword(ctx, "ordinary@example.test", "tutorial-only-password", "test-client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &managementFixture{users, pool, Router(users, "http://localhost:5173", false, ""), admin.ID, adminToken, user.ID, userToken}
+	return &managementFixture{modules, pool, Router(modules, "http://localhost:5173", false, ""), admin.ID, adminToken, user.ID, userToken}
 }
 func (f *managementFixture) call(method, path, body, token string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -97,7 +99,7 @@ func TestManagementContract(t *testing.T) {
 	userPath := "/v1/admin/users/" + f.userID
 	for _, body := range []string{`{}`, `{"active":null}`, `{"active":false,"password":"another-password"}`} {
 		expectManagement(t, f, "PATCH", userPath+"/status", body, 422)
-		if _, err := f.service.Resolve(ctx, f.userToken); err != nil {
+		if _, err := f.modules.Sessions.Resolve(ctx, f.userToken); err != nil {
 			t.Fatal("invalid input revoked session", err)
 		}
 	}
@@ -119,7 +121,7 @@ func TestManagementContract(t *testing.T) {
 		expectManagement(t, f, "PUT", "/v1/admin/groups/curators/permissions/project.read", "", 200)
 		expectManagement(t, f, "PUT", userPath+"/groups/curators", "", 200)
 	}
-	allowed, err := f.service.Check(ctx, f.userID, "project.read")
+	allowed, err := f.modules.Access.Check(ctx, f.userID, "project.read")
 	if err != nil || !allowed {
 		t.Fatal("grant not effective", allowed, err)
 	}
@@ -136,7 +138,7 @@ func TestManagementContract(t *testing.T) {
 	for n := 0; n < 2; n++ {
 		expectManagement(t, f, "DELETE", userPath+"/groups/curators", "", 200)
 	}
-	allowed, err = f.service.Check(ctx, f.userID, "project.read")
+	allowed, err = f.modules.Access.Check(ctx, f.userID, "project.read")
 	if err != nil || allowed {
 		t.Fatal("revocation cached", allowed, err)
 	}
@@ -146,11 +148,11 @@ func TestManagementContract(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `"active":false`) {
 		t.Fatal(response.Body)
 	}
-	if _, err = f.service.Resolve(ctx, f.userToken); err == nil {
+	if _, err = f.modules.Sessions.Resolve(ctx, f.userToken); err == nil {
 		t.Fatal("disabled session accepted")
 	}
 	expectManagement(t, f, "PATCH", userPath+"/status", `{"active":true}`, 200)
-	if _, err = f.service.Resolve(ctx, f.userToken); err == nil {
+	if _, err = f.modules.Sessions.Resolve(ctx, f.userToken); err == nil {
 		t.Fatal("re-enable restored session")
 	}
 	if got := f.call("POST", "/v1/admin/commands", `{"action":"create"}`, f.adminToken); got.Code == 200 {
@@ -171,7 +173,7 @@ func TestManagementRollbackAndConcurrency(t *testing.T) {
 	}
 	defer f.pool.Exec(ctx, `DROP TRIGGER IF EXISTS reject_management_audit ON auth_audit;DROP FUNCTION IF EXISTS reject_management_audit();`)
 	expectManagement(t, f, "PATCH", "/v1/admin/users/"+f.userID+"/status", `{"active":false}`, 500)
-	if _, err = f.service.Resolve(ctx, f.userToken); err != nil {
+	if _, err = f.modules.Sessions.Resolve(ctx, f.userToken); err != nil {
 		t.Fatal("audit failure leaked session revocation", err)
 	}
 	expectManagement(t, f, "POST", "/v1/admin/groups", `{"code":"rolled_back","name":"Rollback"}`, 500)
@@ -247,12 +249,12 @@ WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR
 	}
 	changed := make(chan error, 1)
 	go func() {
-		changed <- f.service.ChangePassword(ctx, f.adminToken, "tutorial-only-password", "replacement-password")
+		changed <- f.modules.Auth.ChangePassword(ctx, f.adminToken, "tutorial-only-password", "replacement-password")
 	}()
 	waitForBlocked(1)
 	written := make(chan error, 1)
 	go func() {
-		_, err := f.service.CreateGroup(ctx, f.adminToken, "stale_actor", "Stale actor", "")
+		_, err := f.modules.Access.CreateGroup(ctx, f.adminToken, "stale_actor", "Stale actor", "")
 		written <- err
 	}()
 	waitForBlocked(2)

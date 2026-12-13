@@ -2,20 +2,21 @@ package httpapi
 
 import (
 	"context"
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/service"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/app"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/auth"
+	"github.com/JeanphiloGong/tsingai-lens/user-service/internal/testdb"
 )
 
 func TestDecodeSingleJSON(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	var err error
-	account := &service.Service{Pool: pool}
-	if err = account.Bootstrap(ctx, "review@example.test", "review-only-password"); err != nil {
+	account := app.New(pool, auth.Config{})
+	if err = account.Users.Bootstrap(ctx, "review@example.test", "review-only-password"); err != nil {
 		t.Fatal(err)
 	}
 	handler := Router(account, "http://review.test", false, "")

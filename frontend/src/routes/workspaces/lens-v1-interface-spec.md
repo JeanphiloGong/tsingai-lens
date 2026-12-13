@@ -20,6 +20,26 @@ fixed PaperExperiment result inspection.
 The workspace navigation has no legacy Evidence Map, Finding review page or
 Objective Analysis action.
 
+## Reading the workspace graph
+
+A researcher comparing two porosity measurements can reach the same table
+through a paper section and through the measurements behind a published
+Finding. The table has one node, but each citation keeps its own excerpt.
+The [Workspace Graph API](../../../../backend/docs/specs/api.md#workspace-graph)
+owns the directed edges, published evidence and source versions.
+
+- Neighbor previews identify places to explore. Only returned edges connect
+  nodes, even when the reader follows a citation backwards. A paper's direct
+  paragraph must not appear to belong to an unrelated section.
+- Collapsing a branch changes the view, not the evidence. Keep the table
+  visible while another open path reaches it. Previewing a search match or
+  hovering a node must not read details or change the selected Finding.
+- Keep the reader's anchor and scale when paging. Keyboard and touch actions
+  must work without hover or waiting for an animation to finish.
+- A reading position is not an authorization grant. Recheck the workspace and
+  its graph on return, discard an obsolete selection, and clear the view if
+  access is denied. Keep unavailable excerpts without offering a source link.
+
 ## Objective reads
 
 The Objective list reads the paginated Objective list endpoint. Each row shows
@@ -56,4 +76,4 @@ context.
 - Document preparation progress comes from persisted Document Preparation state.
 
 The browser contract remains same-origin and is implemented through the shared
-request helpers in frontend/src/routes/_shared.
+request helpers in `frontend/src/routes/_shared`.

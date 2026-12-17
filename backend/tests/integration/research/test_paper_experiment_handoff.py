@@ -26,6 +26,7 @@ def paper_experiment_work_item(postgres_session_factory):
                     updated_at=now,
                 )
             )
+            await db.flush()
             db.add(
                 WorkItemORM(
                     work_item_id="evidence-item",
@@ -47,7 +48,9 @@ def paper_experiment_work_item(postgres_session_factory):
     return postgres_session_factory
 
 
-def test_completed_experiment_task_commits_work_item_revision(paper_experiment_work_item):
+def test_completed_experiment_task_commits_work_item_revision(
+    paper_experiment_work_item,
+):
     async def check() -> None:
         task_repository = AgentTaskRepository()
         work_items = WorkItemRepository()
@@ -61,6 +64,7 @@ def test_completed_experiment_task_commits_work_item_revision(paper_experiment_w
                 action="reconstruct_experiments",
                 user_id="owner",
             )
+            await db.flush()
             await db.execute(
                 update(AgentTaskORM)
                 .where(AgentTaskORM.task_id == "evidence-task")
@@ -80,9 +84,7 @@ def test_completed_experiment_task_commits_work_item_revision(paper_experiment_w
         assert detail.output_revision_ids == ("paper-a:series-1:1",)
         async with paper_experiment_work_item() as db:
             row = await db.scalar(
-                select(WorkItemORM).where(
-                    WorkItemORM.work_item_id == "evidence-item"
-                )
+                select(WorkItemORM).where(WorkItemORM.work_item_id == "evidence-item")
             )
             assert row is not None
             assert row.revision == 1

@@ -5,8 +5,11 @@ from typing import Annotated
 
 from workspace.application import workspace_service
 from research.repositories.objective_repository import ObjectiveRepo
+from research.repositories.work_item_repository import WorkItemRepository
 from research.analysis_selection.application import scope_service
-from research.application.objectives import objective_query_service as objective_detail_service
+from research.application.objectives import (
+    objective_query_service as objective_detail_service,
+)
 from research.discovery.application.discovery_service import start_objective_discovery
 from research.controllers.objective_schemas import (
     ObjectiveDetailResponse,
@@ -75,7 +78,13 @@ async def list_workspace_objectives(
         if limit is None
         else ranked_objectives[offset : offset + limit]
     )
+    progress = await WorkItemRepository.objective_progress(
+        workspace_id=workspace_id,
+        user_id=user_id,
+        objective_ids=tuple(item.objective.objective_id for item in page),
+    )
     return make_api_response(
+        meta={"objective_work_items": progress} if progress else None,
         data=PaginatedObjectiveListResponse(
             workspace_id=workspace_id,
             objectives=[
@@ -98,7 +107,7 @@ async def list_workspace_objectives(
             offset=offset,
             limit=limit,
             total=len(ranked_objectives),
-        )
+        ),
     )
 
 
@@ -118,12 +127,18 @@ async def get_workspace_objective(
         user_id=user_id,
     )
     objective = record.objective
+    progress = await WorkItemRepository.objective_progress(
+        workspace_id=workspace_id,
+        user_id=user_id,
+        objective_ids=(objective_id,),
+    )
     return make_api_response(
+        meta={"objective_work_items": progress} if progress else None,
         data=ObjectiveDetailResponse(
             **asdict(objective),
             created_at=record.created_at.isoformat() if record.created_at else None,
             updated_at=record.updated_at.isoformat() if record.updated_at else None,
-        )
+        ),
     )
 
 

@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from research.agent.runtime import research_task_execution
 from http_api.authentication import get_current_user_id
 from conversation.application.conversation_service import conversation_service
-from exceptions import RequestInvalidException
+from agent_core.repositories.agent_task_repository import TaskNotFound
+from exceptions import RequestInvalidException, ResourceNotFoundException
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
 from research.application.paper_experiment_service import PaperExperimentService
 from research.application.results.selection_materialization_service import (
@@ -23,7 +24,9 @@ from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepository,
 )
 from research.repositories.comparison_group_repository import ComparisonGroupRepository
-from research.repositories.experiment_finding_repository import ExperimentFindingRepository
+from research.repositories.experiment_finding_repository import (
+    ExperimentFindingRepository,
+)
 from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import WorkItemRepository
 from http_api.response import ApiResponse, make_api_response
@@ -70,7 +73,9 @@ UserId = Annotated[str, Depends(get_current_user_id)]
 class IntakeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+    ]
     document_ids: list[str] = Field(default_factory=list)
 
 
@@ -78,6 +83,7 @@ class ResearchTaskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_revision: int = Field(ge=0)
+    retry_task_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ScopeResponse(BaseModel):
@@ -107,7 +113,9 @@ class WorkItemDetailResponse(ScopeResponse):
 class TimelineMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)]
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)
+    ]
     parent_message_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
@@ -142,7 +150,10 @@ class DiscoveryResultResponse(BaseModel):
     objectives: list[DiscoveryObjectiveResponse]
 
 
-@router.post("/workspaces/{workspace_id}/research-work-items", response_model=ApiResponse[ScopeResponse])
+@router.post(
+    "/workspaces/{workspace_id}/research-work-items",
+    response_model=ApiResponse[ScopeResponse],
+)
 async def accept_scope(workspace_id: str, request: IntakeRequest, user_id: UserId):
     scope = await work_items.accept(
         workspace_id=workspace_id,
@@ -257,12 +268,13 @@ async def create_research_task(
     request: ResearchTaskRequest,
     user_id: UserId,
 ):
-    task_id = await research_execution.create_task(
+    task_id, status = await research_execution.create_task(
         work_item_id=work_item_id,
         user_id=user_id,
         expected_revision=request.expected_revision,
+        retry_task_id=request.retry_task_id,
     )
-    return make_api_response(data={"task_id": task_id, "status": "accepted"})
+    return make_api_response(data={"task_id": task_id, "status": status})
 
 
 @router.get("/research-work-items/{work_item_id}/tasks/{task_id}/events")
@@ -272,6 +284,18 @@ async def work_item_task_events(
     user_id: UserId,
     after_revision: Annotated[int, Query(ge=0)] = 0,
 ) -> StreamingResponse:
+    # Resolve the Task and owner before the first SSE byte commits the HTTP status.
+    try:
+        await research_task_execution.repository.read_research_task(
+            work_item_id=work_item_id,
+            task_id=task_id,
+            user_id=user_id,
+        )
+    except TaskNotFound as exc:
+        raise ResourceNotFoundException(
+            data={"code": "research_work_item_not_found"}
+        ) from exc
+
     def frame(event: dict[str, object]) -> str:
         event_name = str(event["event"])
         return (
@@ -281,8 +305,13 @@ async def work_item_task_events(
 
     async def body():
         sequence = 0
+
         async def on_completed(context):
-            await accept_research_task_output(context, user_id)
+            try:
+                await research_execution.validate_output(context, user_id)
+            except RequestInvalidException:
+                # The rejected proposal is visible on the Work Item, not a broken SSE connection.
+                return
 
         async for event in research_task_execution.stream_research_task(
             work_item_id=work_item_id,

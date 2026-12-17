@@ -60,6 +60,9 @@ class FakeSession:
     async def scalar(self, statement):
         return self.item
 
+    async def execute(self, statement):
+        return SimpleNamespace(one_or_none=lambda: None)
+
     async def get(self, model, identity, **kwargs):
         return self.objective
 
@@ -109,6 +112,10 @@ async def test_experiment_task_receives_objective_and_discovery_context(monkeypa
         workspace_id="workspace-1",
         objective_id="objective-1",
         title="Research objective",
+        status="active",
+        kind="objective_research",
+        blocked_reason=None,
+        requires_user_confirmation=False,
         current_stage="defining_scope",
         document_ids=["paper-a", "paper-b", "paper-excluded"],
         revision=0,
@@ -176,11 +183,17 @@ async def test_experiment_task_receives_objective_and_discovery_context(monkeypa
     assert state["seed_document_ids"] == ["paper-a"]
     assert state["reading_sources"] == [objective.payload["reading_sources"][0]]
     assert "paper_experiment_drafts" not in state
-    assert "How does laser power affect porosity?" in request["initial_message"]["content"]
+    assert (
+        "How does laser power affect porosity?" in request["initial_message"]["content"]
+    )
     assert "paper-a" in request["initial_message"]["content"]
     assert "paper-excluded" not in request["initial_message"]["content"]
     assert "other-paper" not in request["initial_message"]["content"]
-    assert "propose_paper_experiment_draft" in request["initial_message"]["content"]
+    prompt = request["initial_message"]["content"]
+    assert "propose_paper_experiment_draft" in prompt
+    assert "variant_binding_source_labels" in prompt
+    assert "test_binding_source_labels" in prompt
+    assert "protocol_specificity" in prompt and "protocol_completeness" in prompt
 
 
 @pytest.mark.anyio
@@ -190,6 +203,10 @@ async def test_experiment_task_requires_an_objective(monkeypatch):
         workspace_id="workspace-1",
         objective_id=None,
         title="Research objective",
+        status="active",
+        kind="objective_research",
+        blocked_reason=None,
+        requires_user_confirmation=False,
         current_stage="defining_scope",
         document_ids=["paper-a"],
         revision=0,

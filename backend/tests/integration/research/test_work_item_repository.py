@@ -17,7 +17,10 @@ from infra.persistence.postgres.models.objective import ObjectiveResearchORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence.postgres.models.work_item import WorkItemORM
-from agent_core.repositories.agent_task_repository import TaskNotFound, AgentTaskRepository
+from agent_core.repositories.agent_task_repository import (
+    TaskNotFound,
+    AgentTaskRepository,
+)
 from conversation.application.conversation_service import ConversationService
 from conversation.repositories.conversation_repository import ConversationRepository
 from research.repositories.work_item_repository import WorkItemRepository
@@ -92,12 +95,15 @@ def test_accept_reopen_and_scope_reuse(workspaces) -> None:
         assert first == second
         assert first.document_ids == ("A", "B")
 
-        assert await repository.accept(
-            workspace_id="ws",
-            user_id="owner",
-            title="All",
-            document_ids=[],
-        ) == first
+        assert (
+            await repository.accept(
+                workspace_id="ws",
+                user_id="owner",
+                title="All",
+                document_ids=[],
+            )
+            == first
+        )
 
         with pytest.raises(ResourceNotFoundException):
             await repository.accept(
@@ -135,9 +141,10 @@ def test_accept_reopen_and_scope_reuse(workspaces) -> None:
                 .values(status="completed")
             )
 
-        assert await repository.reopen(
-            work_item_id=first.work_item_id, user_id="owner"
-        ) == first
+        assert (
+            await repository.reopen(work_item_id=first.work_item_id, user_id="owner")
+            == first
+        )
         again = await repository.accept(
             workspace_id="ws",
             user_id="owner",
@@ -158,9 +165,11 @@ def test_http_accept_and_reopen(workspaces):
 
     async def assign_owner():
         async with workspaces.begin() as db:
-            await db.execute(update(WorkspaceORM).where(
-                WorkspaceORM.workspace_id == "ws"
-            ).values(owner_user_id=owner["user"]["user_id"]))
+            await db.execute(
+                update(WorkspaceORM)
+                .where(WorkspaceORM.workspace_id == "ws")
+                .values(owner_user_id=owner["user"]["user_id"])
+            )
 
     asyncio.run(assign_owner())
     client = TestClient(create_app())
@@ -172,11 +181,19 @@ def test_http_accept_and_reopen(workspaces):
         assert response["code"] == 200
         scope = response["data"]
         assert scope == {
-            "work_item_id": scope["work_item_id"], "workspace_id": "ws",
-            "title": "Compare", "kind": "workspace_analysis",
-            "current_stage": "discovering_objectives", "document_ids": ["A", "B"],
+            "work_item_id": scope["work_item_id"],
+            "workspace_id": "ws",
+            "title": "Compare",
+            "kind": "workspace_analysis",
+            "current_stage": "discovering_objectives",
+            "document_ids": ["A", "B"],
         }
-        assert client.post(url, json={"title": "Retry", "document_ids": ["B", "A"]}).json()["data"] == scope
+        assert (
+            client.post(
+                url, json={"title": "Retry", "document_ids": ["B", "A"]}
+            ).json()["data"]
+            == scope
+        )
 
         async def upload_another():
             async with workspaces.begin() as db:
@@ -199,8 +216,13 @@ def test_http_accept_and_reopen(workspaces):
             "revision": 0,
         }
         client.cookies.set("lens_session", "fixture:other@example.test")
-        assert client.get(detail).json()["data"]["code"] == "research_work_item_not_found"
-        assert client.post(url, json={"title": "Other"}).json()["data"]["code"] == "workspace_not_found"
+        assert (
+            client.get(detail).json()["data"]["code"] == "research_work_item_not_found"
+        )
+        assert (
+            client.post(url, json={"title": "Other"}).json()["data"]["code"]
+            == "workspace_not_found"
+        )
     finally:
         client.close()
 
@@ -257,6 +279,22 @@ def test_research_task_identity_and_owner_scope(workspaces) -> None:
                 user_id="other",
             )
 
+        # Timeline actions and retries can share a Research revision. The Task
+        # identity itself still cannot be inserted twice.
+        async with workspaces() as db, db.begin():
+            await task_repository.insert_research_task(
+                db,
+                task_id="task_research_2",
+                work_item_id=item.work_item_id,
+                work_item_revision=0,
+                stage="discovering_objectives",
+                action="timeline_message",
+                user_id="owner",
+            )
+        detail = await work_item_repository.read_detail(
+            work_item_id=item.work_item_id, user_id="owner"
+        )
+        assert detail.task_ids == ("task_research_1", "task_research_2")
         with pytest.raises(IntegrityError):
             async with workspaces() as db, db.begin():
                 await task_repository.insert_research_task(
@@ -289,7 +327,7 @@ def test_stage_commit_records_revision_lineage(workspaces) -> None:
                 task_id="task_stage_1",
                 work_item_id=item.work_item_id,
                 work_item_revision=0,
-                    stage="discovering_objectives",
+                stage="discovering_objectives",
                 action="discover_candidates",
                 user_id="owner",
             )
@@ -325,7 +363,9 @@ def test_stage_commit_records_revision_lineage(workspaces) -> None:
     asyncio.run(check())
 
 
-def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(workspaces) -> None:
+def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(
+    workspaces,
+) -> None:
     async def check() -> None:
         work_item_repository = WorkItemRepository()
         item = await work_item_repository.accept(
@@ -361,7 +401,9 @@ def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(works
                 select(AgentTaskORM).where(AgentTaskORM.task_id == accepted.task_id)
             )
             message = await db.scalar(
-                select(MessageORM).where(MessageORM.message_id == accepted.trigger_message_id)
+                select(MessageORM).where(
+                    MessageORM.message_id == accepted.trigger_message_id
+                )
             )
         assert conversation is not None
         assert task is not None
@@ -369,7 +411,9 @@ def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(works
         assert task.work_item_id == item.work_item_id
         assert message is not None
         assert message.conversation_id == conversation.conversation_id
-        assert task.checkpoint["messages"][0]["message_id"] == accepted.trigger_message_id
+        assert (
+            task.checkpoint["messages"][0]["message_id"] == accepted.trigger_message_id
+        )
         timeline_messages = await work_item_repository.read_timeline_messages(
             work_item_id=item.work_item_id,
             user_id="owner",
@@ -381,7 +425,9 @@ def test_work_item_timeline_reuses_conversation_and_creates_research_tasks(works
     asyncio.run(check())
 
 
-def test_discovery_results_read_parent_objectives_and_child_work_items(workspaces) -> None:
+def test_discovery_results_read_parent_objectives_and_child_work_items(
+    workspaces,
+) -> None:
     async def check() -> None:
         work_item_repository = WorkItemRepository()
         parent = await work_item_repository.accept(

@@ -29,8 +29,10 @@ An `objective_research` child starts at `defining_scope`. The Research
 composition maps that entry stage, and a resumed `reconstructing_experiments`
 stage, to the `reconstruct_experiments` action. After PaperExperiment revisions
 are accepted, `selecting_experiments` maps to
-`select_objective_experiments`. The client supplies only the current Work Item
-revision.
+`select_objective_experiments`. The client supplies the current Work Item
+revision. When replacing a failed, cancelled, or Research-rejected current-stage
+attempt, it also supplies that exact `retry_task_id`. A resumed `accepted` or
+`running` Task keeps its original identity and does not create another Task.
 
 ## Execution flow
 
@@ -74,6 +76,10 @@ already materialized Finding is rendered.
 - A resumed Task uses its original checkpoint.
 - A successfully committed Operation is not executed again.
 - A late result for an older Work Item revision returns `research_revision_conflict`.
+- A failed, cancelled, or Research-rejected Task can be replaced only when the
+  client names its exact `retry_task_id` and the Work Item revision is unchanged.
+- An old retry button or a retry for another Work Item attempt returns
+  `research_revision_conflict`.
 - A technical failure records Task error and checkpoint state while leaving the
   Work Item at its current stage.
 - An insufficient comparison records a Research abstention and does not become a Task

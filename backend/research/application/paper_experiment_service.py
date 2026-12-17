@@ -46,14 +46,10 @@ def _draft_batches(checkpoint: Mapping[str, Any]) -> tuple[Mapping[str, Any], ..
                 }
         raw = list(by_document.values())
     if not isinstance(raw, list) or not raw:
-        raise RequestInvalidException(
-            data={"code": "research_stage_result_invalid"}
-        )
+        raise RequestInvalidException(data={"code": "research_stage_result_invalid"})
     batches = tuple(item for item in raw if isinstance(item, Mapping))
     if len(batches) != len(raw):
-        raise RequestInvalidException(
-            data={"code": "research_stage_result_invalid"}
-        )
+        raise RequestInvalidException(data={"code": "research_stage_result_invalid"})
     return batches
 
 
@@ -65,20 +61,14 @@ async def _parse_batch(
 ) -> PaperExperimentModelOutput:
     document_id = str(batch.get("document_id") or "").strip()
     if not document_id:
-        raise RequestInvalidException(
-            data={"code": "research_stage_result_invalid"}
-        )
+        raise RequestInvalidException(data={"code": "research_stage_result_invalid"})
     preparation = await DocumentRepo.read_preparation(workspace_id, document_id, db=db)
     if preparation.status != "ready" or preparation.preparation_fingerprint is None:
-        raise ResourceConflictException(
-            data={"code": "prepared_document_input_stale"}
-        )
+        raise ResourceConflictException(data={"code": "prepared_document_input_stale"})
     experiments = batch.get("experiments")
     source_labels = batch.get("source_labels")
     if not isinstance(experiments, list) or not isinstance(source_labels, Mapping):
-        raise RequestInvalidException(
-            data={"code": "research_stage_result_invalid"}
-        )
+        raise RequestInvalidException(data={"code": "research_stage_result_invalid"})
     return parse_paper_experiment_response(
         {
             "experiments": experiments,
@@ -106,12 +96,12 @@ class PaperExperimentService:
         async with database.AsyncSessionLocal() as db, db.begin():
             prepared_outputs = []
             for batch in batches:
-                output = await _parse_batch(
-                    batch,
-                    workspace_id=context.workspace_id,
-                    db=db,
-                )
                 try:
+                    output = await _parse_batch(
+                        batch,
+                        workspace_id=context.workspace_id,
+                        db=db,
+                    )
                     prepared = prepare_model_output(output)
                 except ValueError as exc:
                     raise RequestInvalidException(
@@ -137,8 +127,7 @@ class PaperExperimentService:
                 dict.fromkeys(batch["document_id"] for batch in batches)
             )
             revision_ids = tuple(
-                ("paper_experiment", str(item.revision_id))
-                for item in stored.revisions
+                ("paper_experiment", str(item.revision_id)) for item in stored.revisions
             )
 
             await self.work_items.commit_task_revisions(

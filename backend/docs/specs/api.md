@@ -444,10 +444,12 @@ certainty, limitations, Selection IDs, and ComparisonGroup IDs.
 
 ### Work Item Task Events
 
-`POST /research-work-items/{work_item_id}/tasks` creates the Agent Task for the
-current stage after checking the Work Item revision. The response returns the
-accepted `task_id`. The client opens the Task event stream to render committed
-assistant text and safe operation summaries while the Research Agent works. The
+`POST /research-work-items/{work_item_id}/tasks` creates or explicitly retries the Agent Task for the
+current stage after checking the Work Item revision. A retry supplies the exact
+`retry_task_id` from the current failed, cancelled, or Research-rejected stage
+attempt. The response returns the accepted `task_id`. The client opens the
+Task event stream to render committed assistant text and safe operation
+summaries while the Research Agent works. The
 stream supports `task.snapshot`, `message.delta`, `operation.requested`,
 `operation.started`, `operation.completed`, `operation.failed`,
 `message.citation`, and `message.completed`. `sequence` orders events within a

@@ -47,8 +47,28 @@ Objective.
 | `objectives[].published_analysis_version` | integer or null | Latest readable published version |
 | `offset`, `limit`, `total` | integer | Pagination metadata |
 
-The list does not expose mechanisms, constraints, source relationships, excluded Documents,
-derivation basis, creator user IDs, or tool-call IDs.
+The list response may include `meta.objective_work_items`, an object keyed by
+`objective_id`. The projection is present only for Objective Work Items owned by
+the authenticated user in the requested Workspace. It is intentionally bounded
+to the current Objective page and does not expose checkpoint contents, Operation
+arguments, or raw model messages.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `meta.objective_work_items[objective_id].work_item_id` | string | Linked `objective_research` Work Item identity |
+| `status` | string | Work Item state |
+| `current_stage` | string | Research stage selected by the Work Item |
+| `revision` | integer | Optimistic Work Item revision required to start or retry |
+| `document_count` | integer | Number of Documents in the Work Item intake snapshot |
+| `requires_user_confirmation` | boolean | Whether the stage is gated from browser execution |
+| `blocked_reason` | string or null | Research validation or input reason requiring attention |
+| `task_id` | string or null | Latest Task for the current stage |
+| `task_status` | string or null | Latest current-stage Task state |
+| `error_code` | string or null | Safe technical error code from the Task checkpoint |
+
+A missing map entry means the Objective has no unique linked Work Item. The
+browser leaves that Objective read-only. It never treats `objective_id` as a
+Work Item ID or guesses between multiple active linked Work Items.
 
 ## Read one Objective
 

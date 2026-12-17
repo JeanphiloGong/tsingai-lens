@@ -6,9 +6,12 @@ import pytest
 from sqlalchemy import select, update
 
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
+from research.controllers.work_item_routes import research_execution
 from research.domain.paper_experiment import (
     ExperimentComparison,
     ExperimentMeasurementResult,
+    ExperimentalVariant,
+    ExperimentTestCondition,
     PaperExperimentRevision,
     SourceReference,
 )
@@ -55,7 +58,7 @@ async def test_selection_task_materializes_and_replays(
         source_fingerprint="f" * 64,
         source_kind="table",
         source_ref="table-1",
-        quote="Reported elongation values.",
+        quote="Tensile elongation was 12% without heat treatment and 18% after annealing.",
     )
     revision = PaperExperimentRevision(
         experiment_id="experiment-1",
@@ -67,6 +70,13 @@ async def test_selection_task_materializes_and_replays(
         design_type="parallel",
         identity_status="identified",
         binding_status="bound",
+        variants=(
+            ExperimentalVariant("base", "Untreated", source_refs=(source,)),
+            ExperimentalVariant("annealed", "Annealed", source_refs=(source,)),
+        ),
+        test_conditions=(
+            ExperimentTestCondition("tensile", "Tensile test", source_refs=(source,)),
+        ),
         measurements=(
             ExperimentMeasurementResult(
                 measurement_key="elongation-base",
@@ -128,6 +138,7 @@ async def test_selection_task_materializes_and_replays(
                 updated_at=now,
             )
         )
+        await db.flush()
         db.add(
             DocumentORM(
                 document_id="selection-paper",
@@ -143,6 +154,7 @@ async def test_selection_task_materializes_and_replays(
                 updated_at=now,
             )
         )
+        await db.flush()
         db.add(
             DocumentPreparationORM(
                 document_id="selection-paper",
@@ -175,6 +187,7 @@ async def test_selection_task_materializes_and_replays(
                 updated_at=now,
             )
         )
+        await db.flush()
         db.add(
             ObjectiveAnalysisORM(
                 workspace_id="selection-workspace",
@@ -295,6 +308,12 @@ async def test_selection_task_materializes_and_replays(
             )
         )
 
+    # The browser reconnects after Agent completion but before the handoff.
+    assert await research_execution.create_task(
+        work_item_id="selection-work-item",
+        user_id="selection-owner",
+        expected_revision=0,
+    ) == ("selection-task", "completed")
     context = await AgentTaskRepository().load_for_execution(
         task_id="selection-task",
         user_id="selection-owner",
@@ -322,9 +341,7 @@ async def test_selection_task_materializes_and_replays(
 
     async with postgres_session_factory() as db:
         item = await db.scalar(
-            select(WorkItemORM).where(
-                WorkItemORM.work_item_id == "selection-work-item"
-            )
+            select(WorkItemORM).where(WorkItemORM.work_item_id == "selection-work-item")
         )
         row = await db.scalar(
             select(ObjectiveExperimentSelectionORM).where(
@@ -335,8 +352,7 @@ async def test_selection_task_materializes_and_replays(
         links = tuple(
             await db.scalars(
                 select(ResearchWorkItemRevisionORM).where(
-                    ResearchWorkItemRevisionORM.work_item_id
-                    == "selection-work-item",
+                    ResearchWorkItemRevisionORM.work_item_id == "selection-work-item",
                     ResearchWorkItemRevisionORM.revision_kind
                     == "objective_experiment_selection",
                 )

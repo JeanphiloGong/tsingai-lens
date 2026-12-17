@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 
 from exceptions import (
     RequestInvalidException,
@@ -57,6 +57,47 @@ class WorkItemDetail:
 
 
 @dataclass(frozen=True)
+class ObjectiveWorkItem:
+    work_item_id: str
+    status: str
+    current_stage: str
+    revision: int
+    document_count: int
+    requires_user_confirmation: bool
+    blocked_reason: str | None
+    task_id: str | None
+    task_status: str | None
+    error_code: str | None
+
+
+OBJECTIVE_STAGE_ACTIONS = {
+    "defining_scope": "reconstruct_experiments",
+    "reconstructing_experiments": "reconstruct_experiments",
+    "selecting_experiments": "select_objective_experiments",
+    "synthesizing_findings": "synthesize_findings",
+}
+
+
+def _stage_task_id():
+    # Timeline messages and earlier stages are not attempts at this action.
+    link = ResearchWorkItemTaskORM
+    return (
+        select(link.task_id)
+        .where(
+            link.work_item_id == WorkItemORM.work_item_id,
+            link.work_item_revision == WorkItemORM.revision,
+            link.stage == WorkItemORM.current_stage,
+            link.action
+            == case(OBJECTIVE_STAGE_ACTIONS, value=WorkItemORM.current_stage),
+        )
+        .order_by(link.created_at.desc(), link.task_id.desc())
+        .limit(1)
+        .correlate(WorkItemORM)
+        .scalar_subquery()
+    )
+
+
+@dataclass(frozen=True)
 class WorkItemTimeline:
     conversation_id: str
     work_item_id: str
@@ -95,7 +136,9 @@ async def _detail(db, row: WorkItemORM) -> WorkItemDetail:
         await db.scalars(
             select(ResearchWorkItemTaskORM.task_id)
             .where(ResearchWorkItemTaskORM.work_item_id == row.work_item_id)
-            .order_by(ResearchWorkItemTaskORM.created_at, ResearchWorkItemTaskORM.task_id)
+            .order_by(
+                ResearchWorkItemTaskORM.created_at, ResearchWorkItemTaskORM.task_id
+            )
         )
     )
     return WorkItemDetail(
@@ -119,6 +162,95 @@ async def _detail(db, row: WorkItemORM) -> WorkItemDetail:
 
 
 class WorkItemRepository:
+    @staticmethod
+    async def objective_progress(
+        *, workspace_id: str, user_id: str, objective_ids: tuple[str, ...]
+    ) -> dict[str, ObjectiveWorkItem]:
+        if not objective_ids:
+            return {}
+        item = WorkItemORM
+        task = AgentTaskORM
+        statement = (
+            select(
+                item.objective_id,
+                item.work_item_id,
+                item.status,
+                item.current_stage,
+                item.revision,
+                func.jsonb_array_length(item.document_ids).label("document_count"),
+                item.requires_user_confirmation,
+                item.blocked_reason,
+                task.task_id,
+                task.status.label("task_status"),
+                task.checkpoint["error_code"].as_string().label("error_code"),
+            )
+            .join_from(item, WorkspaceORM)
+            .outerjoin(
+                task,
+                (task.task_id == _stage_task_id())
+                & (task.work_item_id == item.work_item_id),
+            )
+            .where(
+                WorkspaceORM.owner_user_id == user_id,
+                item.workspace_id == workspace_id,
+                item.kind == "objective_research",
+                item.objective_id.in_(objective_ids),
+            )
+            .order_by(item.created_at.desc(), item.work_item_id.desc())
+        )
+        async with database.AsyncSessionLocal() as db:
+            rows = (await db.execute(statement)).mappings().all()
+        progress: dict[str, ObjectiveWorkItem] = {}
+        ambiguous: set[str] = set()
+        for row in rows:
+            identifier = row["objective_id"]
+            previous = progress.get(identifier)
+            # Never guess between two live scopes for the same question.
+            if previous and previous.status == "active" and row["status"] == "active":
+                ambiguous.add(identifier)
+            if previous is None or row["status"] == "active":
+                progress[identifier] = ObjectiveWorkItem(
+                    **{k: v for k, v in row.items() if k != "objective_id"}
+                )
+        return {key: value for key, value in progress.items() if key not in ambiguous}
+
+    @staticmethod
+    async def current_stage_task(db, work_item_id: str) -> tuple[str, str] | None:
+        row = (
+            await db.execute(
+                select(AgentTaskORM.task_id, AgentTaskORM.status)
+                .join(
+                    WorkItemORM, WorkItemORM.work_item_id == AgentTaskORM.work_item_id
+                )
+                .where(
+                    WorkItemORM.work_item_id == work_item_id,
+                    AgentTaskORM.task_id == _stage_task_id(),
+                )
+            )
+        ).one_or_none()
+        return (row.task_id, row.status) if row else None
+
+    @staticmethod
+    async def record_rejected_output(
+        *, work_item_id: str, user_id: str, task_id: str, reason: str
+    ) -> None:
+        async with database.AsyncSessionLocal() as db, db.begin():
+            item = await db.scalar(
+                select(WorkItemORM)
+                .join(WorkspaceORM)
+                .where(
+                    WorkspaceORM.owner_user_id == user_id,
+                    WorkItemORM.work_item_id == work_item_id,
+                    WorkItemORM.status == "active",
+                )
+                .with_for_update()
+            )
+            if item and await WorkItemRepository.current_stage_task(
+                db, work_item_id
+            ) == (task_id, "completed"):
+                item.blocked_reason = reason
+                item.updated_at = datetime.now(UTC)
+
     async def mark_failed(
         self,
         *,
@@ -143,7 +275,10 @@ class WorkItemRepository:
                 )
             if row.revision != expected_revision:
                 raise ResourceConflictException(
-                    data={"code": "research_revision_conflict", "revision": row.revision}
+                    data={
+                        "code": "research_revision_conflict",
+                        "revision": row.revision,
+                    }
                 )
             row.status = "failed"
             row.current_stage = "failed"
@@ -201,7 +336,9 @@ class WorkItemRepository:
         row = (
             await db.execute(
                 select(WorkItemORM, WorkspaceORM.owner_user_id)
-                .join(WorkspaceORM, WorkspaceORM.workspace_id == WorkItemORM.workspace_id)
+                .join(
+                    WorkspaceORM, WorkspaceORM.workspace_id == WorkItemORM.workspace_id
+                )
                 .where(
                     WorkItemORM.work_item_id == work_item_id,
                     WorkspaceORM.owner_user_id == user_id,
@@ -326,7 +463,9 @@ class WorkItemRepository:
                     created_at=created_at,
                 )
         return tuple(
-            sorted(messages.values(), key=lambda item: (item.created_at, item.message_id))
+            sorted(
+                messages.values(), key=lambda item: (item.created_at, item.message_id)
+            )
         )
 
     async def accept(
@@ -361,9 +500,7 @@ class WorkItemRepository:
                     data={"code": "research_document_not_found"}
                 )
             if not selected:
-                raise RequestInvalidException(
-                    data={"code": "workspace_has_no_papers"}
-                )
+                raise RequestInvalidException(data={"code": "workspace_has_no_papers"})
 
             existing = await db.scalar(
                 select(WorkItemORM).where(
@@ -474,7 +611,14 @@ class WorkItemRepository:
                 raise RequestInvalidException(
                     data={"code": "research_stage_result_invalid"}
                 )
-            if status not in {"active", "waiting_for_review", "blocked", "completed", "failed", "cancelled"}:
+            if status not in {
+                "active",
+                "waiting_for_review",
+                "blocked",
+                "completed",
+                "failed",
+                "cancelled",
+            }:
                 raise RequestInvalidException(data={"code": "research_stage_invalid"})
             completed_stage = row.current_stage
             output_ids = tuple(dict.fromkeys(item[1] for item in output_revisions))
@@ -532,9 +676,7 @@ class WorkItemRepository:
                     },
                 )
             if parent.current_stage != "discovering_objectives":
-                raise RequestInvalidException(
-                    data={"code": "research_stage_invalid"}
-                )
+                raise RequestInvalidException(data={"code": "research_stage_invalid"})
             task = await db.scalar(
                 select(AgentTaskORM)
                 .join(
@@ -605,7 +747,8 @@ class WorkItemRepository:
                         ResearchWorkItemRevisionORM.work_item_id == parent.work_item_id,
                         ResearchWorkItemRevisionORM.stage == parent.current_stage,
                         ResearchWorkItemRevisionORM.revision_kind == "objective",
-                        ResearchWorkItemRevisionORM.revision_id == objective.objective_id,
+                        ResearchWorkItemRevisionORM.revision_id
+                        == objective.objective_id,
                         ResearchWorkItemRevisionORM.role == "output",
                     )
                 )
@@ -624,7 +767,10 @@ class WorkItemRepository:
                 dict.fromkeys(
                     [
                         *(parent.output_revision_ids or []),
-                        *(objective.objective_id for objective in facts.research_objectives),
+                        *(
+                            objective.objective_id
+                            for objective in facts.research_objectives
+                        ),
                     ]
                 )
             )
@@ -684,25 +830,15 @@ class WorkItemRepository:
                     "revision": item.revision,
                 },
             )
-        task = await db.scalar(
-            select(AgentTaskORM)
-            .join(
-                ResearchWorkItemTaskORM,
-                ResearchWorkItemTaskORM.task_id == AgentTaskORM.task_id,
-            )
-            .where(
-                ResearchWorkItemTaskORM.work_item_id == work_item_id,
-                ResearchWorkItemTaskORM.task_id == task_id,
-                ResearchWorkItemTaskORM.work_item_revision == expected_revision,
-                AgentTaskORM.status == "completed",
-            )
-        )
-        if task is None:
+        # Only the latest attempt at this stage can publish its output.
+        if await self.current_stage_task(db, work_item_id) != (task_id, "completed"):
             raise RequestInvalidException(
                 data={"code": "research_stage_result_invalid"}
             )
         requested_documents = set(document_ids)
-        if requested_documents and not requested_documents <= set(item.document_ids or ()):
+        if requested_documents and not requested_documents <= set(
+            item.document_ids or ()
+        ):
             raise RequestInvalidException(
                 data={"code": "research_stage_result_invalid"}
             )
@@ -737,6 +873,7 @@ class WorkItemRepository:
         )
         item.current_stage = next_stage
         item.status = status
+        item.blocked_reason = None
         item.revision += 1
         item.updated_at = datetime.now(UTC)
         await db.flush()

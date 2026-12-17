@@ -11,9 +11,14 @@ from uuid import uuid4
 from agent_core.runtime.task_execution import AgentTaskExecution
 from agent_core.repositories.agent_task_repository import (
     AgentTaskRepository,
+    TaskBusyError,
     TaskExecutionContext,
 )
-from exceptions import RequestInvalidException, ResourceConflictException, ResourceNotFoundException
+from exceptions import (
+    RequestInvalidException,
+    ResourceConflictException,
+    ResourceNotFoundException,
+)
 from infra.persistence import database
 from infra.persistence.postgres.models.work_item import WorkItemORM
 from infra.persistence.postgres.models.objective import (
@@ -24,6 +29,10 @@ from infra.persistence.postgres.models.objective import (
 from infra.persistence.postgres.models.workspace import DocumentPreparationORM
 from infra.persistence.postgres.models.work_item import ResearchWorkItemRevisionORM
 from research.repositories.paper_experiment_repository import PaperExperimentRepository
+from research.repositories.work_item_repository import (
+    OBJECTIVE_STAGE_ACTIONS,
+    WorkItemRepository,
+)
 from research.repositories.objective_experiment_selection_repository import (
     load_experiment_selection,
 )
@@ -72,19 +81,29 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         )
     latest = await db.scalar(
         select(ObjectiveAnalysisORM)
-        .where(ObjectiveAnalysisORM.workspace_id == item.workspace_id,
-               ObjectiveAnalysisORM.objective_id == item.objective_id)
+        .where(
+            ObjectiveAnalysisORM.workspace_id == item.workspace_id,
+            ObjectiveAnalysisORM.objective_id == item.objective_id,
+        )
         .order_by(ObjectiveAnalysisORM.analysis_version.desc())
         .limit(1)
     )
-    if (latest is not None and latest.status == "running"
-            and latest.payload.get("work_item_id") == item.work_item_id
-            and latest.payload.get("document_inputs") == document_inputs
-            and latest.analysis_version == payload.get("active_analysis_version")):
+    if (
+        latest is not None
+        and latest.status == "running"
+        and latest.payload.get("work_item_id") == item.work_item_id
+        and latest.payload.get("document_inputs") == document_inputs
+        and latest.analysis_version == payload.get("active_analysis_version")
+    ):
         analysis_version = latest.analysis_version
     else:
-        analysis_version = max(latest.analysis_version if latest else 0,
-                               payload.get("active_analysis_version") or 0) + 1
+        analysis_version = (
+            max(
+                latest.analysis_version if latest else 0,
+                payload.get("active_analysis_version") or 0,
+            )
+            + 1
+        )
         analysis_payload = {
             "workspace_id": item.workspace_id,
             "objective_id": item.objective_id,
@@ -241,8 +260,7 @@ async def _experiment_task_state(db, item: WorkItemORM) -> dict:
     reading_sources = [
         source
         for source in payload.get("reading_sources") or ()
-        if isinstance(source, dict)
-        and source.get("document_id") in document_ids
+        if isinstance(source, dict) and source.get("document_id") in document_ids
     ]
     return {
         "stage": item.current_stage,
@@ -408,19 +426,71 @@ class ResearchTaskExecution:
     agent_tasks: AgentTaskRepository
     accept_task_output: AcceptTaskOutput
 
+    async def validate_output(
+        self, context: TaskExecutionContext, user_id: str
+    ) -> None:
+        try:
+            await self.accept_task_output(context, user_id)
+        except RequestInvalidException as exc:
+            # The Agent finished, but the proposal did not pass Research validation.
+            # Keep that distinction visible after a stream disconnect or page reload.
+            reason = (exc.data or {}).get("code", "research_stage_result_invalid")
+            await WorkItemRepository.record_rejected_output(
+                work_item_id=context.work_item_id,
+                user_id=user_id,
+                task_id=context.task_id,
+                reason=reason,
+            )
+            raise
+
+    async def _validate_saved_output(
+        self,
+        *,
+        task_id: str,
+        user_id: str,
+        work_item_id: str,
+        revision: int,
+        action: str,
+    ) -> None:
+        # The original event stream may still be handing this draft to Research.
+        try:
+            async with self.agent_tasks.execution_lock(task_id):
+                context = await self.agent_tasks.load_for_execution(
+                    task_id=task_id, user_id=user_id
+                )
+                if (
+                    context.work_item_id != work_item_id
+                    or context.action != action
+                    or context.work_item_revision != revision
+                    or context.status != "completed"
+                ):
+                    raise ResourceConflictException(
+                        "Invalid stage attempt",
+                        data={"code": "research_revision_conflict"},
+                    )
+                await self.validate_output(context, user_id)
+        except TaskBusyError as exc:
+            raise ResourceConflictException(
+                "Stage validation is running",
+                data={"code": "research_revision_conflict"},
+            ) from exc
+
     async def create_task(
         self,
         *,
         work_item_id: str,
         user_id: str,
         expected_revision: int,
-    ) -> str:
-        """Create the Agent Task for the Work Item's current stage."""
+        retry_task_id: str | None = None,
+    ) -> tuple[str, str]:
+        """Return the current attempt and its status after an explicit stage request."""
 
         async with database.AsyncSessionLocal() as db, db.begin():
             item = await db.scalar(
                 select(WorkItemORM)
-                .join(WorkspaceORM, WorkspaceORM.workspace_id == WorkItemORM.workspace_id)
+                .join(
+                    WorkspaceORM, WorkspaceORM.workspace_id == WorkItemORM.workspace_id
+                )
                 .where(
                     WorkItemORM.work_item_id == work_item_id,
                     WorkspaceORM.owner_user_id == user_id,
@@ -434,19 +504,48 @@ class ResearchTaskExecution:
             if item.revision != expected_revision:
                 raise ResourceConflictException(
                     "research Work Item revision is stale",
-                    data={"code": "research_revision_conflict"}
+                    data={"code": "research_revision_conflict"},
                 )
-            actions = {
-                "defining_scope": "reconstruct_experiments",
-                "reconstructing_experiments": "reconstruct_experiments",
-                "selecting_experiments": "select_objective_experiments",
-                "synthesizing_findings": "synthesize_findings",
-            }
-            action = actions.get(item.current_stage)
-            if action is None:
-                raise RequestInvalidException(
-                    data={"code": "research_stage_invalid"}
+            action = OBJECTIVE_STAGE_ACTIONS.get(item.current_stage)
+            if (
+                action is None
+                or item.kind != "objective_research"
+                or item.status != "active"
+                or item.requires_user_confirmation
+            ):
+                raise RequestInvalidException(data={"code": "research_stage_invalid"})
+
+            attempt = await WorkItemRepository.current_stage_task(db, work_item_id)
+            task_id, status = attempt or (None, None)
+            retryable = status in {"failed", "cancelled"} or (
+                status == "completed" and bool(item.blocked_reason)
+            )
+            # A failed attempt leaves the scientific revision unchanged. Only a
+            # retry naming that exact failed attempt may replace it.
+            if retry_task_id != (task_id if retryable else None):
+                raise ResourceConflictException(
+                    "Stage attempt changed", data={"code": "research_revision_conflict"}
                 )
+            if attempt and not retryable:
+                task_id, status = attempt
+                if status in {"accepted", "running"}:
+                    return attempt
+                if status != "completed":
+                    raise ResourceConflictException(
+                        "The existing task needs attention",
+                        data={"code": "research_stage_action_invalid"},
+                    )
+                # Validation acquires the Work Item lock in its own transaction.
+                await db.commit()
+                await self._validate_saved_output(
+                    task_id=task_id,
+                    user_id=user_id,
+                    work_item_id=work_item_id,
+                    revision=expected_revision,
+                    action=action,
+                )
+                return attempt
+            item.blocked_reason = None
             task_id = f"task_{uuid4().hex}"
             initial_checkpoint = None
             if action == "select_objective_experiments":
@@ -454,10 +553,12 @@ class ResearchTaskExecution:
                 initial_checkpoint = {"research_state": research_state}
                 content = (
                     "Select the PaperExperiment measurements and comparisons that "
-                    "answer the current Objective. Read the complete state below, "
-                    "then call propose_objective_selection with local keys, a "
-                    "reason, missing context and limitations. Submit a complete "
-                    "selections array and do not submit formal IDs.\n\n"
+                    "answer the current Objective. Choose only measurements with direct "
+                    "binding and ready comparisons with direct or derived relations. Include "
+                    "the matching measurements on both sides of each chosen comparison. "
+                    "Use the local keys in the supplied state. Explain any evidence gaps "
+                    "and limitations. If nothing qualifies, report the gap. Otherwise call "
+                    "propose_objective_selection with the complete selections array.\n\n"
                     + json.dumps(model_state, ensure_ascii=False)
                 )
             elif action == "synthesize_findings":
@@ -469,23 +570,32 @@ class ResearchTaskExecution:
                     "factors, outcome and direction from the comparisons. Call "
                     "propose_finding_synthesis with a statement, attribution scope, "
                     "synthesis status, certainty and limitations. Do not submit "
-                    "formal IDs.\n\n"
-                    + json.dumps(model_state, ensure_ascii=False)
+                    "formal IDs.\n\n" + json.dumps(model_state, ensure_ascii=False)
                 )
             else:
                 research_state = await _experiment_task_state(db, item)
                 initial_checkpoint = {"research_state": research_state}
                 content = (
-                    "Reconstruct the paper-local experiments that address the question below. "
-                    "Start with the seed papers and their reading_sources as leads. Inspect the "
-                    "original Methods, Results, tables or captions needed to link each sample "
-                    "and its conditions to the reported outcome, value and unit. Use another "
-                    "paper in document_ids only for a specific open question. Use completed "
-                    "reads and drafts in the Task history as you continue. "
-                    "Call propose_paper_experiment_draft for each relevant paper with the "
-                    "source-grounded observations and unresolved conditions. Finish when the "
-                    "supported observations have been submitted and remaining gaps identified. "
-                    "Research saves the accepted revisions on completion.\n\n"
+                    "Reconstruct the paper-local experiments that address objective_snapshot. "
+                    "Use the seed papers and reading_sources as leads. Consult another paper "
+                    "in document_ids only for a specific open question. Reuse completed reads.\n"
+                    "1. Read the relevant Methods, Results, tables and captions. Link each "
+                    "reported value and unit to its sample and test using separate "
+                    "variant_binding_source_labels and test_binding_source_labels.\n"
+                    "2. Judge protocol_specificity independently of protocol_completeness. "
+                    "When a caption connects a result to a concrete method in Methods, "
+                    "identify that method and cite both sources. For example, section thickness "
+                    "measured by optical microscopy of etched cross sections can have exact "
+                    "method identity even if magnification is missing. Record partial completeness "
+                    "and missing_parameters. A generic microscopy heading or two possible "
+                    "methods with no link to this result leave the method unresolved.\n"
+                    "3. For each supported within-paper contrast, pair baseline and target "
+                    "measurements of the same outcome under comparable tests, record all "
+                    "changed variables and cite the sources linking both sides. Preserve "
+                    "ambiguous measurements as observations with their limitations.\n"
+                    "4. Call propose_paper_experiment_draft for each relevant paper. "
+                    "Resolve any missing source reads before resubmitting. Research saves "
+                    "the accepted revisions on completion.\n\n"
                     + json.dumps(research_state, ensure_ascii=False)
                 )
             await self.agent_tasks.insert_research_task(
@@ -505,7 +615,7 @@ class ResearchTaskExecution:
                 },
                 initial_checkpoint=initial_checkpoint,
             )
-            return task_id
+            return task_id, "accepted"
 
     async def execute(self, *, task_id: str, user_id: str) -> str:
         status = await self.agent_execution.run_task(
@@ -518,7 +628,7 @@ class ResearchTaskExecution:
             task_id=task_id,
             user_id=user_id,
         )
-        await self.accept_task_output(context, user_id)
+        await self.validate_output(context, user_id)
         return status
 
 

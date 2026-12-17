@@ -133,22 +133,27 @@ POST /api/v1/research-work-items/{work_item_id}/tasks
 
 ```json
 {
-  "expected_revision": 1
+  "expected_revision": 1,
+  "retry_task_id": "task_previous"
 }
 ```
 
 The server locks the Work Item, chooses the action from its current Research
-stage, creates the Agent Task, and commits the transaction before execution
-starts. The client does not submit `stage`, `action`, or Research revision IDs.
-The response contains the accepted `task_id`. The client then opens the Task
-events route. For an `objective_research` Work Item in `defining_scope`, or a
-resumed Work Item in `reconstructing_experiments`, the server creates the
-`reconstruct_experiments` action and completion invokes
-Research validation, which parses the accumulated draft, persists immutable
-PaperExperiment revisions, links them to the Work Item, and advances its stage
-in one PostgreSQL transaction. Every draft document must belong to the Work
-Item's intake snapshot. The accepted PaperExperiment revision advances
-the Work Item to `selecting_experiments`. Starting that stage creates the
+stage, and creates or explicitly retries the Agent Task before committing the
+transaction. `retry_task_id` is optional for a new stage or a resumed
+`accepted`/`running` Task. A failed, cancelled, or Research-rejected completed
+Task must supply the exact current-stage attempt ID. The client does not submit
+`stage`, `action`, or Research revision IDs. The response contains the accepted
+`task_id`, which the client then opens through the Task events route.
+
+For an `objective_research` Work Item in `defining_scope`, or a resumed Work
+Item in `reconstructing_experiments`, the server creates the
+`reconstruct_experiments` action and completion invokes Research validation,
+which parses the accumulated draft, persists immutable PaperExperiment
+revisions, links them to the Work Item, and advances its stage in one
+PostgreSQL transaction. Every draft document must belong to the Work Item's
+intake snapshot. The accepted PaperExperiment revision advances the Work Item
+to `selecting_experiments`. Starting that stage creates the
 `select_objective_experiments` action, provides the fixed experiment projection
 and local-key mapping, and invokes Selection materialization after the Task
 completes. The formal Selection and Work Item handoff are committed together.

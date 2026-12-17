@@ -120,9 +120,10 @@ async function readApiResponse(response: Response): Promise<ApiResponse> {
 	return payload as ApiResponse;
 }
 
-async function readApiData(response: Response) {
+async function readApiData(response: Response, onMeta?: (meta: ApiResponse['meta']) => void) {
 	const payload = await readApiResponse(response);
 	if (payload.code !== 200) throw buildApiError(payload);
+	onMeta?.(payload.meta);
 	return payload.data;
 }
 
@@ -132,7 +133,11 @@ export async function throwApiError(response: Response): Promise<never> {
 	throw buildApiError(payload);
 }
 
-export async function requestJson(path: string, init: RequestInit = {}) {
+export async function requestJson(
+	path: string,
+	init: RequestInit = {},
+	onMeta?: (meta: ApiResponse['meta']) => void
+) {
 	const headers = new Headers(init.headers ?? {});
 	if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
 		headers.set('Content-Type', 'application/json');
@@ -159,7 +164,7 @@ export async function requestJson(path: string, init: RequestInit = {}) {
 		}
 		return payload;
 	}
-	return readApiData(response);
+	return readApiData(response, onMeta);
 }
 
 export async function requestText(path: string, init: RequestInit = {}) {

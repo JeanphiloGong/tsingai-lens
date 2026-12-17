@@ -388,10 +388,26 @@ export async function readTaskUpdates(
 	onEvent?: (event: TaskExecutionEvent) => void,
 	onOpen?: () => void
 ): Promise<TaskState> {
-	const response = await fetch(
-		buildApiUrl(`${taskPath(conversationId, taskId)}/events?after_revision=${afterRevision}`),
-		{ signal, credentials: 'same-origin', headers: { Accept: 'text/event-stream' } }
+	await readTaskEvents(
+		`${taskPath(conversationId, taskId)}/events?after_revision=${afterRevision}`,
+		signal,
+		onEvent,
+		onOpen
 	);
+	return fetchTaskState(conversationId, signal, taskId);
+}
+
+export async function readTaskEvents(
+	path: string,
+	signal?: AbortSignal,
+	onEvent?: (event: TaskExecutionEvent) => void,
+	onOpen?: () => void
+) {
+	const response = await fetch(buildApiUrl(path), {
+		signal,
+		credentials: 'same-origin',
+		headers: { Accept: 'text/event-stream' }
+	});
 	if (!response.ok || !response.headers.get('Content-Type')?.includes('text/event-stream')) {
 		await throwApiError(response);
 	}
@@ -403,7 +419,7 @@ export async function readTaskUpdates(
 	while (true) {
 		const { value, done } = await reader.read();
 		buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
-		const frames = buffer.split('\n\n');
+		const frames = buffer.split(/\r?\n\r?\n/);
 		buffer = frames.pop() ?? '';
 		for (const frame of frames) {
 			let data = '';
@@ -413,19 +429,19 @@ export async function readTaskUpdates(
 				if (line.startsWith('data:')) data += line.slice(5).trim();
 			}
 			if (!data) continue;
+			let payload: TaskExecutionEvent;
 			try {
-				const payload = JSON.parse(data) as Record<string, unknown>;
-				onEvent?.({
-					...payload,
-					event: frameEventName || String(payload.event || 'task.event')
-				} as TaskExecutionEvent);
+				payload = JSON.parse(data);
 			} catch {
-				// The final Task state remains authoritative when an event frame is malformed.
+				// The final persisted state remains authoritative for malformed frames.
+				continue;
+			}
+			if (payload && typeof payload === 'object') {
+				onEvent?.({ ...payload, event: frameEventName || String(payload.event || 'task.event') });
 			}
 		}
 		if (done) break;
 	}
-	return fetchTaskState(conversationId, signal, taskId);
 }
 
 export async function fetchTaskTranscript(

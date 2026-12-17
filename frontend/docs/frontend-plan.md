@@ -12,11 +12,9 @@ frontend/src/routes/_shared/api.ts。
 - Objective 详情使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}。
 - Objective 范围预览使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/scope。
 - 固定版本实验结果使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis?analysis_version={n}。
-- Work Item Task 使用 POST /api/v1/research-work-items/{work_item_id}/tasks，事件流使用 GET /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events。
+- Work Item Task 使用 POST /api/v1/research-work-items/{work_item_id}/tasks，事件流使用 GET /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events。新阶段发送 `expected_revision`，重试失败、取消或研究校验拒绝的当前阶段任务时还要发送精确的 `retry_task_id`。
 
-Objective 页面负责读取 Objective 和 PaperExperiment 投影。Research 执行由
-Work Item Task 负责，前端按事件流显示运行进度。页面不创建 Objective
-Analysis，不写 Finding，也不提供旧的 Evidence Map 或 review 页面。
+Objective 页面负责读取 Objective、当前关联的 Research Work Item 投影和 PaperExperiment 投影。用户可在当前阶段明确启动、继续、恢复、校验已保存草稿或重试失败任务。Research 执行由 Work Item Task 负责，前端按事件流显示运行进度。页面不创建旧的 Objective Analysis 记录，不写 Finding，也不提供旧的 Evidence Map 或 review 页面。
 
 ## 工作空间页面
 

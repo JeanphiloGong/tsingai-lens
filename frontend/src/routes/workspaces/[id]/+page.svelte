@@ -69,6 +69,8 @@
 			!activeDocumentIds.has(document.document_id)
 	);
 	$: objectiveCount = objectiveList?.objectives.length ?? 0;
+	$: publishedCount =
+		objectiveList?.objectives.filter((item) => item.published_analysis_version != null).length ?? 0;
 	$: workspaceStage = objectiveCount
 		? 'objectives'
 		: discoveryLoading
@@ -551,9 +553,18 @@
 				>
 			</div>
 		</div>
-		<div>
+		<div class:complete={publishedCount > 0} class:actionable={objectiveCount > 0}>
 			<span>4</span>
-			<div><strong>{$t('overview.currentModel.progress.analysis')}</strong><small>--</small></div>
+			<div>
+				{#if objectiveCount}
+					<a href={resolve('/workspaces/[id]/objectives', { id: workspaceId })}>
+						<strong>{$t('overview.currentModel.progress.analysis')}</strong>
+					</a>
+					<small>{$t('objectiveWorkspace.stage.publishedCount', { count: publishedCount })}</small>
+				{:else}
+					<strong>{$t('overview.currentModel.progress.analysis')}</strong><small>--</small>
+				{/if}
+			</div>
 		</div>
 	</div>
 
@@ -931,6 +942,22 @@
 		padding: 14px 16px;
 		border-right: 1px solid var(--border-default);
 		color: var(--text-secondary);
+	}
+
+	.research-progress .actionable {
+		position: relative;
+	}
+
+	.research-progress a {
+		color: var(--info-text);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	.research-progress a::after {
+		content: '';
+		position: absolute;
+		inset: 0;
 	}
 
 	.research-progress > div:last-child {

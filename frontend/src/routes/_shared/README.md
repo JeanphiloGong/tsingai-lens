@@ -31,12 +31,16 @@ This node owns browser-side helpers shared across frontend routes.
   Workspace upload, current Document preparation state, and Research Work Item
   request contracts. Preparation progress is read from the document-owned
   preparation row. Objective discovery returns a Work Item scope and is polled
-  through that Work Item. Clients reject invalid response identities and
-  required containers at the request boundary.
+  through that Work Item. Objective stage actions use the linked Work Item
+  projection, open its same-origin event stream, and name an exact
+  `retry_task_id` for an explicit retry. Clients reject invalid response
+  identities and required containers at the request boundary.
 - `researchView.ts`
-  Shared read clients for Objective summaries/details, Objective scope previews, and
-  fixed-version PaperExperiment analysis projections. It does not start analysis,
-  write Findings, load Evidence maps, or expose review/curation endpoints.
+  Shared read clients for Objective summaries/details, their optional linked
+  Work Item projections, Objective scope previews, and fixed-version
+  PaperExperiment analysis projections. It does not write Findings, load
+  Evidence maps, or expose review/curation endpoints. Stage execution remains
+  in `researchWorkItems.ts`.
 
 - `workspaceGraph.ts`
   Workspace graph root, one-hop neighbor pages and typed node details. Source

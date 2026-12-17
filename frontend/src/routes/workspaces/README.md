@@ -19,12 +19,7 @@ result reads.
   expands neighbors on demand, and opens node details without creating graph
   records or modifying research facts.
 
-Objective pages are read-oriented. They render Finding projections embedded in
-the fixed analysis snapshot. They do not start an Objective analysis, write or
-review Findings, load a separate evidence graph, or submit review decisions.
-Research execution begins through the Research Work Item Task API and its event
-stream. PaperExperiment SourceReference values and Finding support views are
-rendered from the fixed analysis projection.
+The Objective list and detail routes show the current linked Research Work Item when one exists. They expose one explicit action for the current stage. The browser can start a new stage, reconnect to an accepted or running Task, revalidate a completed draft, or retry a failed or Research-rejected attempt. It never writes Findings directly, chooses a Work Item ID from an Objective ID, or submits a second Task for an existing active attempt. Published results remain fixed-version reads from the analysis snapshot.
 
 The Graph route starts at the Workspace node. Select a node to read its details.
 Each expandable node shows a count button before selection. The number excludes

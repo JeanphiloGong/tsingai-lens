@@ -17,8 +17,7 @@ fixed PaperExperiment result inspection.
   currently published Findings and their supporting experiments and sources.
 - /workspaces/[id]/assistant owns Conversation Agent interaction.
 
-The workspace navigation has no legacy Evidence Map, Finding review page or
-Objective Analysis action.
+The workspace navigation has no legacy Evidence Map or Finding review page. Objective pages expose the current Research Work Item stage through the maintained Work Item Task API.
 
 ## Reading the workspace graph
 
@@ -46,19 +45,24 @@ The Objective list reads the paginated Objective list endpoint. Each row shows
 the question, material scope, variables, outcomes, source count and publication
 version. The row links to Objective detail.
 
-Objective detail reads the Objective detail endpoint. A published analysis
-version is loaded through the fixed experiment-analysis endpoint. The page
-renders Finding projections, PaperExperiment measurements, comparisons,
-comparison groups and SourceReference links. Selecting a Finding filters the
-supporting comparison rows through the same snapshot. Candidate Objectives show
-their current metadata without starting an analysis.
+Objective detail reads the Objective detail endpoint and its optional
+`meta.objective_work_items` projection. A published analysis version is loaded
+through the fixed experiment-analysis endpoint. The page renders Finding
+projections, PaperExperiment measurements, comparisons, comparison groups and
+SourceReference links. Selecting a Finding filters the supporting comparison
+rows through the same snapshot. Candidate Objectives show their current
+metadata without automatically starting a Task. A user action may start,
+resume, revalidate, or explicitly retry the linked Work Item's current stage.
 
 ## Research execution
 
 Research execution starts from the Work Item Task API. The browser renders
-committed task events and reloads the persisted Work Item timeline after
-completion. It does not submit formal Research revision identities or create
-Finding records.
+committed task events, reloads the persisted Work Item projection after each
+attempt, and keeps Task completion separate from Research stage acceptance and
+Finding publication. It does not submit formal Research revision identities,
+create Finding records, or start a new Task when an accepted or running Task
+already exists. A retry names the exact failed, cancelled, or Research-rejected
+Task.
 
 ## Source navigation
 
@@ -70,6 +74,8 @@ context.
 ## State and failure handling
 
 - Objective list and detail reads show loading and error states.
+- The Work Item projection shows the current stage, document scope count, Task
+  status, validation reason, and an explicit recovery action when available.
 - An absent published version shows an empty result state.
 - A missing fixed analysis projection shows a retryable error.
 - Task execution progress comes from persisted Work Item events.

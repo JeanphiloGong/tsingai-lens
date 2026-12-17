@@ -423,7 +423,36 @@ const translations: Record<Language, Translations> = {
 			conflict: 'Conflicting results',
 			condition_dependent: 'Condition-dependent',
 			insufficient_confirmation: 'Further evidence needed',
-			analysisMissing: 'Choose an analysis scope to begin.',
+			analysisMissing:
+				'This question has no unique linked analysis. You can still review its sources.',
+			stage: {
+				reconstruct: '1/3 · Reconstruct experiments',
+				select: '2/3 · Select experiments',
+				synthesize: '3/3 · Synthesize findings',
+				papers: 'Scope: {count} papers',
+				continue: 'Continue analysis',
+				resume: 'Resume analysis',
+				view: 'View results',
+				saved: 'Check the saved draft before running another task.',
+				resumeHint: 'An unfinished task is on file. Resume from its last saved step.',
+				validating: 'Checking the draft…',
+				working: 'Analyzing…',
+				steps: '{count} operations completed',
+				approval: 'This task needs approval before it can continue.',
+				interrupted: 'The task was interrupted. Check the last operation before retrying.',
+				blocked: 'Analysis is unavailable at this stage.',
+				cancelled: 'The last task was cancelled.',
+				noPublication: 'Analysis finished without a new published finding.',
+				invalid: 'The draft failed validation. Review the source evidence before retrying.',
+				binding:
+					'The measurements or comparisons could not be linked to the reported conditions. Check the paper before retrying.',
+				stale: 'The analysis changed. Review its current stage before continuing.',
+				down: 'Connection lost. Refresh the status before continuing.',
+				refresh: 'Refresh status',
+				input: 'Paper preparation has changed. Check the papers in the workspace.',
+				timeout: 'The model request timed out.',
+				publishedCount: '{count} with results'
+			},
 			statusError: 'Some analysis statuses could not be loaded.',
 			currentScope: 'Published scope',
 			openPaper: 'Open paper',
@@ -1318,7 +1347,7 @@ const translations: Record<Language, Translations> = {
 				startAnalysis: 'Start analysis',
 				title: 'Research objectives',
 				description:
-					'Choose a focused question, review its scope, then extract and compare evidence.',
+					'Choose a question and run one stage at a time. Each stage uses the papers in its original scope.',
 				refresh: 'Refresh',
 				loading: 'Loading...',
 				search: 'Search research objectives',
@@ -1658,14 +1687,14 @@ const translations: Record<Language, Translations> = {
 					},
 					objectives: {
 						title: 'Research questions are ready to review',
-						body: '{objectives} Objective candidate(s) are available. Choose one question before deep Evidence analysis begins.'
+						body: 'Review {objectives} research questions, continue an analysis or open published results.'
 					}
 				},
 				progress: {
 					collected: 'Papers collected',
 					understood: 'Papers understood',
 					objectives: 'Questions formed',
-					analysis: 'Evidence analyzed'
+					analysis: 'Analyze evidence'
 				},
 				preparationProgressTitle: 'Paper preparation progress',
 				preparationProgressReady: '{ready} / {total} papers ready',
@@ -3844,7 +3873,34 @@ const translations: Record<Language, Translations> = {
 			conflict: '文献结果冲突',
 			condition_dependent: '结果依赖条件',
 			insufficient_confirmation: '需要更多证据',
-			analysisMissing: '选择分析范围后开始分析。',
+			analysisMissing: '此目标没有唯一对应的分析工作项，暂时无法启动分析。',
+			stage: {
+				reconstruct: '1/3 · 还原论文实验',
+				select: '2/3 · 筛选实验',
+				synthesize: '3/3 · 汇总研究发现',
+				papers: '分析范围 {count} 篇论文',
+				continue: '继续分析',
+				resume: '恢复分析',
+				view: '查看结果',
+				saved: '已有草稿，继续后先校验已保存的结果。',
+				resumeHint: '已有未完成的任务，可从上次保存的位置继续。',
+				validating: '正在校验草稿…',
+				working: '正在分析…',
+				steps: '已完成 {count} 次操作',
+				approval: '任务需要审批，暂时无法继续。',
+				interrupted: '任务已中断，请先核实上次操作的结果。',
+				blocked: '当前阶段暂时无法启动分析。',
+				cancelled: '上次任务已取消。',
+				noPublication: '分析已结束，本次没有发布新的研究发现。',
+				invalid: '草稿未通过校验，请核对原文证据后重试。',
+				binding: '测量值或对比结果与实验条件的对应关系尚未核实，请核对原文后重试。',
+				stale: '分析状态已变化，请核对当前阶段后继续。',
+				down: '连接中断，请先刷新状态再继续。',
+				refresh: '刷新状态',
+				input: '论文准备状态已变化，请在工作区核对文献。',
+				timeout: '模型请求超时。',
+				publishedCount: '{count} 个目标已有结果'
+			},
 			statusError: '部分分析状态暂时无法加载。',
 			currentScope: '已发布范围',
 			openPaper: '打开文献',
@@ -4688,9 +4744,9 @@ const translations: Record<Language, Translations> = {
 				confirmed: '已确认',
 				candidate: '待确认',
 				confirmAndAnalyze: '确认并分析',
-				startAnalysis: '开始分析',
+				startAnalysis: '启动分析',
 				title: '研究目标',
-				description: '选择一个具体问题，审阅分析范围，再让系统逐篇提取并比较证据。',
+				description: '选择一个研究问题，按阶段分析当时纳入的论文。每次只执行当前阶段。',
 				refresh: '刷新',
 				loading: '正在加载...',
 				search: '搜索研究目标',
@@ -5023,7 +5079,7 @@ const translations: Record<Language, Translations> = {
 					},
 					objectives: {
 						title: '研究问题已准备好供审阅',
-						body: '当前有 {objectives} 个候选研究目标。选择一个问题后，系统才会开始深入证据分析。'
+						body: '当前有 {objectives} 个研究目标，可逐个启动或继续分析，查看已发布的结果。'
 					}
 				},
 				progress: {

@@ -1,4 +1,5 @@
 import { requestJson } from './api';
+import { readTaskEvents, type TaskExecutionEvent } from '$lib/agent/api';
 
 export type DocumentPreparationState = {
 	workspace_id: string;
@@ -36,6 +37,106 @@ export type ResearchWorkItemDetail = ResearchWorkItemScope & {
 	requires_user_confirmation: boolean;
 	blocked_reason: string | null;
 };
+
+export type ObjectiveWorkItem = Pick<
+	ResearchWorkItemDetail,
+	| 'work_item_id'
+	| 'status'
+	| 'current_stage'
+	| 'revision'
+	| 'requires_user_confirmation'
+	| 'blocked_reason'
+> & {
+	document_count: number;
+	task_id: string | null;
+	task_status: string | null;
+	error_code: string | null;
+};
+
+export function objectiveWorkItem(
+	metadata: unknown,
+	objectiveId: string
+): ObjectiveWorkItem | null {
+	if (!metadata || typeof metadata !== 'object' || !Object.hasOwn(metadata, objectiveId))
+		return null;
+	const item = (metadata as Record<string, ObjectiveWorkItem>)[objectiveId];
+	if (
+		!item ||
+		typeof item.work_item_id !== 'string' ||
+		!item.work_item_id.trim() ||
+		!Number.isSafeInteger(item.revision) ||
+		item.revision < 0 ||
+		!Number.isSafeInteger(item.document_count) ||
+		item.document_count < 0 ||
+		typeof item.current_stage !== 'string' ||
+		typeof item.status !== 'string' ||
+		!(item.blocked_reason === null || typeof item.blocked_reason === 'string') ||
+		typeof item.requires_user_confirmation !== 'boolean' ||
+		!(
+			(item.task_id === null && item.task_status === null) ||
+			(typeof item.task_id === 'string' &&
+				item.task_id.trim() &&
+				typeof item.task_status === 'string')
+		)
+	)
+		return null;
+	return item;
+}
+
+export function canRetryObjectiveStage(item: ObjectiveWorkItem) {
+	return (
+		item.task_status === 'failed' ||
+		item.task_status === 'cancelled' ||
+		(item.task_status === 'completed' && !!item.blocked_reason)
+	);
+}
+
+export async function runObjectiveStage(
+	item: ObjectiveWorkItem,
+	signal: AbortSignal,
+	onEvent: (event: TaskExecutionEvent) => void
+) {
+	const path = `/research-work-items/${encodeURIComponent(item.work_item_id)}/tasks`;
+	let taskId = item.task_id;
+	if (item.status !== 'active' || item.requires_user_confirmation)
+		throw new Error('error.requestFailed');
+	if (item.task_status !== 'accepted' && item.task_status !== 'running') {
+		const retry = canRetryObjectiveStage(item);
+		if (!retry && item.task_status !== null && item.task_status !== 'completed')
+			throw new Error('error.requestFailed');
+		const result = await requestJson(path, {
+			method: 'POST',
+			signal,
+			body: JSON.stringify({
+				expected_revision: item.revision,
+				retry_task_id: retry ? taskId : undefined
+			})
+		});
+		if (typeof result?.task_id !== 'string' || !result.task_id.trim()) {
+			throw new Error('error.requestFailed');
+		}
+		// Research validated the saved draft. Only the refreshed Objective can show the next stage.
+		if (item.task_status === 'completed' && !retry) {
+			if (result.status === 'completed' && result.task_id === taskId) return;
+			throw new Error('error.requestFailed');
+		}
+		if (
+			result.task_id === taskId ||
+			(result.status !== 'accepted' && result.status !== 'running')
+		) {
+			throw new Error('error.requestFailed');
+		}
+		taskId = result.task_id;
+	}
+	if (!taskId) throw new Error('error.requestFailed');
+	await readTaskEvents(
+		`${path}/${encodeURIComponent(taskId)}/events?after_revision=0`,
+		signal,
+		(event) => {
+			if (event.task_id === taskId && event.work_item_id === item.work_item_id) onEvent(event);
+		}
+	);
+}
 
 export async function prepareWorkspaceDocument(
 	workspaceId: string,

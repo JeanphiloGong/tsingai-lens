@@ -1,7 +1,8 @@
 import { requestJson } from './api';
+import { objectiveWorkItem, type ObjectiveWorkItem } from './researchWorkItems';
 
 export type ObjectiveSummary = {
-	workspace_id: string;
+	work_item: ObjectiveWorkItem | null;
 	objective_id: string;
 	rank: number;
 	question: string;
@@ -25,6 +26,7 @@ export type ObjectiveList = {
 };
 
 export type ObjectiveDetail = ObjectiveSummary & {
+	workspace_id: string;
 	mechanisms: string[];
 	constraints: string[];
 	excluded_document_ids: string[];
@@ -203,29 +205,44 @@ export type ExperimentAnalysisProjection = {
 	findings: ExperimentFinding[];
 };
 
-export async function fetchWorkspaceObjectives(workspaceId: string): Promise<ObjectiveList> {
+export async function fetchWorkspaceObjectives(
+	workspaceId: string,
+	signal?: AbortSignal
+): Promise<ObjectiveList> {
+	let items: unknown;
 	const data = (await requestJson(
-		'/workspaces/' + encodeURIComponent(workspaceId) + '/objectives'
+		'/workspaces/' + encodeURIComponent(workspaceId) + '/objectives',
+		{ signal },
+		(meta) => {
+			items = meta?.objective_work_items;
+		}
 	)) as ObjectiveList;
-	if (data.workspace_id !== workspaceId) {
+	if (data.workspace_id !== workspaceId || !Array.isArray(data.objectives)) {
 		throw new Error('Objective list response does not match workspace_id.');
 	}
+	for (const objective of data.objectives)
+		objective.work_item = objectiveWorkItem(items, objective.objective_id);
 	return data;
 }
 
 export async function fetchObjectiveDetail(
 	workspaceId: string,
-	objectiveId: string
+	objectiveId: string,
+	signal?: AbortSignal
 ): Promise<ObjectiveDetail> {
 	const path =
 		'/workspaces/' +
 		encodeURIComponent(workspaceId) +
 		'/objectives/' +
 		encodeURIComponent(objectiveId);
-	const data = (await requestJson(path)) as ObjectiveDetail;
+	let items: unknown;
+	const data = (await requestJson(path, { signal }, (meta) => {
+		items = meta?.objective_work_items;
+	})) as ObjectiveDetail;
 	if (data.workspace_id !== workspaceId || data.objective_id !== objectiveId) {
 		throw new Error('Objective detail response does not match the requested resource.');
 	}
+	data.work_item = objectiveWorkItem(items, objectiveId);
 	return data;
 }
 

@@ -2,8 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { resolve } from '$app/paths';
+	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { onDestroy } from 'svelte';
 	import { ArrowLeft, RefreshCw } from '@lucide/svelte';
+	import ObjectiveAnalysis from '../ObjectiveAnalysis.svelte';
 	import FindingResults from '../../_components/FindingResults.svelte';
 	import ExperimentResults from '../../_components/ExperimentResults.svelte';
 	import { errorMessage } from '../../../../_shared/api';
@@ -43,37 +45,50 @@
 	});
 
 	async function loadObjective() {
+		const key = loadedKey;
 		loading = true;
 		error = '';
-		projectionError = '';
+		objective = null;
 		projection = null;
 		try {
 			const result = await fetchObjectiveDetail(workspaceId, objectiveId);
-			if (disposed) return;
-			objective = result;
-			const version = result.published_analysis_version;
-			if (version !== null) {
-				try {
-					projection = await fetchExperimentAnalysis(workspaceId, objectiveId, version);
-				} catch (err) {
-					projectionError = errorMessage(err);
-				}
-			}
+			if (!disposed && key === loadedKey) await updateObjective(result);
 		} catch (err) {
-			if (!disposed) error = errorMessage(err);
+			if (!disposed && key === loadedKey) error = errorMessage(err);
 		} finally {
-			if (!disposed) loading = false;
+			if (!disposed && key === loadedKey) loading = false;
+		}
+	}
+
+	async function updateObjective(result: ObjectiveDetail) {
+		if (result.workspace_id !== workspaceId || result.objective_id !== objectiveId) return;
+		objective = result;
+		const version = result.published_analysis_version;
+		if (version === projection?.analysis_version) return;
+		projectionError = '';
+		projection = null;
+		if (version === null) return;
+		try {
+			const data = await fetchExperimentAnalysis(workspaceId, objectiveId, version);
+			if (!disposed && objective === result) projection = data;
+		} catch (err) {
+			if (!disposed && objective === result) projectionError = errorMessage(err);
 		}
 	}
 
 	async function selectFinding(findingId: string) {
-		const params = new URLSearchParams($page.url.searchParams);
+		const params = new SvelteURLSearchParams($page.url.searchParams);
 		params.set('finding_id', findingId);
-		await goto(`${$page.url.pathname}?${params.toString()}`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
-		});
+		await goto(
+			resolve(
+				`/workspaces/${encodeURIComponent(workspaceId)}/objectives/${encodeURIComponent(objectiveId)}?${params}`
+			),
+			{
+				replaceState: true,
+				keepFocus: true,
+				noScroll: true
+			}
+		);
 	}
 </script>
 
@@ -98,7 +113,15 @@
 				<h1>{objective.question}</h1>
 				<p>{objective.material_scope.join(' · ') || objective.objective_id}</p>
 			</div>
-			<span>{objective.published_analysis_version === null ? 'Candidate' : 'Published'}</span>
+			<span
+				>{objective.published_analysis_version
+					? `v${objective.published_analysis_version}`
+					: $t(
+							objective.confirmation_status === 'confirmed'
+								? 'research.objectives.confirmed'
+								: 'objectiveWorkspace.candidate'
+						)}</span
+			>
 		</header>
 		<dl class="summary">
 			<div>
@@ -114,9 +137,8 @@
 				<dd>{objective.seed_document_ids.length}</dd>
 			</div>
 		</dl>
-		{#if objective.published_analysis_version === null}
-			<p class="empty">{$t('objectiveWorkspace.analysisMissing')}</p>
-		{:else if projectionError}
+		<ObjectiveAnalysis {workspaceId} {objective} onUpdate={updateObjective} />
+		{#if projectionError}
 			<div class="state state--error" role="alert">
 				<p>{projectionError}</p>
 				<button class="btn btn--ghost" type="button" on:click={() => void loadObjective()}>
@@ -143,6 +165,8 @@
 
 <style>
 	.objective-detail {
+		overflow-wrap: anywhere;
+		grid-template-columns: minmax(0, 1fr);
 		display: grid;
 		gap: 20px;
 		max-width: 1200px;
@@ -168,7 +192,8 @@
 		margin-top: 6px;
 	}
 	header > span {
-		color: var(--brand-primary);
+		color: var(--info-text);
+		white-space: nowrap;
 	}
 	.summary {
 		display: grid;
@@ -188,14 +213,20 @@
 	dd {
 		margin: 4px 0 0;
 	}
-	.state,
-	.empty {
+	.state {
 		padding: 36px 0;
 	}
 	.state--error {
 		color: var(--danger-text, #b42318);
 	}
 	@media (max-width: 720px) {
+		header {
+			flex-direction: column;
+			gap: 6px;
+		}
+		h1 {
+			font-size: 22px;
+		}
 		.summary {
 			grid-template-columns: 1fr;
 		}

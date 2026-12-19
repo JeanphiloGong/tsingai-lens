@@ -4,7 +4,7 @@ from hashlib import sha256
 import pytest
 from sqlalchemy import literal_column, select, text
 
-from infra.persistence.postgres.models.workspace import WorkspaceORM
+from sqlalchemy.orm import load_only
 from infra.persistence.postgres.models.conversation import (
     ConversationORM,
     MessageFeedbackORM,
@@ -19,32 +19,24 @@ pytestmark = [
 ]
 
 
+async def _seed_cutover(db, workspace_id, owner_id, conversation_id, now):
+    # Later ORM versions require Workspace policy and Work Item columns.
+    await db.execute(text("""
+        INSERT INTO workspaces (workspace_id, owner_user_id, name, status, created_at, updated_at)
+        VALUES (:workspace, :owner, 'Migration V2', 'idle', :now, :now)
+    """), {"workspace": workspace_id, "owner": owner_id, "now": now})
+    await db.execute(text("""
+        INSERT INTO chat_conversations (conversation_id, workspace_id, user_id, created_at, updated_at)
+        VALUES (:conversation, :workspace, :owner, :now, :now)
+    """), {"conversation": conversation_id, "workspace": workspace_id, "owner": owner_id, "now": now})
+
+
 async def test_backfill_is_idempotent_and_preserves_feedback(
     postgres_session_factory,
 ):
     now = datetime.now(UTC)
     async with postgres_session_factory.begin() as db:
-        db.add(
-            WorkspaceORM(
-                workspace_id="migration-v2-workspace",
-                owner_user_id="migration-v2-owner",
-                name="Migration V2",
-                status="idle",
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        await db.flush()
-        db.add(
-            ConversationORM(
-                conversation_id="migration-v2-conversation",
-                user_id="migration-v2-owner",
-                workspace_id="migration-v2-workspace",
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        await db.flush()
+        await _seed_cutover(db, "migration-v2-workspace", "migration-v2-owner", "migration-v2-conversation", now)
         await db.execute(text("""
             INSERT INTO chat_messages
                 (message_id, conversation_id, position, role, content, source_contexts, created_at)
@@ -79,12 +71,16 @@ async def test_backfill_is_idempotent_and_preserves_feedback(
     async with postgres_session_factory() as db:
         messages = (
             await db.scalars(
-                select(MessageORM)
+                select(MessageORM).options(load_only(MessageORM.parent_message_id))
                 .where(MessageORM.conversation_id == "migration-v2-conversation")
                 .order_by(literal_column("chat_messages.position"))
             )
         ).all()
-        conversation = await db.get(ConversationORM, "migration-v2-conversation")
+        conversation = await db.get(ConversationORM, "migration-v2-conversation", options=[
+            load_only(ConversationORM.current_message_id, ConversationORM.path_revision, ConversationORM.updated_at)
+        ])
+        assert conversation.updated_at == now
+        assert second.updated_message_count == 0
         feedback = await db.get(MessageFeedbackORM, "migration-v2-feedback")
 
     assert [message.parent_message_id for message in messages] == [
@@ -100,27 +96,7 @@ async def test_backfill_is_idempotent_and_preserves_feedback(
 async def test_backfill_reports_non_contiguous_history(postgres_session_factory):
     now = datetime.now(UTC)
     async with postgres_session_factory.begin() as db:
-        db.add(
-            WorkspaceORM(
-                workspace_id="migration-v2-gap-workspace",
-                owner_user_id="migration-v2-gap-owner",
-                name="Migration V2 Gap",
-                status="idle",
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        await db.flush()
-        db.add(
-            ConversationORM(
-                conversation_id="migration-v2-gap-conversation",
-                user_id="migration-v2-gap-owner",
-                workspace_id="migration-v2-gap-workspace",
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        await db.flush()
+        await _seed_cutover(db, "migration-v2-gap-workspace", "migration-v2-gap-owner", "migration-v2-gap-conversation", now)
         await db.execute(text("""
             INSERT INTO chat_messages
                 (message_id, conversation_id, position, role, content, source_contexts, created_at)

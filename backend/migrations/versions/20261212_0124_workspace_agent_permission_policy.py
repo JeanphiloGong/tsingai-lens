@@ -41,6 +41,18 @@ def upgrade() -> None:
             nullable=True,
         ),
     )
+    # Existing action-scoped consent cannot authorize every new Agent tool.
+    # Preserve the historical settings in the intermediate archive and ask
+    # the owner to confirm future writes until they select a new policy.
+    if "legacy_read_only" in {c["name"] for c in sa.inspect(op.get_bind()).get_columns("workspaces")}:
+        op.execute("""
+            UPDATE workspaces SET agent_permission_mode =
+                CASE WHEN legacy_read_only THEN 'read_only' ELSE 'confirm' END
+        """)
+        op.drop_column("workspaces", "legacy_read_only")
+    else:
+        # Earlier retirement builds already removed the original policy.
+        op.execute("UPDATE workspaces SET agent_permission_mode = 'read_only'")
     op.create_check_constraint(
         "workspace_agent_permission_mode_valid",
         "workspaces",

@@ -34,6 +34,10 @@ async def test_retirement_replays_real_chat_history(
                  '{"response_id":"response_ambiguous","status":"interrupted","message_id":"streamed"}')
         """))
         await db.execute(text("""
+            UPDATE chat_conversations SET operation_permission = '{"mode":"read_only"}'
+            WHERE conversation_id = 'uncertain'
+        """))
+        await db.execute(text("""
             INSERT INTO chat_messages (message_id, conversation_id, position, role, content, created_at)
             VALUES ('question', 'comparison', 0, 'user', 'Compare the heat treatments.', now()),
                    ('request', 'comparison', 1, 'assistant', '', now()),
@@ -56,6 +60,8 @@ async def test_retirement_replays_real_chat_history(
                 (call_id, session_id, trigger_message_id, response_message_id, purpose,
                  model, request, request_digest, status, started_at)
             VALUES ('provider-call', 'comparison', 'question', 'answer', 'decision',
+                    'fixture-model', '{}', :digest, 'provider_succeeded', now()),
+                   ('unknown-provider-call', 'comparison', 'question', NULL, 'decision',
                     'fixture-model', '{}', :digest, 'provider_succeeded', now())
         """), {"digest": sha256(b"{}").hexdigest()})
 
@@ -67,11 +73,13 @@ async def test_retirement_replays_real_chat_history(
         report = await run(db)
         assert report.created_task_ids == [task_id]
         assert report.linked_model_call_ids == ["provider-call"]
+        assert report.unlinked_model_call_ids == ["unknown-provider-call"]
         assert len(report.reconciliation_operation_ids) == 1
         assert report.unresolved_response_ids == ["response_ambiguous"]
         repeated = await run(db)
         assert not repeated.created_task_ids
         assert not repeated.created_operation_ids
+        assert not repeated.linked_model_call_ids
 
     config = Config("alembic.ini")
     with pytest.raises(RuntimeError, match="verify the archive"):
@@ -86,6 +94,7 @@ async def test_retirement_replays_real_chat_history(
 
     with postgres_sync_engine.connect() as conn:
         inspector = inspect(conn)
+        assert conn.scalar(text("SELECT agent_permission_mode FROM workspaces")) == "read_only"
         assert not inspector.has_table("chat_sessions")
         assert not inspector.has_table("chat_tool_calls")
         assert not inspector.has_table("feedback_cases")

@@ -29,6 +29,8 @@ def upgrade() -> None:
               WHERE tool_requests <> '[]'::jsonb OR tool_call_id IS NOT NULL
                  OR (tool_result IS NOT NULL AND tool_result <> 'null'::jsonb)
           )
+          OR EXISTS (SELECT 1 FROM workspaces WHERE agent_default_permission IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM chat_conversations WHERE operation_permission IS NOT NULL)
           OR EXISTS (SELECT 1 FROM analysis_jobs)
           OR EXISTS (SELECT 1 FROM feedback_datasets)
           OR EXISTS (SELECT 1 FROM feedback_cases)
@@ -105,6 +107,15 @@ def upgrade() -> None:
         ALTER INDEX ix_objective_experiment_selection_collection_id RENAME TO ix_objective_experiment_selection_workspace_id;
         ALTER INDEX ix_pipeline_runs_collection_id RENAME TO ix_pipeline_runs_workspace_id;
         ALTER INDEX ix_collections_owner_user_id RENAME TO ix_workspaces_owner_user_id;
+
+        -- Keep the most restrictive legacy mode until Workspace policy is
+        -- installed. A scoped grant must never become unrestricted auto.
+        ALTER TABLE workspaces ADD COLUMN legacy_read_only boolean NOT NULL DEFAULT false;
+        UPDATE workspaces w SET legacy_read_only = true
+        WHERE w.agent_default_permission->>'mode' = 'read_only' OR EXISTS (
+            SELECT 1 FROM chat_conversations c WHERE c.workspace_id = w.workspace_id
+            AND c.operation_permission->>'mode' = 'read_only'
+        );
 
         DROP TABLE
             feedback_export_members,

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +12,7 @@ import sys
 
 from sqlalchemy import literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +63,11 @@ async def backfill_conversation(
     async with db.begin():
         conversation = await db.scalar(
             select(ConversationORM)
+            # b71000000006 predates Conversation Work Items and Message citations.
+            .options(load_only(
+                ConversationORM.user_id, ConversationORM.current_message_id,
+                ConversationORM.current_task_id, ConversationORM.path_revision,
+            ))
             .where(ConversationORM.conversation_id == conversation_id)
             .with_for_update()
         )
@@ -77,6 +82,10 @@ async def backfill_conversation(
         rows = (
             await db.execute(
                 select(MessageORM, position)
+                .options(load_only(
+                    MessageORM.role, MessageORM.source_contexts, MessageORM.content,
+                    MessageORM.parent_message_id,
+                ))
                 .where(MessageORM.conversation_id == conversation_id)
                 .order_by(position, MessageORM.message_id)
                 .with_for_update()
@@ -132,6 +141,9 @@ async def backfill_conversation(
                     "target is not a non-empty assistant message",
                 )
                 return report
+            if feedback.user_id != conversation.user_id:
+                report.add_unresolved("feedback", feedback.feedback_id, "owner mismatch")
+                return report
             if feedback.response_digest != response_digest(message.content):
                 report.add_unresolved(
                     "feedback",
@@ -167,7 +179,7 @@ async def backfill_conversation(
                     conversation.path_revision, len(messages)
                 )
             report.current_message_id = conversation.current_message_id
-        conversation.updated_at = datetime.now(UTC)
+        # Preserve historical sort order and the response timestamp fallback.
     return report
 
 

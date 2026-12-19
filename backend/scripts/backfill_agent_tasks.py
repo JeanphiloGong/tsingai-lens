@@ -14,6 +14,7 @@ import sys
 from sqlalchemy import MetaData, Table, literal_column, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,8 @@ class TaskBackfillReport:
     created_task_ids: list[str] = field(default_factory=list)
     created_operation_ids: list[str] = field(default_factory=list)
     linked_model_call_ids: list[str] = field(default_factory=list)
+    unlinked_model_call_ids: list[str] = field(default_factory=list)
+    unlinked_tool_call_ids: list[str] = field(default_factory=list)
     unresolved_response_ids: list[str] = field(default_factory=list)
     reconciliation_operation_ids: list[str] = field(default_factory=list)
     unresolved: list[dict[str, str]] = field(default_factory=list)
@@ -104,6 +107,7 @@ async def _backfill_one(
     conversation: ConversationORM,
     snapshot: dict[str, object],
     report: TaskBackfillReport,
+    tasks: Table,
 ) -> tuple[str, tuple[MessageORM, ...]] | None:
     response_id = str(snapshot["response_id"])
     if snapshot.get("response_count", 1) != 1:
@@ -122,6 +126,11 @@ async def _backfill_one(
     messages = (
         await db.execute(
             select(MessageORM, tool_requests)
+            .options(load_only(
+                MessageORM.role, MessageORM.content, MessageORM.parent_message_id,
+                MessageORM.produced_by_task_id, MessageORM.copied_from_message_id,
+                MessageORM.operation_id, MessageORM.created_at,
+            ))
             .where(MessageORM.conversation_id == conversation.conversation_id)
             .order_by(position, MessageORM.message_id)
         )
@@ -154,11 +163,10 @@ async def _backfill_one(
     if conversation.forked_from_message_id or final.copied_from_message_id:
         report.add_unresolved(response_id, "legacy Fork execution requires provenance review")
         return None
-    if final.parent_message_id is not None:
-        for previous, current in zip(turn, turn[1:]):
-            if current.parent_message_id != previous.message_id:
-                report.add_unresolved(response_id, "legacy turn does not match the parent path")
-                return None
+    for previous, current in zip(turn, turn[1:]):
+        if current.parent_message_id != previous.message_id:
+            report.add_unresolved(response_id, "legacy turn does not match the parent path")
+            return None
     task_id = stable_task_id(response_id)
     if final.produced_by_task_id not in {None, task_id}:
         report.add_unresolved(response_id, "final Message belongs to another Task")
@@ -187,9 +195,11 @@ async def _backfill_one(
         report.add_unresolved(response_id, "checkpoint is not a JSON object")
         return None
 
-    task = await db.get(AgentTaskORM, task_id, with_for_update=True)
+    task = (await db.execute(
+        select(tasks).where(tasks.c.task_id == task_id).with_for_update()
+    )).one_or_none()
     if task is None:
-        task = AgentTaskORM(
+        await db.execute(tasks.insert().values(
             task_id=task_id,
             session_id=conversation.conversation_id,
             trigger_kind="user_message",
@@ -200,27 +210,26 @@ async def _backfill_one(
             started_at=started_at,
             updated_at=updated_at,
             finished_at=finished_at,
-        )
-        db.add(task)
-        await db.flush()
+        ))
         final.produced_by_task_id = task_id
         await db.flush()
-        task.final_message_id = final.message_id
-        task.status = "completed"
+        await db.execute(tasks.update().where(tasks.c.task_id == task_id).values(
+            final_message_id=final.message_id, checkpoint_message_id=final.message_id,
+            status="completed",
+        ))
         report.created_task_ids.append(task_id)
     elif (
         task.session_id != conversation.conversation_id
         or task.trigger_message_id != trigger.message_id
         or task.status != status
         or task.final_message_id != final.message_id
+        or task.checkpoint_message_id != final.message_id
+        or task.checkpoint_revision != revision or task.checkpoint != checkpoint
     ):
         report.add_unresolved(response_id, "existing Task does not match the legacy identity")
         return None
 
     final.produced_by_task_id = task_id
-    task.checkpoint_message_id = checkpoint_message_id or (
-        final.message_id if status == "completed" else None
-    )
     return task_id, tuple(turn)
 
 
@@ -231,6 +240,7 @@ async def _backfill_operations(
     task_id: str,
     report: TaskBackfillReport,
     tool_calls: Table,
+    operations: Table,
 ) -> None:
     assistants = {
         message.message_id: message for message in turn if message.role == "assistant"
@@ -254,11 +264,13 @@ async def _backfill_operations(
         status, needs_reconciliation = _operation_status(call)
         if needs_reconciliation:
             report.reconciliation_operation_ids.append(operation_id)
-        operation = await db.get(AgentOperationORM, operation_id, with_for_update=True)
+        operation = (await db.execute(
+            select(operations).where(operations.c.operation_id == operation_id).with_for_update()
+        )).one_or_none()
         if operation is None:
             message.produced_by_task_id = task_id
             await db.flush()
-            operation = AgentOperationORM(
+            await db.execute(operations.insert().values(
                 operation_id=operation_id,
                 task_id=task_id,
                 tool_call_id=call.tool_call_id,
@@ -267,6 +279,7 @@ async def _backfill_operations(
                 arguments=dict(call.arguments),
                 arguments_digest=call.arguments_digest,
                 risk=call.risk,
+                decision_basis=call.decision_basis,
                 status=status,
                 result=(
                     {
@@ -288,41 +301,59 @@ async def _backfill_operations(
                 decided_at=call.decided_at,
                 started_at=call.started_at,
                 finished_at=call.finished_at,
-                created_at=call.started_at or datetime.now(UTC),
-                updated_at=call.finished_at or call.started_at or datetime.now(UTC),
-            )
-            db.add(operation)
+                created_at=call.started_at or call.finished_at or message.created_at,
+                updated_at=call.finished_at or call.started_at or message.created_at,
+            ))
             report.created_operation_ids.append(operation_id)
-        elif operation.task_id != task_id:
-            report.unresolved.append(
-                {"response_id": task_id, "reason": "Operation belongs to another Task"}
-            )
+        elif (
+            operation.task_id != task_id or operation.tool_call_id != call.tool_call_id
+            or operation.assistant_message_id != message.message_id
+            or operation.arguments_digest != call.arguments_digest
+            or operation.arguments != call.arguments or operation.status != status
+        ):
+            raise RuntimeError("Existing Operation conflicts with archived tool call")
+        tool_message = (await db.scalars(
+            select(MessageORM).options(load_only(MessageORM.produced_by_task_id, MessageORM.operation_id))
+            .where(MessageORM.conversation_id == conversation_id, MessageORM.role == "tool",
+                   literal_column("chat_messages.tool_call_id") == call.tool_call_id)
+        )).one_or_none()
+        if tool_message is not None:
+            if (
+                tool_message.message_id not in {item.message_id for item in turn}
+                or tool_message.produced_by_task_id not in {None, task_id}
+                or tool_message.operation_id not in {None, operation_id}
+            ):
+                raise RuntimeError("Tool Message does not belong to the verified turn")
+            tool_message.produced_by_task_id = task_id
+            tool_message.operation_id = operation_id
 
 
 async def _link_model_calls(
     db: AsyncSession,
     conversation_id: str,
-    trigger_message_id: str,
-    final_message_id: str,
+    turn: tuple[MessageORM, ...],
     task_id: str,
     report: TaskBackfillReport,
 ) -> None:
     calls = (
         await db.scalars(
             select(ChatModelCallORM)
+            .options(load_only(ChatModelCallORM.task_id, ChatModelCallORM.sequence))
             .where(
                 ChatModelCallORM.session_id == conversation_id,
-                (ChatModelCallORM.trigger_message_id == trigger_message_id)
-                & (
-                    (ChatModelCallORM.response_message_id == final_message_id)
-                    | (ChatModelCallORM.response_message_id.is_(None))
+                ChatModelCallORM.trigger_message_id == turn[0].message_id,
+                ChatModelCallORM.response_message_id.in_(
+                    message.message_id for message in turn
+                    if message.role == "assistant" and message.produced_by_task_id == task_id
                 ),
             )
             .order_by(ChatModelCallORM.started_at, ChatModelCallORM.call_id)
         )
     ).all()
     for sequence, call in enumerate(calls):
-        if call.task_id not in {None, task_id}:
+        if call.task_id is not None:
+            if call.task_id != task_id or call.sequence != sequence:
+                raise RuntimeError("ModelCall Task or sequence conflict")
             continue
         call.task_id = task_id
         call.sequence = sequence
@@ -333,14 +364,22 @@ async def run(db: AsyncSession) -> TaskBackfillReport:
     report = TaskBackfillReport()
     async with db.begin():
         connection = await db.connection()
-        tool_calls = await connection.run_sync(
-            lambda sync: Table("chat_tool_calls", MetaData(), autoload_with=sync)
-        )
+        # The cutover schema still requires Operation risk and predates Task policies.
+        metadata = MetaData()
+        await connection.run_sync(lambda sync: metadata.reflect(
+            bind=sync, only=("chat_tool_calls", "agent_tasks", "agent_operations"),
+            resolve_fks=False,
+        ))
+        tool_calls = metadata.tables["chat_tool_calls"]
+        tasks = metadata.tables["agent_tasks"]
+        operations = metadata.tables["agent_operations"]
         snapshot_column = literal_column("chat_conversations.response_snapshot", JSONB)
         old_fork = literal_column("chat_conversations.parent_session_id")
         rows = (
             await db.execute(
                 select(ConversationORM, snapshot_column, old_fork)
+                .options(load_only(ConversationORM.created_at, ConversationORM.updated_at,
+                                   ConversationORM.forked_from_message_id))
                 .where(snapshot_column.is_not(None))
                 .with_for_update(of=ConversationORM)
             )
@@ -359,17 +398,21 @@ async def run(db: AsyncSession) -> TaskBackfillReport:
             if response_counts[snapshot["response_id"]] != 1 or old_parent is not None:
                 report.add_unresolved(snapshot["response_id"], "response identity or Fork origin is ambiguous")
                 continue
-            migrated = await _backfill_one(db, conversation, snapshot, report)
+            migrated = await _backfill_one(db, conversation, snapshot, report, tasks)
             if migrated is None:
                 continue
             task_id, turn = migrated
             await _backfill_operations(
-                db, conversation.conversation_id, turn, task_id, report, tool_calls
+                db, conversation.conversation_id, turn, task_id, report, tool_calls, operations
             )
             await _link_model_calls(
-                db, conversation.conversation_id, turn[0].message_id, turn[-1].message_id,
-                task_id, report,
+                db, conversation.conversation_id, turn, task_id, report,
             )
+
+        report.unlinked_model_call_ids = list(await db.scalars(
+            select(ChatModelCallORM.call_id).where(ChatModelCallORM.task_id.is_(None))
+            .order_by(ChatModelCallORM.call_id)
+        ))
 
         unlinked = (
             await db.scalars(
@@ -381,8 +424,11 @@ async def run(db: AsyncSession) -> TaskBackfillReport:
                 )
             )
         ).all()
-        for call_id in unlinked:
-            report.add_unresolved(call_id, "tool call has no verified Task")
+        for call_id in sorted(unlinked):
+            report.unlinked_tool_call_ids.append(call_id)
+            report.unresolved.append({
+                "tool_call_id": call_id, "reason": "tool call has no verified Task"
+            })
         feedback = (
             await db.execute(
                 select(

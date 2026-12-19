@@ -4,13 +4,17 @@ import json
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from research.agent.runtime import research_task_execution
 from http_api.authentication import get_current_user_id
 from conversation.application.conversation_service import conversation_service
 from agent_core.repositories.agent_task_repository import TaskNotFound
-from exceptions import RequestInvalidException, ResourceNotFoundException
+from exceptions import (
+    RequestInvalidException,
+    ResourceConflictException,
+    ResourceNotFoundException,
+)
 from research.discovery.repositories.discovery_repository import DiscoveryRepository
 from research.application.paper_experiment_service import PaperExperimentService
 from research.application.results.selection_materialization_service import (
@@ -84,6 +88,13 @@ class ResearchTaskRequest(BaseModel):
 
     expected_revision: int = Field(ge=0)
     retry_task_id: str | None = Field(default=None, min_length=1, max_length=128)
+    revalidate_task_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def one_action(self):
+        if self.revalidate_task_id and self.retry_task_id:
+            raise ValueError("Choose one stage action")
+        return self
 
 
 class ScopeResponse(BaseModel):
@@ -273,6 +284,7 @@ async def create_research_task(
         user_id=user_id,
         expected_revision=request.expected_revision,
         retry_task_id=request.retry_task_id,
+        revalidate_task_id=request.revalidate_task_id,
     )
     return make_api_response(data={"task_id": task_id, "status": status})
 
@@ -309,6 +321,13 @@ async def work_item_task_events(
         async def on_completed(context):
             try:
                 await research_execution.validate_output(context, user_id)
+            except ResourceConflictException as exc:
+                if (exc.data or {}).get("code") not in {
+                    "prepared_document_input_stale",
+                    "research_revision_conflict",
+                }:
+                    raise
+                return
             except RequestInvalidException:
                 # The rejected proposal is visible on the Work Item, not a broken SSE connection.
                 return

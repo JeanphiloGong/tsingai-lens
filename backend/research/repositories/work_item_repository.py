@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 
 from exceptions import (
     RequestInvalidException,
@@ -77,6 +78,19 @@ OBJECTIVE_STAGE_ACTIONS = {
     "selecting_experiments": "select_objective_experiments",
     "synthesizing_findings": "synthesize_findings",
 }
+
+
+def _stage_error_code():
+    checkpoint = AgentTaskORM.checkpoint
+    return case(
+        (
+            cast(checkpoint["operations"], JSONB).contains(
+                [{"status": "needs_reconciliation"}]
+            ),
+            "needs_reconciliation",
+        ),
+        else_=checkpoint["error_code"].as_string(),
+    )
 
 
 def _stage_task_id():
@@ -183,7 +197,7 @@ class WorkItemRepository:
                 item.blocked_reason,
                 task.task_id,
                 task.status.label("task_status"),
-                task.checkpoint["error_code"].as_string().label("error_code"),
+                _stage_error_code().label("error_code"),
             )
             .join_from(item, WorkspaceORM)
             .outerjoin(
@@ -219,16 +233,22 @@ class WorkItemRepository:
     async def current_stage_task(db, work_item_id: str) -> tuple[str, str] | None:
         row = (
             await db.execute(
-                select(AgentTaskORM.task_id, AgentTaskORM.status)
-                .join(
-                    WorkItemORM, WorkItemORM.work_item_id == AgentTaskORM.work_item_id
+                select(
+                    AgentTaskORM.task_id,
+                    AgentTaskORM.status,
+                    _stage_error_code().label("error_code"),
                 )
+                .join(WorkItemORM, WorkItemORM.work_item_id == AgentTaskORM.work_item_id)
                 .where(
                     WorkItemORM.work_item_id == work_item_id,
                     AgentTaskORM.task_id == _stage_task_id(),
                 )
             )
         ).one_or_none()
+        if row and row.error_code == "needs_reconciliation":
+            raise ResourceConflictException(
+                "An operation needs reconciliation", data={"code": "needs_reconciliation"}
+            )
         return (row.task_id, row.status) if row else None
 
     @staticmethod

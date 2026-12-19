@@ -427,7 +427,12 @@ class ResearchTaskExecution:
     ) -> None:
         try:
             await self.accept_task_output(context, user_id)
-        except RequestInvalidException as exc:
+        except (RequestInvalidException, ResourceConflictException) as exc:
+            if (
+                isinstance(exc, ResourceConflictException)
+                and (exc.data or {}).get("code") != "prepared_document_input_stale"
+            ):
+                raise
             # The Agent finished, but the proposal did not pass Research validation.
             # Keep that distinction visible after a stream disconnect or page reload.
             reason = (exc.data or {}).get("code", "research_stage_result_invalid")
@@ -478,6 +483,7 @@ class ResearchTaskExecution:
         user_id: str,
         expected_revision: int,
         retry_task_id: str | None = None,
+        revalidate_task_id: str | None = None,
     ) -> tuple[str, str]:
         """Return the current attempt and its status after an explicit stage request."""
 
@@ -516,6 +522,18 @@ class ResearchTaskExecution:
             retryable = status in {"failed", "cancelled"} or (
                 status == "completed" and bool(item.blocked_reason)
             )
+            if revalidate_task_id is not None:
+                if (
+                    retry_task_id is not None
+                    or revalidate_task_id != task_id
+                    or status != "completed"
+                    or not item.blocked_reason
+                    or item.current_stage != "selecting_experiments"
+                ):
+                    raise ResourceConflictException(
+                        "Attempt changed", data={"code": "research_revision_conflict"}
+                    )
+                retryable = False
             # A failed attempt leaves the scientific revision unchanged. Only a
             # retry naming that exact failed attempt may replace it.
             if retry_task_id != (task_id if retryable else None):

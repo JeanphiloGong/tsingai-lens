@@ -237,7 +237,36 @@ class SelectionMaterializationService:
                     invalid("research_selection_experiment_unknown")
                 revisions[key] = stored.revision
             check_links(reviewed, revisions)
-            if (
+            legacy = (
+                analysis.payload.get("analysis_contract_version") == "research-work-item.v1"
+                and "proposal_version" not in state
+                and "document_inputs" not in state
+                and state.get("stage") == "selecting_experiments"
+            )
+            if legacy:
+                from research.application.results.legacy_review import recover_selection
+
+                old_snapshot = {
+                    k: snapshot[k]
+                    for k in (
+                        "objective_id",
+                        "question",
+                        "variables",
+                        "outcomes",
+                        "constraints",
+                    )
+                }
+                if (
+                    state["objective_snapshot"] != dict(old_snapshot, analysis_version=version)
+                    or sorted(
+                        analysis.payload.get("document_inputs", []),
+                        key=lambda r: r["document_id"],
+                    )
+                    != inputs
+                ):
+                    conflict()
+                raw = recover_selection(raw, reviewed, revisions)
+            elif (
                 analysis.payload.get("analysis_contract_version") != CONTRACT
                 or state.get("proposal_version") != CONTRACT
                 or analysis.payload.get("document_inputs") != inputs
@@ -254,7 +283,7 @@ class SelectionMaterializationService:
                 raise RequestInvalidException(
                     data={"code": "research_selection_proposal_invalid"}
                 ) from exc
-            if selection_proposal_digest(proposal) != raw.get("proposal_digest"):
+            if not legacy and selection_proposal_digest(proposal) != raw.get("proposal_digest"):
                 invalid("research_selection_proposal_invalid")
             coverage = review(proposal, reviewed, revisions)
 

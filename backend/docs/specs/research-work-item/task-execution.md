@@ -27,8 +27,8 @@ create a hidden Conversation.
 
 An `objective_research` child starts at `defining_scope`. The Research
 composition maps that entry stage, and a resumed `reconstructing_experiments`
-stage, to the `reconstruct_experiments` action. After PaperExperiment revisions
-are accepted, `selecting_experiments` maps to
+stage, to the `reconstruct_experiments` action. After the paper reviews are
+accepted, `selecting_experiments` maps to
 `select_objective_experiments`. The client supplies the current Work Item
 revision. When replacing a failed, cancelled, or Research-rejected current-stage
 attempt, it also supplies that exact `retry_task_id`. A resumed `accepted` or
@@ -47,33 +47,59 @@ attempt, it also supplies that exact `retry_task_id`. A resumed `accepted` or
 Task completion alone does not complete a Research stage. The Research Service
 must accept the output before advancing the Work Item.
 
-For `reconstruct_experiments`, acceptance parses the accumulated
-`paper_experiment_drafts`, allocates PaperExperiment identity and version, and
-links the accepted revisions. The resulting Work Item stage is
-`selecting_experiments`. Objective Selection and ComparisonGroup use the fixed
-PaperExperiment revisions to determine the dimensions available to Finding
-synthesis. For `select_objective_experiments`, the Research Agent submits a
-complete Selection proposal. The completion callback resolves its local keys,
-validates the fixed experiment revision, writes the formal Selection and Work
-Item revision association in one transaction, then advances the Work Item to
-`synthesizing_findings`.
-After the Work Item reaches `synthesizing_findings`, the same Research Agent
-can submit a Finding synthesis proposal. Research restores the factors,
-outcome and direction from the selected PaperExperiment comparisons, validates
-the proposal's Selection references, writes ComparisonGroup and Finding
-records, and completes the Work Item in one transaction.
+### Review the papers
 
-The proposal contains only the model's dimension-level judgment:
-`selection_keys`, `statement`, `attribution_scope`, `synthesis_status`,
-`certainty`, and `limitations`. Formal Finding IDs, Selection lineage,
-factors, outcome, direction, and Work Item revisions remain Research-owned.
-The existing experiment-analysis read projection and Finding UI fields remain
-the display contract. This stage changes how a Finding is produced, not how an
-already materialized Finding is rendered.
+`reconstruct_experiments` checks every intake document except explicit Objective
+exclusions. The last successful draft per document supplies either experiment
+facts or `experiments=[]`, a screening note, completeness flag and read labels.
+Contiguous pages of one Source must share its parsed version and content digest.
+Reading the abstract establishes coverage of that passage only. A paper missing
+its methods and results keeps `screening_complete=false`. The receiving
+transaction locks the Work Item, Objective and preparations, checks the frozen
+scope and source receipts, then stores revisions or a `screening_task` link.
+
+### Select the usable facts
+
+`select_objective_experiments` requires a `coverage` entry for each document
+and an explicit `selections` array. A selected paper must supply at least one
+valid selection. `excluded` records a completed check and its reason.
+`incomplete` records missing material. Each observation cites a verbatim passage
+via `source_label` or copies `result_text` from an identified experiment and
+measurement. The source and its limitations remain attached to the observation.
+The server verifies every reference and outcome before checking direct binding
+and comparison readiness. It saves the accepted review and selection identities
+on the active analysis. An empty selection list advances to synthesis only with
+this receipt.
+
+### Answer the question or record what is missing
+
+`synthesize_findings` rechecks the accepted review and its sources. With zero
+selections, submit `syntheses=[]`, reasons and a disposition. Any incomplete
+paper requires `coverage_incomplete` with no gaps. After complete exclusion,
+`insufficient_evidence` requires at least one gap grounded in reviewed documents.
+Each gap explains what is missing, why it matters and what would resolve it.
+
+With selections, cite local `selection_keys` and supply `statement`,
+`attribution_scope`, `synthesis_status`, `certainty` and `limitations`. A selected
+measurement without a supported comparison can yield `insufficient_confirmation`.
+Research derives factors, outcome and direction from ready comparisons. The
+transaction commits the [fixed analysis](../research/objective-api.md), any
+ComparisonGroups and Findings, and the completed Work Item together.
 
 ## Recovery and conflicts
 
-- A resumed Task uses its original checkpoint.
+- A resumed Task uses its original checkpoint. `revalidate_task_id` names the
+  rejected Selection attempt for [saved-draft validation](api.md).
+- Only a known `research-work-item.v1` Selection draft may lack coverage. Its
+  successful proposal, digest, original reads, scope, facts and outcomes must
+  all be recoverable. An observation-only recovery requires explicit missing
+  scope in every affected revision and unbound measurements with `result_text`
+  and no `value` across the complete input. Even zero is a recorded value.
+  Missing evidence of the review preserves the rejection.
+- A v1 handoff that already has formal selections can resume synthesis when the
+  current Work Item, accepted selection Task, fixed inputs and source receipts
+  agree. Verify a saved v1 synthesis against the digest of its original
+  `syntheses` payload. Never infer zero selections from a missing v1 review.
 - A successfully committed Operation is not executed again.
 - A late result for an older Work Item revision returns `research_revision_conflict`.
 - A failed, cancelled, or Research-rejected Task can be replaced only when the

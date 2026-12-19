@@ -483,6 +483,85 @@ def wall_synthesis():
     )
 
 
+@pytest.mark.parametrize("case", ["accepted", "stale_before", "stale_during", "no_selection"])
+async def test_resume_v1_after_selection(study, case, monkeypatch):
+    from copy import deepcopy
+    from research.controllers.work_item_routes import finding_materializer
+
+    client, factory, stage, calls, _ = study
+    await wall_question(factory)
+    await source(factory, WALL)
+    first, _ = await stage(0, READ, wall_draft())
+    await stage(1, wall_selection())
+    async with factory.begin() as db:
+        # An upgrade between stages leaves the immutable selections and v1 input snapshot.
+        analysis = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        data = dict(analysis.payload, analysis_contract_version="research-work-item.v1")
+        for field in (
+            "objective_snapshot",
+            "coverage",
+            "selection_task_id",
+            "selection_revision",
+            "selection_ids",
+            "revision_ids",
+            "source_versions",
+        ):
+            del data[field]
+        analysis.payload = data
+        reconstruction = await db.get(AgentTaskORM, first)
+        checkpoint = deepcopy(reconstruction.checkpoint)
+        del checkpoint["research_state"]["proposal_version"]
+        read = checkpoint["operations"][0]["result"]["data"]
+        del read["canonical_length"], read["content_offset"]
+        draft = checkpoint["operations"][-1]["result"]["data"]
+        del draft["source_version"], draft["read_digests"]
+        reconstruction.checkpoint = checkpoint
+        if case == "no_selection":
+            link = await db.scalar(
+                select(ResearchWorkItemRevisionORM).where(
+                    ResearchWorkItemRevisionORM.revision_kind
+                    == "objective_experiment_selection"
+                )
+            )
+            await db.delete(link)
+    if case in {"stale_before", "no_selection"}:
+        if case == "stale_before":
+            await source(factory, WALL + "修订")
+        before = await counts(factory), list(calls)
+        error = (await client.post(ITEM + "/tasks", json={"expected_revision": 2})).json()
+        assert error["data"]["code"] == (
+            "prepared_document_input_stale"
+            if case == "stale_before"
+            else "research_finding_selection_unknown"
+        )
+        assert (await counts(factory), calls) == before
+        return
+    if case == "stale_during":
+        commit = finding_materializer.materialize
+
+        async def change(**kwargs):
+            await source(factory, WALL + "修订")
+            return await commit(**kwargs)
+
+        monkeypatch.setattr(finding_materializer, "materialize", change)
+    await stage(2, wall_synthesis())
+    detail = (await client.get(ITEM)).json()["data"]
+    objective = (await client.get(OBJ)).json()["data"]
+    if case == "stale_during":
+        assert (
+            detail["revision"] == 2
+            and detail["blocked_reason"] == "prepared_document_input_stale"
+        )
+        assert objective["published_analysis_version"] is None
+    else:
+        assert detail["revision"] == 3 and objective["published_analysis_version"] == 1
+        result = (await client.get(OBJ + "/experiment-analysis?analysis_version=1")).json()[
+            "data"
+        ]
+        assert result["projection_version"] == "paper-experiment-analysis.v1"
+        assert "coverage" not in result and len(result["findings"]) == 1
+
+
 async def test_wall_comparison(study):
     from decimal import Decimal
     from research.application.results.experiment_query_service import read_analysis_bundle
@@ -507,3 +586,226 @@ async def test_wall_comparison(study):
     async with factory() as db:
         obj = await db.get(ObjectiveResearchORM, ("lab", "question"))
         assert obj.payload["published_analysis_version"] == 1
+
+
+async def counts(factory):
+    from sqlalchemy import func
+    from infra.persistence.postgres.models.chat import AgentOperationORM, ChatModelCallORM
+
+    async with factory() as db:
+        return [
+            await db.scalar(select(func.count()).select_from(model))
+            for model in (AgentTaskORM, AgentOperationORM, ChatModelCallORM)
+        ]
+
+
+KEYS = ["m_strategy_stress_difference", "m_parallel_scan_stress", "m_thermal_history_relation"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "complete_receipt",
+        "missing_scope",
+        "missing_read",
+        "wrong_key",
+        "wrong_metric",
+        "unbound_numeric",
+        "new",
+    ],
+)
+async def test_revalidate(study, case):
+    from copy import deepcopy
+    import json
+
+    client, factory, stage, calls, _ = study
+    await source(factory)
+    issues = (
+        []
+        if case == "missing_scope"
+        else [dict(kind="coverage_incomplete", detail="方法和结果缺页")]
+    )
+    series = dict(
+        label="模拟",
+        scope_description="摘要",
+        source_labels=["S001"],
+        unresolved_issues=issues,
+        measurements=[
+            dict(
+                measurement_key=k,
+                outcome="残余应力",
+                result_kind="simulated",
+                result_text=s,
+                source_labels=["S001"],
+            )
+            for k, s in zip(KEYS, OBS, strict=True)
+        ],
+    )
+    if case == "unbound_numeric":
+        # A measurement can have a number and a narrative at the same time.
+        series["measurements"][0].update(value=0, unit="MPa")
+    first, ops = await stage(
+        0,
+        READ,
+        ("propose_paper_experiment_draft", dict(document_id="paper", experiments=[series])),
+    )
+    assert ops[-1]["status"] == "succeeded", ops[-1]["result"]
+    entries = [
+        dict(
+            experiment_key="experiment-1",
+            outcome="残余应力",
+            measurement_keys=[key],
+            reason="摘要所述",
+            missing_context=["缺少试验条件"],
+        )
+        for key in KEYS
+    ]
+    if case == "wrong_key":
+        entries[-1]["measurement_keys"] = ["missing"]
+    if case == "wrong_metric":
+        entries[-1]["outcome"] = "温度"
+    task, ops = await stage(
+        1,
+        (
+            "propose_objective_selection",
+            dict(
+                selections=entries,
+                coverage=[dict(document_id="paper", status="selected", reason="摘要")],
+            ),
+        ),
+    )
+    assert ops[-1]["status"] == "succeeded", ops[-1]["result"]
+    async with factory.begin() as db:
+        item = await db.get(WorkItemORM, "item")
+        assert item.revision == 1 and item.blocked_reason
+        # Simulate the stored shape of a v1 rejection in the private schema only.
+        item.blocked_reason = "research_selection_reference_invalid"
+        if case != "new":
+            row = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+            data = dict(row.payload, analysis_contract_version="research-work-item.v1")
+            data.pop("objective_snapshot")
+            row.payload = data
+            t = await db.get(AgentTaskORM, first)
+            old = deepcopy(t.checkpoint)
+            old["research_state"].pop("proposal_version")
+            draft = old["operations"][-1]["result"]["data"]
+            draft.pop("read_digests")
+            draft.pop("source_version")
+            if case == "missing_read":
+                old["operations"] = old["operations"][1:]
+            t.checkpoint = old
+            t = await db.get(AgentTaskORM, task)
+            old = deepcopy(t.checkpoint)
+            state = old["research_state"]
+            state.pop("proposal_version")
+            state.pop("document_inputs")
+            for field in ["material_scope", "requested_comparator"]:
+                state["objective_snapshot"].pop(field)
+            proposal = old["operations"][-1]["result"]["data"]
+            proposal.pop("coverage")
+            encoded = json.dumps(
+                {"selections": proposal["selections"]},
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            proposal["proposal_digest"] = sha256(encoded.encode()).hexdigest()
+            t.checkpoint = old
+    before = await counts(factory), list(calls)
+    request = dict(expected_revision=1, revalidate_task_id=task)
+    assert (await client.post(ITEM + "/tasks", json=dict(request, retry_task_id=task))).json()[
+        "code"
+    ] != 200
+    assert (
+        await client.post(ITEM + "/tasks", json=dict(request, revalidate_task_id=first))
+    ).json()["code"] == 200204
+    result = (await client.post(ITEM + "/tasks", json=request)).json()
+    assert (await counts(factory), calls) == before
+    detail = (await client.get(ITEM)).json()["data"]
+    if case == "complete_receipt":
+        assert result["data"] == dict(task_id=task, status="completed"), result
+        assert detail["revision"] == 2 and detail["blocked_reason"] is None
+        async with factory() as db:
+            row = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+            notes = row.payload["coverage"][0]["observations"]
+            assert len(notes) == 3 and all(n["result_kind"] == "simulated" for n in notes)
+            assert all(n["binding_status"] == "uncertain" for n in notes)
+            assert all(
+                n["source_refs"][0]["source_digest"] == sha256(TEXT.encode()).hexdigest()
+                for n in notes
+            )
+            assert row.payload["selection_ids"] == []
+            assert (await db.get(AgentTaskORM, task)).checkpoint == old
+        await stage(2, abstain())
+        assert (await client.get(ITEM)).json()["data"]["revision"] == 3
+    else:
+        assert (
+            detail["revision"] == 1
+            and detail["blocked_reason"]
+            == {
+                "missing_scope": "research_coverage_invalid",
+                "missing_read": "research_selection_reference_invalid",
+                "wrong_key": "research_selection_reference_invalid",
+                "wrong_metric": "research_selection_outcome_mismatch",
+                "unbound_numeric": "research_selection_binding_incomplete",
+                "new": "research_selection_binding_incomplete",
+            }[case]
+        ), result
+
+
+async def test_stale_during_stream(study, monkeypatch):
+    from research.controllers.work_item_routes import selection_materializer
+
+    client, factory, stage, _, _ = study
+    await source(factory)
+    await stage(0, READ, screen())
+    original = selection_materializer.materialize
+
+    async def change(**kwargs):
+        await source(factory, TEXT + "修订")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(selection_materializer, "materialize", change)
+    await stage(1, selection())
+    detail = (await client.get(ITEM)).json()["data"]
+    assert (
+        detail["revision"] == 1 and detail["blocked_reason"] == "prepared_document_input_stale"
+    )
+
+
+async def test_rollback_after_stage_flush(study, monkeypatch):
+    from research.controllers.work_item_routes import work_items
+    from exceptions import RequestInvalidException
+
+    client, factory, stage, _, _ = study
+    await source(factory)
+    await stage(0, READ, screen())
+    await stage(1, selection())
+    commit = work_items.commit_task_revisions
+
+    async def fail_after_flush(*args, **kwargs):
+        result = await commit(*args, **kwargs)
+        assert result.revision == 3
+        raise RequestInvalidException(data={"code": "research_stage_result_invalid"})
+
+    monkeypatch.setattr(work_items, "commit_task_revisions", fail_after_flush)
+    await stage(2, abstain())
+    detail = (await client.get(ITEM)).json()["data"]
+    assert (
+        detail["revision"] == 2 and detail["blocked_reason"] == "research_stage_result_invalid"
+    )
+    async with factory() as db:
+        row = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        assert (
+            row.status == "running"
+            and row.payload["coverage"]
+            and "finding_task_id" not in row.payload
+        )
+        assert (await db.get(ObjectiveResearchORM, ("lab", "question"))).payload.get(
+            "published_analysis_version"
+        ) is None
+        assert not await db.scalar(
+            select(ResearchWorkItemRevisionORM).where(
+                ResearchWorkItemRevisionORM.revision_kind == "objective_analysis"
+            )
+        )

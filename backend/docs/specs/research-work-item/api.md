@@ -138,25 +138,27 @@ POST /api/v1/research-work-items/{work_item_id}/tasks
 }
 ```
 
-The server locks the Work Item, chooses the action from its current Research
-stage, and creates or explicitly retries the Agent Task before committing the
-transaction. `retry_task_id` is optional for a new stage or a resumed
-`accepted`/`running` Task. A failed, cancelled, or Research-rejected completed
-Task must supply the exact current-stage attempt ID. The client does not submit
-`stage`, `action`, or Research revision IDs. The response contains the accepted
-`task_id`, which the client then opens through the Task events route.
+The server derives the action from the locked Work Item. The client passes
+`expected_revision` and at most one attempt ID. It cannot submit a stage,
+action, research record, or scientific disposition.
 
-For an `objective_research` Work Item in `defining_scope`, or a resumed Work
-Item in `reconstructing_experiments`, the server creates the
-`reconstruct_experiments` action and completion invokes Research validation,
-which parses the accumulated draft, persists immutable PaperExperiment
-revisions, links them to the Work Item, and advances its stage in one
-PostgreSQL transaction. Every draft document must belong to the Work Item's
-intake snapshot. The accepted PaperExperiment revision advances the Work Item
-to `selecting_experiments`. Starting that stage creates the
-`select_objective_experiments` action, provides the fixed experiment projection
-and local-key mapping, and invokes Selection materialization after the Task
-completes. The formal Selection and Work Item handoff are committed together.
+| Request | Outcome |
+| --- | --- |
+| `expected_revision` only | Start a new stage, resume an active Task or validate an unclaimed completed draft. |
+| `retry_task_id` | Replace the exact failed, cancelled or Research-rejected attempt with a new Task. |
+| `revalidate_task_id` | Check the exact completed and rejected `selecting_experiments` Task again under its execution lock. |
+
+A recheck uses the saved checkpoint, creates no new Task, Operation or model call,
+and never retries automatically. Success returns the original `task_id` with
+`status=completed` and advances only to `synthesizing_findings`. On rejection,
+refresh the Work Item to read `blocked_reason`. Stale requests cannot update a
+newer attempt. Approval, interruption and reconciliation require attention.
+Only `accepted` and `running` responses open the Task stream.
+
+Each action stops at one [Research handoff](task-execution.md). Reconstruction
+accepts fixed experiments or sourced screening notes. Selection requires review
+of every in-scope document and may accept zero selections. Synthesis records a
+fixed result even when the researcher needs more evidence.
 
 The Task event route uses Server-Sent Events. Every connection starts with a
 `task.snapshot` containing the current `checkpoint_revision`, status, and safe
@@ -199,6 +201,12 @@ stage, and rejects a stale revision with `research_revision_conflict`.
 - `research_revision_conflict`
 - `research_stage_result_invalid`
 - `prepared_document_input_stale`
+- `research_coverage_invalid`
+- `research_selection_proposal_invalid`, `research_selection_experiment_unknown`
+- `research_selection_reference_invalid`, `research_selection_outcome_mismatch`
+- `research_selection_binding_incomplete`
+- `research_finding_proposal_invalid`, `research_finding_selection_unknown`, `research_finding_selection_invalid`
+- `needs_reconciliation`
 - `workspace_has_no_papers`
 
 Technical Task failure, insufficient scientific evidence, and a valid but

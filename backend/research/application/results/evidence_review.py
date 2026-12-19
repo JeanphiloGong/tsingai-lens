@@ -47,6 +47,10 @@ async def review_inputs(db, item, payload, selection_revision):
     for batch in sorted(batches, key=lambda b: b["document_id"]):
         doc = batch["document_id"]
         try:
+            if "proposal_version" not in state and "read_digests" not in batch:
+                from research.application.results.legacy_review import recover_reads
+
+                batch = recover_reads(batch, row.checkpoint)
             refs = await checked_sources(db, item.workspace_id, batch)
             screen = screening_record(batch, refs) if not batch.get("experiments") else None
             reviewed[doc] = dict(

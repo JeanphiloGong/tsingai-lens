@@ -20,7 +20,7 @@ identities. They do not copy Research result payloads or Agent runtime data.
 | `input_revision_ids` | jsonb | no | Current stage input identities |
 | `output_revision_ids` | jsonb | no | Accepted stage output identities |
 | `requires_user_confirmation` | boolean | no | Explicit user gate |
-| `blocked_reason` | text | yes | Research blockage or evidence gap |
+| `blocked_reason` | text | yes | Current stage rejection or workflow blockage. Scientific gaps belong to the completed analysis. |
 | `revision` | integer | no | Optimistic stage version, starting at `0` |
 | `created_at`, `updated_at` | timestamptz | no | Record timestamps |
 
@@ -53,13 +53,20 @@ This table records stage lineage without copying Research objects.
 | --- | --- | --- |
 | `work_item_id` | varchar(64) | Work Item identity |
 | `stage` | varchar(64) | Stage that consumed or produced the revision |
-| `revision_kind` | varchar(64) | `objective`, `paper_experiment`, `objective_experiment_selection`, `comparison_group`, or `finding` |
+| `revision_kind` | varchar(64) | `objective`, `paper_experiment`, `screening_task`, `objective_experiment_selection`, `objective_analysis`, `comparison_group` or `finding` |
 | `revision_id` | varchar(128) | Identity owned by a Research repository |
 | `role` | varchar(16) | `input` or `output` |
 
 PaperExperiment, Selection, ComparisonGroup, and Finding remain in their owning
 Research tables. Follow-up Plan is deferred and has no current Work Item
 revision kind. The association table stores only identity, stage, and role.
+
+A `screening_task` output names the accepted reconstruction Task once when
+any paper has only screening evidence. Zero selections create no placeholder
+link. The selection receipt lives on the analysis. `objective_analysis` stores
+the decimal analysis version for the Work Item's Workspace and Objective, even
+when the round abstains. Resolve the typed link before using a version because
+different revision kinds may share the same numeric value.
 
 ## Agent Task ownership
 

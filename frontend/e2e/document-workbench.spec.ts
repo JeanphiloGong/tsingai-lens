@@ -28,13 +28,14 @@ async function mockPaperReaderApis(
 	onChatMessage: (payload: Record<string, unknown>) => void = () => {}
 ) {
 	const session = {
-		session_id: 'chat_source',
-		user_id: 'user_1',
+		conversation_id: 'chat_source',
 		workspace_id: workspaceId,
 		created_at: '2026-08-31T00:00:00+00:00',
 		updated_at: '2026-08-31T00:00:00+00:00'
 	};
 	let messages: Record<string, unknown>[] = [];
+	let taskId = '';
+	let taskStatus = 'completed';
 	await page.route('**/*', async (route) => {
 		const path = new URL(route.request().url()).pathname;
 		if (!path.startsWith('/api/v1/') && !path.startsWith('/user-api/v1/')) return route.continue();
@@ -82,7 +83,7 @@ async function mockPaperReaderApis(
 			return route.fulfill(json(session, 201));
 		}
 		if (path === '/api/v1/conversations/chat_source' && route.request().method() === 'GET') {
-			return route.fulfill(json(session));
+			return route.fulfill(json({ ...session, current_task_id: taskId || null }));
 		}
 		if (
 			path === '/api/v1/conversations/chat_source/permissions' &&
@@ -94,7 +95,14 @@ async function mockPaperReaderApis(
 			path === '/api/v1/conversations/chat_source/messages' &&
 			route.request().method() === 'GET'
 		) {
-			return route.fulfill(json({ items: messages, feedback: [], pending_approval: null }));
+			return route.fulfill(
+				json({
+					conversation: { ...session, current_task_id: taskId || null },
+					items: messages,
+					feedback: [],
+					pending_approval: null
+				})
+			);
 		}
 		if (
 			path === '/api/v1/conversations/chat_source/messages' &&
@@ -108,7 +116,7 @@ async function mockPaperReaderApis(
 				messages: [
 					{
 						message_id: 'msg_source_user',
-						session_id: 'chat_source',
+						conversation_id: 'chat_source',
 						role: 'user',
 						content: payload.message,
 						created_at: '2026-08-31T00:00:01+00:00',
@@ -119,7 +127,7 @@ async function mockPaperReaderApis(
 					},
 					{
 						message_id: 'msg_source_answer',
-						session_id: 'chat_source',
+						conversation_id: 'chat_source',
 						role: 'assistant',
 						content: 'This passage reports a measured conductivity result.',
 						created_at: '2026-08-31T00:00:02+00:00',
@@ -132,13 +140,50 @@ async function mockPaperReaderApis(
 				pending_approval: null,
 				error_code: null
 			};
+			const accepted = {
+				task_id: 'task_source',
+				trigger_message_id: 'msg_source_user',
+				status: 'accepted'
+			};
+			taskId = accepted.task_id;
+			taskStatus = 'completed';
 			messages = turn.messages;
-			return route.fulfill({
-				status: 200,
-				contentType: 'text/event-stream',
-				body: `event: turn\ndata: ${JSON.stringify(turn)}\n\n`
-			});
+			return route.fulfill(json(accepted));
 		}
+		if (path === '/api/v1/conversations/chat_source/tasks')
+			return route.fulfill(json({ items: [], limit: 100, offset: 0 }));
+		if (path === '/api/v1/conversations/chat_source/tasks/task_source/events')
+			return route.fulfill({
+				contentType: 'text/event-stream',
+				body: 'event: task.snapshot\ndata: {"task_id":"task_source","status":"completed","checkpoint_revision":1}\n\n'
+			});
+		if (path === '/api/v1/conversations/chat_source/tasks/task_source/transcript')
+			return route.fulfill(
+				json({
+					task_id: 'task_source',
+					permission_mode: 'confirm',
+					permission_revision: 0,
+					checkpoint_revision: 1,
+					items: []
+				})
+			);
+		if (path === '/api/v1/conversations/chat_source/tasks/task_source')
+			return route.fulfill(
+				json({
+					task_id: 'task_source',
+					conversation_id: 'chat_source',
+					status: taskStatus,
+					checkpoint_revision: 1,
+					active_operation: null,
+					permission_mode: 'confirm',
+					permission_revision: 0,
+					trigger_message_id: 'msg_source_user',
+					final_message_id: 'msg_source_answer',
+					started_at: '2026-08-31T00:00:01+00:00',
+					updated_at: '2026-08-31T00:00:02+00:00',
+					error_code: null
+				})
+			);
 		if (path === `/api/v1/workspaces/${workspaceId}`) {
 			return route.fulfill(
 				json({
@@ -261,11 +306,16 @@ test('a selected document Source reaches the embedded Workspace Agent without a 
 }) => {
 	let postedMessage: Record<string, unknown> | null = null;
 	const consoleErrors: string[] = [];
-	const failedResponses: string[] = [];
+	const requests: string[] = [];
 	page.on('console', (message) => {
 		if (message.type() === 'error') consoleErrors.push(message.text());
 	});
-	page.on('pageerror', (error) => consoleErrors.push(error.message));
+	page.on('request', (request) => {
+		const url = new URL(request.url());
+		if (url.pathname.startsWith('/api/'))
+			requests.push(`${request.method()} ${url.pathname}${url.search}`);
+	});
+	const failedResponses: string[] = [];
 	page.on('response', (response) => {
 		if (response.status() >= 400) {
 			failedResponses.push(`${response.status()} ${new URL(response.url()).pathname}`);

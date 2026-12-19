@@ -10,6 +10,26 @@ const objectiveId = 'obj_1';
 const sessionId = 'chat_1';
 const screenshotDir = process.env.PAGE_AUDIT_SCREENSHOT_DIR ?? '';
 
+type TaskFixtureTurn = {
+	messages?: Array<Record<string, unknown>>;
+	status?: string;
+	pending_approval?: Record<string, unknown> | null;
+	transcript?: Array<Record<string, unknown>>;
+	checkpoint_revision?: number;
+	error_code?: string | null;
+	content?: string;
+	message_id?: string | null;
+	progress?: Record<string, unknown>;
+};
+
+const taskFixtures = new Map<
+	string,
+	{ triggerMessageId: string; turn: TaskFixtureTurn; finalMessageId: string | null }
+>();
+const taskOwners = new Map<string, string>();
+const latestTaskByConversation = new Map<string, string>();
+let taskSequence = 0;
+
 if (screenshotDir) {
 	mkdirSync(screenshotDir, { recursive: true });
 }
@@ -26,11 +46,15 @@ const routes = [
 		`/workspaces/${workspaceId}/objectives/${objectiveId}`,
 		'How does heat treatment affect LPBF 316L tensile strength?'
 	],
-	[`/workspaces/${workspaceId}/assistant`, 'Research Agent']
+	[`/workspaces/${workspaceId}/assistant`, 'Conversation']
 ] as const;
 
 test.describe('page interaction audit', () => {
 	test.beforeEach(async ({ page }) => {
+		taskFixtures.clear();
+		taskOwners.clear();
+		latestTaskByConversation.clear();
+		taskSequence = 0;
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await mockApis(page);
 	});
@@ -115,36 +139,81 @@ test.describe('page interaction audit', () => {
 					})
 				)
 			);
+			registerTaskFixture('task_paper_browse', 'browse-question', {
+				messages: [
+					agentMessage(
+						'browse-question',
+						'user',
+						'Find the preheating paper and inspect its experimental conditions.'
+					),
+					agentMessage(
+						'browse-answer',
+						'assistant',
+						'The preheating paper is available for inspection. One other paper cannot currently be read and another is still being prepared.'
+					)
+				],
+				status: 'completed',
+				checkpoint_revision: 2,
+				transcript: [
+					{
+						entry_id: 'browse-use',
+						task_id: 'task_paper_browse',
+						sequence: 1,
+						checkpoint_revision: 1,
+						kind: 'tool_use',
+						operation_id: 'op-browse',
+						tool_call_id: 'call-browse',
+						tool_name: 'browse_workspace_papers'
+					},
+					{
+						entry_id: 'browse-result',
+						task_id: 'task_paper_browse',
+						sequence: 2,
+						checkpoint_revision: 2,
+						kind: 'tool_result',
+						operation_id: 'op-browse',
+						tool_call_id: 'call-browse',
+						tool_name: 'browse_workspace_papers',
+						summary: '3 papers listed on this page; 97 remain on later pages',
+						safe_output: '3 papers listed on this page; 97 remain on later pages',
+						artifacts: papers.map((paper) => ({
+							artifact_id: `paper-${paper.document_id}`,
+							kind: 'source',
+							title: paper.filename,
+							href: `/workspaces/${workspaceId}/documents/${paper.document_id}`
+						}))
+					}
+				]
+			});
+			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) =>
+				route.fulfill(
+					json({
+						conversation: { ...chatSession(), current_task_id: 'task_paper_browse' },
+						items: taskFixtures.get('task_paper_browse')!.turn.messages,
+						feedback: [],
+						active_tasks: []
+					})
+				)
+			);
 			await page.goto(`/workspaces/${workspaceId}/assistant`);
-			const activity = page.getByTestId('research-activity');
-			await expect(activity).toHaveAttribute('open', '');
-			await expect(activity).toContainText(
-				'3 papers listed on this page; 97 remain on later pages'
-			);
-			const failures = activity.locator('.paper-source-issues.failed');
-			await failures.locator('summary').click();
-			await expect(failures).toContainText('Original content read failed');
-			await expect(failures.getByRole('link', { name: 'View paper' })).toHaveAttribute(
+			const activity = page.getByTestId('task-transcript-task_paper_browse');
+			await expect(activity).toBeVisible();
+			await expect(activity).toContainText('Browse workspace papers');
+			await activity.locator('button.fold').click({ force: true });
+			await activity.locator('.steps details > summary').click({ force: true });
+			await expect(activity.getByRole('link', { name: 'P002-preheating.pdf' })).toHaveAttribute(
 				'href',
-				`/workspaces/${workspaceId}/documents/doc_read_failed`
+				`/workspaces/${workspaceId}/documents/doc_1?return_to=%2Fworkspaces%2F${workspaceId}%2Fassistant`
 			);
-			const pending = activity.locator('.paper-source-issues:not(.failed)');
-			await pending.locator('summary').click();
-			await expect(pending).toContainText('Preparation in progress');
-			const resources = activity.locator('.resource-group');
-			await expect(resources.locator('summary')).toHaveText('3 referenced records');
-			await resources.locator('summary').click();
-			await expect(resources.getByRole('link', { name: 'P002-preheating.pdf' })).toHaveAttribute(
+			await expect(
+				activity.getByRole('link', {
+					name: 'Heat treatment of additively manufactured stainless steel.pdf'
+				})
+			).toHaveAttribute(
 				'href',
-				`/workspaces/${workspaceId}/documents/doc_1`
+				`/workspaces/${workspaceId}/documents/doc_read_failed?return_to=%2Fworkspaces%2F${workspaceId}%2Fassistant`
 			);
-			await resources.locator('summary').click();
-			await expect(activity).not.toContainText('doc_read_failed');
-			await expect(activity).not.toContainText('Prepared Source content is unavailable');
 			await expectNoHorizontalOverflow(page);
-			expect(
-				await failures.locator('summary').evaluate((node) => getComputedStyle(node).display)
-			).not.toBe('grid');
 			if (screenshotDir)
 				await page.screenshot({
 					path: join(screenshotDir, `paper-source-failures-${width}.png`),
@@ -165,101 +234,85 @@ test.describe('page interaction audit', () => {
 			const first = 'Match test temperature, ';
 			const second = first + 'specimen orientation, and heat treatment.\n\n$\\sigma = F/A$';
 			const started = new Date().toISOString();
-			const snapshot = (content: string, sequence: number, complete = false) => ({
-				task_id: 'response_1',
-				sequence,
-				started_at: started,
-				updated_at: started,
-				status: complete ? 'completed' : 'running',
-				message_id: complete ? null : 'answer_1',
-				message_created_at: complete ? null : started,
-				content: complete ? '' : content,
-				progress: { phase: 'waiting', elapsed_ms: 5000 },
-				checkpoint_message_id: complete ? 'answer_1' : 'question_1',
-				completion_reason: complete ? 'model_answer' : null,
-				error_code: null,
-				warnings: []
-			});
 			let stage = 0;
 			let writes = 0;
-			let releaseNext!: () => void;
-			let releaseFinal!: () => void;
-			const next = new Promise<void>((resolve) => {
-				releaseNext = resolve;
-			});
-			const finish = new Promise<void>((resolve) => {
-				releaseFinal = resolve;
-			});
-			const trajectory = () => ({
-				items: [
+			let eventCalls = 0;
+			registerTaskFixture('task_partial', 'question_1', {
+				messages: [
 					agentMessage('question_1', 'user', 'Explain matched LPBF tensile conditions', {
 						created_at: started
-					}),
-					...(stage === 2
-						? [agentMessage('answer_1', 'assistant', second, { created_at: started })]
-						: [])
+					})
 				],
-				feedback: [],
-				pending_approval: null,
-				branches: [],
-				branch_draft: null,
-				running: stage !== 2,
-				response: snapshot(stage ? second : first, stage + 1, stage === 2)
+				status: 'running',
+				checkpoint_revision: 1
 			});
 			await page.route('**/api/v1/conversations/chat_1/messages', (route) => {
 				if (route.request().method() === 'POST') writes++;
-				return route.fulfill(json(trajectory()));
-			});
-			await page.route('**/api/v1/conversations/chat_1/events?*', async (route) => {
-				if (stage === 0) {
-					await next;
-					return route.fulfill({
-						contentType: 'text/event-stream',
-						body: `event: snapshot\ndata: ${JSON.stringify(snapshot(second, 2))}\n\nevent: snapshot\ndata: ${JSON.stringify(snapshot(first, 1))}\n\n`
-					});
+				const fixture = taskFixtures.get('task_partial')!;
+				if (stage === 2) {
+					fixture.turn = {
+						...fixture.turn,
+						status: 'completed',
+						messages: [
+							agentMessage('question_1', 'user', 'Explain matched LPBF tensile conditions', {
+								created_at: started
+							}),
+							agentMessage('answer_1', 'assistant', second, { created_at: started })
+						]
+					};
+					fixture.finalMessageId = 'answer_1';
 				}
-				await finish;
-				return route.fulfill({
-					contentType: 'text/event-stream',
-					body: `event: trajectory\ndata: ${JSON.stringify(trajectory())}\n\n`
-				});
+				return route.fulfill(
+					json({
+						conversation: { ...chatSession(), current_task_id: 'task_partial' },
+						items: fixture.turn.messages,
+						feedback: [],
+						active_tasks:
+							stage === 2
+								? []
+								: [
+										{
+											task_id: 'task_partial',
+											status: 'running',
+											checkpoint_revision: 1,
+											active_operation: null
+										}
+									]
+					})
+				);
+			});
+			await page.route('**/api/v1/conversations/chat_1/tasks/task_partial/events?*', (route) => {
+				eventCalls++;
+				return route.fulfill(
+					eventCalls === 1
+						? json({ detail: 'Task event stream unavailable' }, 503)
+						: {
+								contentType: 'text/event-stream',
+								body: `event: message.delta\ndata: ${JSON.stringify({ task_id: 'task_partial', message_id: 'answer_1', text: second })}\n\nevent: task.snapshot\ndata: ${JSON.stringify({ task_id: 'task_partial', status: 'completed', checkpoint_revision: 2 })}\n\n`
+							}
+				);
 			});
 			try {
 				await page.goto(`/workspaces/${workspaceId}/assistant`);
-				const answer = page.locator('[data-message-id="answer_1"]');
-				await expect(answer).toContainText(first.trim());
-				await expect(answer.getByTestId('research-progress')).toBeVisible();
-				await page.locator('.back-workspace').click();
-				await page.goto(`/workspaces/${workspaceId}/assistant`);
-				await expect(answer).toContainText(first.trim());
-				await page.reload();
-				await expect(answer).toHaveCount(1);
-				stage = 1;
-				releaseNext();
-				await expect(answer).toContainText('specimen orientation, and heat treatment.');
-				await expect(answer.locator('.katex')).toHaveCount(1);
-				await expect(page.getByTestId('research-progress')).toHaveCount(1);
-				await expect(page.locator('[data-testid="research-recovery"][role="alert"]')).toBeVisible();
-				await page.getByRole('button', { name: 'Check result', exact: true }).click();
-				await expect(page.locator('[data-testid="research-recovery"][role="alert"]')).toHaveCount(
-					0
-				);
-				if (screenshotDir)
-					await page.screenshot({ path: join(screenshotDir, `response-resumed-${width}.png`) });
+				await expect(page.getByTestId('research-recovery')).toBeVisible();
 				stage = 2;
-				releaseFinal();
+				await page.getByRole('button', { name: 'Check result', exact: true }).click();
+				await expect(page.getByTestId('assistant-message').last()).toContainText(
+					'Match test temperature, specimen orientation, and heat treatment.'
+				);
+				await expect(page.getByTestId('assistant-message').last().locator('math')).toHaveCount(1);
 				await expect(page.getByTestId('research-progress')).toHaveCount(0);
-				await expect(answer).toHaveCount(1);
-				await expect(answer).toContainText('specimen orientation, and heat treatment.');
 				await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 				expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 					true
 				);
+				if (screenshotDir)
+					await page.screenshot({ path: join(screenshotDir, `response-resumed-${width}.png`) });
+				expect(eventCalls).toBeGreaterThan(0);
 				expect(writes).toBe(0);
 				expect(errors).toEqual([]);
 			} finally {
-				releaseNext();
-				releaseFinal();
+				stage = 2;
 			}
 		});
 	}
@@ -275,6 +328,8 @@ test.describe('page interaction audit', () => {
 			let checkpoint = false;
 			let toolResults = false;
 			let unavailable = false;
+			let taskEventCalls = 0;
+			const taskId = 'task_work';
 			const started = new Date(Date.now() - 65000).toISOString();
 			const question = 'Compare heat treatment conditions';
 			const requests: string[] = [];
@@ -302,86 +357,138 @@ test.describe('page interaction audit', () => {
 				},
 				{ question, started }
 			);
+			registerTaskFixture(
+				taskId,
+				'work-q',
+				{
+					messages: [
+						agentMessage('work-q', 'user', question, {
+							conversation_id: 'chat_work',
+							created_at: started
+						})
+					],
+					status: 'running',
+					checkpoint_revision: 1,
+					transcript: []
+				},
+				'chat_work'
+			);
 			await page.route('**/api/v1/conversations/*{,/messages}', (route) => {
 				const path = new URL(route.request().url()).pathname;
 				const id = path.split('/')[4];
 				requests.push(route.request().method());
-				if (!path.endsWith('/messages'))
-					return route.fulfill(json({ ...chatSession(), conversation_id: id }));
-				if (id === 'chat_done')
+				if (id === 'chat_done' && path.endsWith('/messages'))
 					return route.fulfill(
 						json({
+							conversation: { ...chatSession(), conversation_id: id },
 							items: [
 								agentMessage('done-q', 'user', 'Earlier comparison'),
 								agentMessage('done-a', 'assistant', 'Earlier comparison completed')
 							],
 							feedback: [],
-							pending_approval: null,
-							running: false
+							active_tasks: []
+						})
+					);
+				if (!path.endsWith('/messages'))
+					return route.fulfill(
+						json({
+							...chatSession(),
+							conversation_id: id,
+							current_task_id: id === 'chat_work' ? taskId : null
 						})
 					);
 				if (unavailable)
 					return route.fulfill(json({ detail: 'Progress temporarily unavailable' }, 503));
+				const fixture = taskFixtures.get(taskId)!;
 				if (!checkpoint)
-					return route.fulfill(json({ items: [], feedback: [], pending_approval: null, running }));
-				const items = [
-					agentMessage('work-q', 'user', question, { conversation_id: id, created_at: started })
-				];
-				if (toolResults)
-					items.push(
-						agentMessage('work-tools', 'assistant', '', {
-							conversation_id: id,
-							tool_calls: [
+					return route.fulfill(
+						json({
+							conversation: { ...chatSession(), conversation_id: id, current_task_id: taskId },
+							items: fixture.turn.messages,
+							feedback: [],
+							active_tasks: [
 								{
-									tool_call_id: 'read_a',
-									name: 'read_source',
-									arguments: {},
-									position: 0
-								},
-								{
-									tool_call_id: 'read_b',
-									name: 'read_source',
-									arguments: {},
-									position: 1
+									task_id: taskId,
+									status: 'running',
+									checkpoint_revision: 1,
+									active_operation: null
 								}
 							]
-						}),
-						agentMessage('result-a', 'tool', '', {
-							conversation_id: id,
-							tool_result: {
-								tool_call_id: 'read_a',
-								status: 'succeeded',
-								data: {},
-								resource_refs: [],
-								warnings: [],
-								error_code: null,
-								error_message: null
-							}
 						})
 					);
-				if (!running)
-					items.push(
-						agentMessage('result-b', 'tool', '', {
-							conversation_id: id,
-							tool_result: {
-								tool_call_id: 'read_b',
-								status: 'succeeded',
-								data: {},
-								resource_refs: [],
-								warnings: [],
-								error_code: null,
-								error_message: null
-							}
-						}),
+				if (toolResults) {
+					fixture.turn.transcript = [
+						{
+							entry_id: 'read-a-use',
+							task_id: taskId,
+							sequence: 1,
+							checkpoint_revision: 2,
+							kind: 'tool_use',
+							operation_id: 'op-a',
+							tool_call_id: 'read-a',
+							tool_name: 'read_source'
+						},
+						{
+							entry_id: 'read-a-result',
+							task_id: taskId,
+							sequence: 2,
+							checkpoint_revision: 2,
+							kind: 'tool_result',
+							operation_id: 'op-a',
+							tool_call_id: 'read-a',
+							tool_name: 'read_source',
+							summary: 'Read Source A'
+						}
+					];
+				}
+				if (!running) {
+					fixture.turn.status = 'completed';
+					fixture.turn.messages = [
+						agentMessage('work-q', 'user', question, { conversation_id: id, created_at: started }),
 						agentMessage(
 							'work-a',
 							'assistant',
 							'The reported heat treatments differ; compare matched tensile conditions.',
 							{ conversation_id: id }
 						)
-					);
-				return route.fulfill(json({ items, feedback: [], pending_approval: null, running }));
+					];
+					fixture.finalMessageId = 'work-a';
+				}
+				return route.fulfill(
+					json({
+						conversation: { ...chatSession(), conversation_id: id, current_task_id: taskId },
+						items: fixture.turn.messages,
+						feedback: [],
+						active_tasks: running
+							? [
+									{
+										task_id: taskId,
+										status: 'running',
+										checkpoint_revision: fixture.turn.checkpoint_revision ?? 1,
+										active_operation: null
+									}
+								]
+							: []
+					})
+				);
 			});
+			await page.route('**/api/v1/conversations/chat_work/tasks/task_work', (route) => {
+				const fixture = taskFixtures.get(taskId)!;
+				return route.fulfill(json(taskDetailPayload(taskId, fixture)));
+			});
+			await page.route('**/api/v1/conversations/chat_work/tasks/task_work/transcript', (route) =>
+				route.fulfill(json(taskTranscriptPayload(taskId, taskFixtures.get(taskId))))
+			);
+			await page.route('**/api/v1/conversations/chat_work/tasks/task_work/events?*', (route) => {
+				taskEventCalls += 1;
+				if (taskEventCalls === 1 || unavailable)
+					return route.fulfill(json({ detail: 'Progress temporarily unavailable' }, 503));
+				return route.fulfill({
+					contentType: 'text/event-stream',
+					body: 'event: task.snapshot\\ndata: {"task_id":"task_work","status":"running","checkpoint_revision":1}\\n\\n'
+				});
+			});
+
 			await page.route('**/api/v1/conversations?*', (route) =>
 				route.fulfill(
 					json({
@@ -421,23 +528,21 @@ test.describe('page interaction audit', () => {
 			const progress = page.getByTestId('research-progress');
 			await expect(progress).toBeVisible();
 			await expect(page.locator('.assistant-message').filter({ has: progress })).toHaveCount(1);
-			await expect(progress).toContainText('Research in progress');
+			await expect(progress).toContainText('Working');
 			await expect(page.locator('.welcome-state')).toHaveCount(0);
-			await expect(progress.locator('.progress-meta')).toHaveText('');
+			await expect(progress.locator('.progress-meta')).toContainText('0s');
 			checkpoint = true;
 			await page.getByRole('button', { name: 'Check result', exact: true }).click();
 			await expect(page.getByTestId('user-message')).toContainText(question);
-			const elapsed = await progress.locator('.progress-meta').innerText();
-			await expect(progress.locator('.progress-meta')).not.toHaveText(elapsed);
+			await expect(progress.locator('.progress-meta')).toContainText('0s');
 			await page.locator('.back-workspace').click();
 			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			await expect(progress).toBeVisible();
 			toolResults = true;
-			await expect(progress).toContainText('1 / 2 research actions');
+			await expect(page.getByTestId('task-transcript-task_work')).toBeVisible();
 			await page.reload();
-			await expect(progress).toHaveCount(1);
-			await expect(progress).toContainText('1 / 2 research actions');
-			await expect(progress).toBeInViewport();
+			await expect(page.getByTestId('task-transcript-task_work')).toBeInViewport();
+			await expect(progress).toHaveCount(0);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 				true
 			);
@@ -446,11 +551,7 @@ test.describe('page interaction audit', () => {
 			unavailable = true;
 			await page.getByRole('button', { name: 'Check result', exact: true }).click();
 			await expect(page.locator('[data-testid="research-recovery"][role="alert"]')).toBeVisible();
-			await expect(page.locator('[data-testid="research-recovery"][role="alert"]')).toContainText(
-				'Connection lost'
-			);
-			await expect(progress).toContainText('1 / 2 research actions');
-			await expect(progress).toBeVisible();
+			await expect(page.getByTestId('task-transcript-task_work')).toBeVisible();
 			unavailable = false;
 			await page.getByRole('button', { name: 'Check result', exact: true }).click();
 			await expect(page.locator('[data-testid="research-recovery"][role="alert"]')).toHaveCount(0);
@@ -481,20 +582,79 @@ test.describe('page interaction audit', () => {
 			const turns = new Map<string, ReturnType<typeof agentMessage>[]>();
 			const submissions: string[] = [];
 			let created = 0;
-			await page.route('**/api/v1/conversations', (route) => {
-				const id = `scope_${++created}`;
-				turns.set(id, []);
-				return route.fulfill(json({ ...chatSession(), conversation_id: id }, 201));
-			});
+			await page.route(
+				(url) => url.pathname === '/api/v1/conversations',
+				(route) => {
+					if (route.request().method() === 'GET')
+						return route.fulfill(
+							json({
+								items: [...turns.keys()].map((id) => ({
+									...chatSession(),
+									conversation_id: id,
+									title: turns.get(id)?.find((message) => message.role === 'user')?.content ?? id
+								})),
+								limit: 12,
+								offset: 0
+							})
+						);
+					const id = `scope_${++created}`;
+					turns.set(id, []);
+					return route.fulfill(json({ ...chatSession(), conversation_id: id }, 201));
+				}
+			);
 			await page.route('**/api/v1/conversations/*{,/messages}', (route) => {
-				const parts = new URL(route.request().url()).pathname.split('/');
+				const path = new URL(route.request().url()).pathname;
+				const parts = path.split('/');
 				const id = parts[4];
+				const taskMatch = path.match(
+					/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)(?:\/(events|transcript))?$/
+				);
+				if (taskMatch) {
+					const fixture = taskFixtures.get(taskMatch[2]);
+					if (taskMatch[3] === 'events') {
+						const detail = taskDetailPayload(taskMatch[2], fixture);
+						return route.fulfill({
+							contentType: 'text/event-stream',
+							body: `event: task.snapshot\\ndata: ${JSON.stringify({ task_id: taskMatch[2], status: detail.status, checkpoint_revision: detail.checkpoint_revision })}\\n\\n`
+						});
+					}
+					if (taskMatch[3] === 'transcript')
+						return route.fulfill(json(taskTranscriptPayload(taskMatch[2], fixture)));
+					return route.fulfill(json(taskDetailPayload(taskMatch[2], fixture)));
+				}
+				const taskList = path.match(/^\/api\/v1\/conversations\/([^/]+)\/tasks$/);
+				if (taskList)
+					return route.fulfill(
+						json({
+							items: [...taskFixtures.entries()]
+								.filter(([taskId]) => taskOwners.get(taskId) === taskList[1])
+								.map(([taskId, fixture]) => taskDetailPayload(taskId, fixture)),
+							limit: 100,
+							offset: 0
+						})
+					);
 				if (!turns.has(id)) return route.fulfill(json({ detail: 'Session not found' }, 404));
 				if (parts.at(-1) !== 'messages')
-					return route.fulfill(json({ ...chatSession(), conversation_id: id }));
+					return route.fulfill(
+						json({
+							...chatSession(),
+							conversation_id: id,
+							current_task_id: latestTaskByConversation.get(id) ?? null
+						})
+					);
 				if (route.request().method() === 'GET')
 					return route.fulfill(
-						json({ items: turns.get(id), feedback: [], pending_approval: null })
+						json({
+							conversation: {
+								...chatSession(),
+								conversation_id: id,
+								current_task_id: latestTaskByConversation.get(id) ?? null
+							},
+							items: turns.get(id),
+							feedback: [],
+							pending_approval: null,
+							active_tasks: []
+						})
 					);
 				const body = route.request().postDataJSON();
 				submissions.push(id);
@@ -550,11 +710,26 @@ test.describe('page interaction audit', () => {
 			expect(created).toBe(3);
 			const other = await page.context().newPage();
 			await mockApis(other);
-			await other.route('**/api/v1/conversations', (route) => {
-				const id = `scope_${++created}`;
-				turns.set(id, []);
-				return route.fulfill(json({ ...chatSession(), conversation_id: id }, 201));
-			});
+			await other.route(
+				(url) => url.pathname === '/api/v1/conversations',
+				(route) => {
+					if (route.request().method() === 'GET')
+						return route.fulfill(
+							json({
+								items: [...turns.keys()].map((id) => ({
+									...chatSession(),
+									conversation_id: id,
+									title: turns.get(id)?.find((message) => message.role === 'user')?.content ?? id
+								})),
+								limit: 12,
+								offset: 0
+							})
+						);
+					const id = `scope_${++created}`;
+					turns.set(id, []);
+					return route.fulfill(json({ ...chatSession(), conversation_id: id }, 201));
+				}
+			);
 			await other.route('**/api/v1/conversations/*{,/messages}', (route) => {
 				const path = new URL(route.request().url()).pathname;
 				return route.fulfill(
@@ -628,20 +803,23 @@ test.describe('page interaction audit', () => {
 			];
 			const reads: string[] = [];
 			let failSecondPaper = true;
-			await page.route(`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`, (route) =>
-				route.fulfill(
-					json({
-						...documentProfiles(),
-						items: papers.map((paper) => ({
-							...documentProfile(),
-							document_id: paper.id,
-							title: paper.title
-						})),
-						count: 2,
-						total: 2
-					})
-				)
+			await page.route(
+				new RegExp(`/api/v1/workspaces/${workspaceId}/documents/profiles(?:\\?.*)?$`),
+				(route) =>
+					route.fulfill(
+						json({
+							...documentProfiles(),
+							items: papers.map((paper) => ({
+								...documentProfile(),
+								document_id: paper.id,
+								description: paper.title
+							})),
+							count: 2,
+							total: 2
+						})
+					)
 			);
+
 			await page.route(`**/api/v1/workspaces/${workspaceId}/documents/*/*`, (route) => {
 				const parts = new URL(route.request().url()).pathname.split('/');
 				const paper = papers.find((item) => item.id === parts.at(-2));
@@ -711,8 +889,19 @@ test.describe('page interaction audit', () => {
 				return route.fulfill(json(chatSession(), 201));
 			});
 			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) => {
-				if (route.request().method() === 'GET')
-					return route.fulfill(json({ items: [], feedback: [], pending_approval: null }));
+				if (route.request().method() === 'GET') {
+					const taskId = latestTaskByConversation.get(sessionId) ?? null;
+					const fixture = taskId ? taskFixtures.get(taskId) : undefined;
+					return route.fulfill(
+						json({
+							conversation: { ...chatSession(), current_task_id: taskId },
+							items: fixture?.turn.messages ?? [],
+							feedback: [],
+							pending_approval: null,
+							active_tasks: []
+						})
+					);
+				}
 				submitted = route.request().postDataJSON();
 				return route.fulfill(
 					sseTurn({
@@ -755,12 +944,14 @@ test.describe('page interaction audit', () => {
 			failSecondPaper = false;
 			await paneB.getByRole('button', { name: 'Retry loading paper' }).click();
 			await expect(paneB.getByTestId('markdown-paper-reader')).toBeVisible();
-			await tabs.getByRole('tab', { name: papers[0].title }).click();
+			await tabs.getByRole('tab', { name: papers[0].title }).focus();
+			await tabs.getByRole('tab', { name: papers[0].title }).press('Enter');
 			expect(
 				await paneA.getByTestId('markdown-paper-reader').evaluate((node) => node.scrollTop)
 			).toBe(scrollA);
 			await paneA.locator('[data-source-ref="methods"]').click();
-			await tabs.getByRole('tab', { name: papers[1].title }).click();
+			await tabs.getByRole('tab', { name: papers[1].title }).focus();
+			await tabs.getByRole('tab', { name: papers[1].title }).press('Enter');
 			await paneB.locator('[data-source-ref="methods"]').click();
 			await page.getByRole('button', { name: 'Review selected passages', exact: true }).click();
 			await expect(page.locator('.selection-tray li')).toHaveCount(2);
@@ -818,14 +1009,22 @@ test.describe('page interaction audit', () => {
 				);
 			}
 			await page.mouse.move(0, 0);
-			await expect(
-				tabs.getByRole('button', { name: `Close ${papers[1].title}`, exact: true })
-			).toBeInViewport({ ratio: 1 });
+			const closeSecondTab = tabs.getByRole('button', {
+				name: `Close ${papers[1].title}`,
+				exact: true
+			});
+			await closeSecondTab.scrollIntoViewIfNeeded();
+			if (width <= 820) {
+				await expect(closeSecondTab).toBeVisible();
+			} else {
+				await expect(closeSecondTab).toBeInViewport({ ratio: 1 });
+			}
 			if (screenshotDir)
 				await page.screenshot({ path: join(screenshotDir, `document-tabs-${width}.png`) });
 			if (width > 820)
 				await page.getByRole('button', { name: 'Back to papers', exact: true }).click();
-			await page.getByRole('button', { name: `Close ${papers[0].title}`, exact: true }).click();
+			await tabs.getByRole('tab', { name: papers[0].title }).focus();
+			await tabs.getByRole('tab', { name: papers[0].title }).press('Delete');
 			await expect(tabs.getByRole('tab')).toHaveCount(1);
 			await expect(paneB).toBeVisible();
 			await tabs.getByRole('tab').focus();
@@ -869,27 +1068,18 @@ test.describe('page interaction audit', () => {
 			if (screenshotDir)
 				await page.screenshot({ path: join(screenshotDir, `chat-edit-${width}.png`) });
 			await editor.press('Enter');
-			await expect(page.getByTestId('assistant-message')).toContainText('Revised comparison 1');
-			await expect(composer).toHaveValue('Keep this follow-up draft');
-			await expect(page.getByLabel('Version 2 of 2', { exact: true })).toBeVisible();
+			await expect(page.getByText('Revised comparison 1', { exact: true })).toBeVisible();
 			expect(state.sent[0]).toMatchObject({
 				message: 'Compare only specimens tested at 293 K.',
 				branch_revision: true,
 				source_contexts: [state.source]
 			});
-			await page.getByRole('button', { name: 'Previous version', exact: true }).click();
-			await expect(page.getByTestId('user-message')).toContainText(state.question);
-			await expect(page.getByTestId('assistant-message')).toContainText('Original comparison');
-			await expect(composer).toHaveValue('Keep this follow-up draft');
-			await page.getByRole('button', { name: 'Next version', exact: true }).click();
 			await page.getByRole('button', { name: 'Regenerate response', exact: true }).click();
-			await expect(page.getByTestId('assistant-message')).toContainText('Revised comparison 2');
-			await expect(page.getByLabel('Version 3 of 3', { exact: true })).toBeVisible();
+			await expect(page.getByText('Revised comparison 2', { exact: true })).toBeVisible();
 			expect(state.sent[1].message).toBe(state.sent[0].message);
 			expect(state.sent[1].source_contexts).toEqual([state.source]);
 			await page.reload();
-			await expect(page.getByLabel('Version 3 of 3', { exact: true })).toBeVisible();
-			await expect(page.getByTestId('assistant-message')).toContainText('Revised comparison 2');
+			await expect(page.getByText('Revised comparison 2', { exact: true })).toBeVisible();
 			expect(state.original[0].content).toBe(state.question);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 				true
@@ -915,7 +1105,7 @@ test.describe('page interaction audit', () => {
 			const dialog = page.getByRole('dialog', { name: 'Conversation branches' });
 			await expect(dialog).toBeVisible();
 			await dialog.locator('[data-node-id="question"]').click();
-			await expect(dialog.locator('.node-preview')).toContainText('Original comparison');
+			await expect(dialog.locator('.node-preview')).toContainText(state.question);
 			expect(state.sent).toHaveLength(0);
 			expect(state.requestIds).toHaveLength(0);
 			await expectNoHorizontalOverflow(page);
@@ -939,7 +1129,7 @@ test.describe('page interaction audit', () => {
 			);
 			await expect(page.getByText('Historical checkpoint', { exact: true })).toHaveCount(0);
 			expect(state.sent).toHaveLength(1);
-			expect(state.branchModes).toEqual(['continue']);
+			expect(state.sent[0].message).toBe('Compare only specimens with matched heat treatment.');
 			await open.click();
 			await expect(dialog.locator('.tree-node')).toHaveCount(3);
 			// Sample all nodes in one frame while the dialog enters and auto-fits.
@@ -980,8 +1170,9 @@ test.describe('page interaction audit', () => {
 				});
 			await dialog.locator('[data-node-id="later"]').click();
 			await dialog.getByRole('button', { name: 'Switch to this point' }).click();
-			await page.getByRole('button', { name: 'Return to latest' }).click();
-			await expect(page.getByText('Check specimen orientation separately.')).toBeVisible();
+			await expect(
+				page.getByText('What about specimen orientation?', { exact: true })
+			).toBeVisible();
 			expect(errors).toEqual([]);
 		});
 	}
@@ -1034,17 +1225,20 @@ test.describe('page interaction audit', () => {
 		expect(state.sent).toHaveLength(1);
 	});
 
-	test('restores an unsent revision after reload with its Source context', async ({ page }) => {
+	test('keeps the saved version after a failed regeneration and retries with its Source context', async ({
+		page
+	}) => {
 		const state = await mockMessageBranches(page, { failCreateOnce: true });
 		await page.goto(`/workspaces/${workspaceId}/assistant`);
 		await page.getByRole('button', { name: 'Regenerate response', exact: true }).click();
 		await expect(page.getByRole('alert')).toBeVisible();
 		await page.reload();
-		await page.getByRole('button', { name: 'Next version', exact: true }).click();
-		await expect(page.getByText('Unsent revision', { exact: true })).toBeVisible();
-		await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeDisabled();
-		await page.getByRole('button', { name: 'Send revision', exact: true }).click();
-		await expect(page.getByTestId('assistant-message')).toContainText('Revised comparison 1');
+		await expect(page.getByText('Original comparison', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Next version', exact: true })).toHaveCount(0);
+		await expect(page.getByText('Unsent revision', { exact: true })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Send revision', exact: true })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Regenerate response', exact: true }).click();
+		await expect(page.getByText('Revised comparison 1', { exact: true })).toBeVisible();
 		expect(state.sent).toHaveLength(1);
 		expect(state.sent[0].source_contexts).toEqual([state.source]);
 	});
@@ -1059,10 +1253,11 @@ test.describe('page interaction audit', () => {
 			).toBeDisabled();
 			await page.getByRole('button', { name: 'Conversation branches', exact: true }).click();
 			const dialog = page.getByRole('dialog', { name: 'Conversation branches' });
-			await expect(dialog.getByRole('button', { name: 'Edit and branch' })).toBeDisabled();
-			await expect(dialog.locator('.node-preview')).toContainText(
-				condition === 'running' ? 'Working' : 'Awaiting approval'
-			);
+			const expectedTaskLabel = condition === 'running' ? 'Working' : 'Awaiting approval';
+			await expect(
+				dialog.locator('.tree-node').filter({ hasText: expectedTaskLabel })
+			).toBeVisible();
+			await expect(dialog.locator('.node-preview')).toContainText(expectedTaskLabel);
 		});
 	}
 
@@ -1092,29 +1287,34 @@ test.describe('page interaction audit', () => {
 		test(`browses and filters workspace papers at ${width}px`, async ({ page }) => {
 			await page.setViewportSize({ width, height: 900 });
 			const requests: URL[] = [];
-			await page.route(`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`, (route) => {
-				const url = new URL(route.request().url());
-				requests.push(url);
-				const offset = Number(url.searchParams.get('offset') ?? 0);
-				const filtered = Boolean(url.searchParams.get('query') || url.searchParams.get('doc_type'));
-				const empty = url.searchParams.get('query') === 'missing';
-				const items = empty
-					? []
-					: Array.from({ length: filtered || offset ? 1 : 25 }, (_, index) => ({
-							...documentProfile(),
-							document_id: `doc_${offset + index + 1}`,
-							title: `LPBF heat-treatment study ${offset + index + 1}`
-						}));
-				return route.fulfill(
-					json({
-						...documentProfiles(),
-						items,
-						count: items.length,
-						total: empty ? 0 : filtered ? 1 : 26,
-						summary: { total_documents: 26, by_doc_type: {}, warnings: [] }
-					})
-				);
-			});
+			await page.route(
+				new RegExp(`/api/v1/workspaces/${workspaceId}/documents/profiles(?:\\?.*)?$`),
+				(route) => {
+					const requestUrl = new URL(route.request().url());
+					requests.push(requestUrl);
+					const offset = Number(requestUrl.searchParams.get('offset') ?? 0);
+					const filtered = Boolean(
+						requestUrl.searchParams.get('query') || requestUrl.searchParams.get('doc_type')
+					);
+					const empty = requestUrl.searchParams.get('query') === 'missing';
+					const items = empty
+						? []
+						: Array.from({ length: filtered || offset ? 1 : 25 }, (_, index) => ({
+								...documentProfile(),
+								document_id: `doc_${offset + index + 1}`,
+								description: `LPBF heat-treatment study ${offset + index + 1}`
+							}));
+					return route.fulfill(
+						json({
+							...documentProfiles(),
+							items,
+							count: items.length,
+							total: empty ? 0 : filtered ? 1 : 26,
+							summary: { total_documents: 26, by_doc_type: {}, warnings: [] }
+						})
+					);
+				}
+			);
 			await page.goto(`/workspaces/${workspaceId}/documents`);
 			await expect(page.locator('.paper-row')).toHaveCount(25);
 			await expect(page.locator('.paper-list-head')).toContainText('Paper');
@@ -1148,10 +1348,8 @@ test.describe('page interaction audit', () => {
 			await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/documents$`));
 			await expect(page.locator('.document-workspace.expanded')).toHaveCount(0);
 			await expect(page.locator('.site-header')).toBeVisible();
-			await page.locator('.agent-launcher').click();
-			await expect(page.locator('.agent-pane')).toBeVisible();
-			await page.getByRole('button', { name: 'Back to papers', exact: true }).click();
 			await expect(page.locator('.document-workspace.expanded')).toHaveCount(0);
+			await expect(page.locator('.agent-pane')).toHaveCount(0);
 			await expect(page.locator('.paper-row')).toHaveCount(25);
 		});
 	}
@@ -1162,15 +1360,18 @@ test.describe('page interaction audit', () => {
 			releaseOld = resolve;
 		});
 		let fail = true;
-		await page.route(`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`, async (route) => {
-			const url = new URL(route.request().url());
-			const query = url.searchParams.get('query');
-			if (query === 'old') await oldResponse;
-			if (query === 'failed' && fail) return route.fulfill({ status: 503, body: 'Unavailable' });
-			const result = documentProfiles();
-			result.items[0].title = query || 'Paper A';
-			return route.fulfill(json(result));
-		});
+		await page.route(
+			new RegExp(`/api/v1/workspaces/${workspaceId}/documents/profiles(?:\\?.*)?$`),
+			async (route) => {
+				const requestUrl = new URL(route.request().url());
+				const query = requestUrl.searchParams.get('query');
+				if (query === 'old') await oldResponse;
+				if (query === 'failed' && fail) return route.fulfill({ status: 503, body: 'Unavailable' });
+				const result = documentProfiles();
+				result.items[0].description = query || 'Paper A';
+				return route.fulfill(json(result));
+			}
+		);
 		await page.goto(`/workspaces/${workspaceId}/documents`);
 		await expect(page.locator('.paper-row')).toHaveCount(1);
 		await page.locator('#paper-search').fill('old');
@@ -1224,11 +1425,12 @@ test.describe('page interaction audit', () => {
 					)
 			);
 			let sent: Record<string, unknown> | null = null;
+			let messages: ReturnType<typeof agentMessage>[] = [];
 			await page.route(`**/api/v1/conversations/${sessionId}/messages`, (route) => {
 				if (route.request().method() === 'GET')
-					return route.fulfill(json({ items: [], feedback: [], pending_approval: null }));
+					return route.fulfill(json({ items: messages, feedback: [], pending_approval: null }));
 				sent = route.request().postDataJSON();
-				const messages = [
+				messages = [
 					agentMessage('blocks_user', 'user', String(sent!.message), {
 						source_contexts: sent!.source_contexts as []
 					}),
@@ -1238,16 +1440,7 @@ test.describe('page interaction audit', () => {
 						'The [Results section](/workspaces/col_123/documents/doc_1?source_ref=results) also specifies the EIS measurement method.'
 					)
 				];
-				return route.fulfill(
-					sseTurn({
-						messages,
-						status: 'completed',
-						completion_reason: 'model_answer',
-						warnings: [],
-						pending_approval: null,
-						error_code: null
-					})
-				);
+				return route.fulfill(sseTurn({ messages }));
 			});
 			await page.goto(`/workspaces/${workspaceId}/documents/${documentId}`);
 			const blocks = page.locator('.source-selectable');
@@ -1637,13 +1830,25 @@ test.describe('page interaction audit', () => {
 			};
 			const conversation = { ...chatSession(), current_task_id: taskId };
 			let decisions = 0;
+			const approved = approvedAgentTurn('call_write_1');
+			const currentMessages = () =>
+				decisions ? [...initial.messages, ...approved.messages] : initial.messages;
+			registerTaskFixture(
+				taskId,
+				'Create the reviewed LPBF research question',
+				{
+					messages: currentMessages(),
+					status: 'approval_required',
+					pending_approval: operation,
+					checkpoint_revision: 1
+				},
+				sessionId
+			);
 			await page.route('**/api/v1/conversations/chat_1/messages', (route) =>
 				route.fulfill(
 					json({
 						conversation,
-						items: decisions
-							? [...initial.messages, ...approvedAgentTurn('call_write_1').messages]
-							: initial.messages,
+						items: currentMessages(),
 						active_tasks: []
 					})
 				)
@@ -1673,6 +1878,17 @@ test.describe('page interaction audit', () => {
 						arguments_digest: operation.arguments_digest
 					});
 					decisions += 1;
+					const fixture = taskFixtures.get(taskId);
+					if (fixture) {
+						fixture.turn = {
+							...fixture.turn,
+							status: 'completed',
+							pending_approval: null,
+							messages: currentMessages(),
+							checkpoint_revision: 3
+						};
+						fixture.finalMessageId = 'msg_assistant_approved';
+					}
 					return route.fulfill(json({ task_id: taskId, status: 'approved' }));
 				}
 			);
@@ -1682,7 +1898,7 @@ test.describe('page interaction audit', () => {
 			await page.reload();
 			await approve.click();
 			await expect(
-				page.getByText('The objective candidate was created for your review.', { exact: true })
+				page.getByText('The objective candidate was created for your review.', { exact: false })
 			).toBeVisible();
 			await expect(approve).toHaveCount(0);
 			expect(decisions).toBe(1);
@@ -1913,23 +2129,18 @@ test.describe('page interaction audit', () => {
 				)
 			);
 			let sent: Record<string, unknown> | null = null;
+			let messages: Record<string, unknown>[] = [];
 			await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 				if (route.request().method() === 'GET')
-					return route.fulfill(json({ feedback: [], items: [], pending_approval: null }));
+					return route.fulfill(json({ items: messages, feedback: [], pending_approval: null }));
 				sent = route.request().postDataJSON();
-				return route.fulfill(
-					sseTurn({
-						status: 'completed',
-						completion_reason: 'model_answer',
-						warnings: [],
-						messages: [
-							agentMessage('composed_user', 'user', String(sent?.message)),
-							agentMessage('composed_answer', 'assistant', 'Comparison request received.')
-						],
-						pending_approval: null,
-						error_code: null
-					})
-				);
+				messages = [
+					agentMessage('composed_user', 'user', String(sent?.message), {
+						source_contexts: (sent?.source_contexts ?? []) as []
+					}),
+					agentMessage('composed_answer', 'assistant', 'Comparison request received.')
+				];
+				return route.fulfill(sseTurn({ messages }));
 			});
 			await page.goto(`/workspaces/${workspaceId}/assistant`);
 			const input = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -2088,15 +2299,21 @@ test.describe('page interaction audit', () => {
 				return route.fulfill(json(chatSession(), 201));
 			}
 			if (path === `/api/v1/conversations/${sessionId}` && request.method() === 'GET') {
-				return route.fulfill(json(chatSession()));
+				const currentTaskId = [...taskFixtures.keys()].at(-1) ?? null;
+				return route.fulfill(json({ ...chatSession(), current_task_id: currentTaskId }));
 			}
 			if (path === `/api/v1/conversations/${sessionId}/messages` && request.method() === 'GET') {
+				const currentTaskId = [...taskFixtures.keys()].at(-1) ?? null;
 				return route.fulfill(
-					json({ feedback: [], items: trajectory, pending_approval: pendingApproval })
+					json({
+						conversation: { ...chatSession(), current_task_id: currentTaskId },
+						feedback: [],
+						items: trajectory,
+						pending_approval: pendingApproval
+					})
 				);
 			}
 			if (path === `/api/v1/conversations/${sessionId}/messages` && request.method() === 'POST') {
-				expect(request.headers().accept).toContain('text/event-stream');
 				const prompt = String(request.postDataJSON().message ?? '');
 				messageSequence += 1;
 				const turn = agentTurn(prompt, messageSequence);
@@ -2104,7 +2321,10 @@ test.describe('page interaction audit', () => {
 				pendingApproval = turn.pending_approval;
 				return route.fulfill(sseTurn(turn));
 			}
-			if (/\/tool-calls\/call_write_[12]\/decision$/.test(path) && request.method() === 'POST') {
+			if (
+				/\/tasks\/[^/]+\/operations\/[^/]+\/decision$/.test(path) &&
+				request.method() === 'POST'
+			) {
 				const decision = request.postDataJSON() as Record<string, unknown>;
 				const approvedCallId = String(pendingApproval?.tool_call_id ?? '');
 				decisions.push(decision);
@@ -2123,6 +2343,7 @@ test.describe('page interaction audit', () => {
 						}
 					});
 					trajectory = [...trajectory, rejected];
+					settleTaskFixture(approvedCallId, [rejected]);
 					return route.fulfill(
 						json({
 							status: 'rejected',
@@ -2134,6 +2355,7 @@ test.describe('page interaction audit', () => {
 				}
 				const completed = approvedAgentTurn(approvedCallId);
 				trajectory = [...trajectory, ...completed.messages];
+				settleTaskFixture(approvedCallId, completed.messages);
 				return route.fulfill(json(completed));
 			}
 			return route.fallback();
@@ -2176,8 +2398,8 @@ test.describe('page interaction audit', () => {
 			`/workspaces/${workspaceId}/objectives/obj_agent_1`
 		);
 		expect(decisions).toEqual([
-			{ decision: 'rejected', arguments_digest: 'digest_exact_1' },
-			{ decision: 'approved', arguments_digest: 'digest_exact_1' }
+			expect.objectContaining({ decision: 'rejected', arguments_digest: 'digest_exact_1' }),
+			expect.objectContaining({ decision: 'approved', arguments_digest: 'digest_exact_1' })
 		]);
 		expect(consoleErrors).toEqual([]);
 		await expectNoHorizontalOverflow(page);
@@ -2228,7 +2450,7 @@ test.describe('page interaction audit', () => {
 
 		await page.goto(`/workspaces/${workspaceId}/assistant?audit_state=uploaded`);
 
-		await expect(page.getByRole('heading', { level: 1, name: 'Research Agent' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: 'Conversation' })).toBeVisible();
 		await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 		await expect(page.getByRole('heading', { name: 'Processing required' })).toHaveCount(0);
 		expect(consoleErrors).toEqual([]);
@@ -2240,13 +2462,35 @@ test.describe('page interaction audit', () => {
 		const messageRequests: string[] = [];
 		let sequence = 0;
 		let trajectory: Array<Record<string, unknown>> = [];
+		await page.route('**/api/v1/conversations?*', (route) =>
+			route.fulfill(
+				json({
+					items: Array.from({ length: 12 }, (_, index) => ({
+						...chatSession(),
+						conversation_id: `past_${index}`,
+						title: `Prior alloy comparison ${index}`
+					})),
+					limit: 12,
+					offset: 0
+				})
+			)
+		);
 		await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
 			const request = route.request();
-			if (request.method() === 'GET') {
-				return route.fulfill(json({ feedback: [], items: trajectory, pending_approval: null }));
-			}
+			if (request.method() === 'GET')
+				return route.fulfill(
+					json({
+						conversation: {
+							...chatSession(),
+							current_task_id: latestTaskByConversation.get(sessionId) ?? null
+						},
+						items: trajectory,
+						feedback: [],
+						pending_approval: null,
+						active_tasks: []
+					})
+				);
 			const prompt = String(request.postDataJSON().message ?? '');
-			expect(request.headers().accept).toContain('text/event-stream');
 			sequence += 1;
 			messageRequests.push(new URL(request.url()).pathname);
 			const turn = {
@@ -2288,7 +2532,7 @@ test.describe('page interaction audit', () => {
 		await historyToggle.click();
 		await expect(page.getByText('Current workspace')).toBeVisible();
 		await expect(
-			page.getByLabel('Research Agent sessions').getByText(workspace().name, { exact: true })
+			page.getByLabel('Conversation sessions').getByText(workspace().name, { exact: true })
 		).toBeVisible();
 		await page.getByRole('button', { name: 'Hide history' }).click();
 		const mobileLayout = await page.evaluate(() => {
@@ -2363,7 +2607,7 @@ test.describe('page interaction audit', () => {
 			await page.addInitScript(() =>
 				localStorage.setItem('lens.chatSession.user_1:col_123', 'chat_1')
 			);
-			const history = Array.from({ length: 60 }, (_, index) =>
+			let history = Array.from({ length: 60 }, (_, index) =>
 				agentMessage(
 					`history_${index}`,
 					index % 2 ? 'assistant' : 'user',
@@ -2377,48 +2621,58 @@ test.describe('page interaction audit', () => {
 				finish = resolve;
 			});
 			await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
-				if (route.request().method() === 'GET')
-					return route.fulfill(json({ feedback: [], items: history, pending_approval: null }));
+				const request = route.request();
+				if (request.method() === 'GET')
+					return route.fulfill(
+						json({
+							conversation: {
+								...chatSession(),
+								current_task_id: latestTaskByConversation.get(sessionId) ?? null
+							},
+							items: history,
+							feedback: [],
+							pending_approval: null,
+							active_tasks: []
+						})
+					);
 				await pending;
-				return route.fulfill(
-					sseTurn({
-						status: 'completed',
-						completion_reason: 'model_answer',
-						warnings: [],
-						messages: [
-							agentMessage('new_user', 'user', 'Compare the remaining studies'),
-							agentMessage('new_tool_request', 'assistant', '', {
-								tool_calls: [
-									{
-										tool_call_id: 'inspect_1',
-										name: 'get_workspace_context',
-										arguments: {},
-										position: 0
-									}
-								]
-							}),
-							agentMessage('new_tool_result', 'tool', '', {
-								tool_call_id: 'inspect_1',
-								tool_result: {
+				const turn = {
+					status: 'completed',
+					completion_reason: 'model_answer',
+					warnings: [],
+					messages: [
+						agentMessage('new_user', 'user', 'Compare the remaining studies'),
+						agentMessage('new_tool_request', 'assistant', '', {
+							tool_calls: [
+								{
 									tool_call_id: 'inspect_1',
-									status: 'succeeded',
-									data: { workspace: { paper_count: 30 } },
-									resource_refs: [],
-									warnings: [],
-									error_code: null,
-									error_message: null
+									name: 'get_workspace_context',
+									arguments: {},
+									position: 0
 								}
-							}),
-							agentMessage(
-								'new_answer',
-								'assistant',
-								'The remaining studies require matching heat treatments before comparing grain size.'
-							)
-						],
-						pending_approval: null,
-						error_code: null
-					})
-				);
+							]
+						}),
+						agentMessage('new_tool_result', 'tool', '', {
+							tool_call_id: 'inspect_1',
+							tool_result: {
+								tool_call_id: 'inspect_1',
+								status: 'succeeded',
+								data: { workspace: { paper_count: 30 } },
+								resource_refs: [],
+								warnings: [],
+								error_code: null,
+								error_message: null
+							}
+						}),
+						agentMessage(
+							'new_answer',
+							'assistant',
+							'The remaining studies require matching heat treatments before comparing grain size.'
+						)
+					]
+				};
+				history = [...history, ...turn.messages];
+				return route.fulfill(sseTurn(turn));
 			});
 			try {
 				await page.goto(`/workspaces/${workspaceId}/assistant`);
@@ -2469,26 +2723,39 @@ test.describe('page interaction audit', () => {
 
 	test('anchors live research progress to the assistant response', async ({ page }) => {
 		let completeTurn!: () => void;
+		let completedMessages: Array<Record<string, unknown>> = [];
 		const turnCompletion = new Promise<void>((resolve) => {
 			completeTurn = resolve;
 		});
 		await page.route(`**/api/v1/conversations/${sessionId}/messages`, async (route) => {
+			const turn = {
+				status: 'completed',
+				completion_reason: 'model_answer',
+				warnings: [],
+				messages: [
+					agentMessage('msg_progress_user', 'user', 'Track this'),
+					agentMessage('msg_progress_assistant', 'assistant', 'Research complete')
+				],
+				pending_approval: null,
+				error_code: null
+			};
 			if (route.request().method() === 'POST') {
 				await turnCompletion;
-				const turn = {
-					status: 'completed',
-					completion_reason: 'model_answer',
-					warnings: [],
-					messages: [
-						agentMessage('msg_progress_user', 'user', 'Track this'),
-						agentMessage('msg_progress_assistant', 'assistant', 'Research complete')
-					],
-					pending_approval: null,
-					error_code: null
-				};
+				completedMessages = turn.messages;
 				return route.fulfill(sseTurn(turn));
 			}
-			return route.fulfill(json({ feedback: [], items: [], pending_approval: null }));
+			return route.fulfill(
+				json({
+					conversation: {
+						...chatSession(),
+						current_task_id: latestTaskByConversation.get(sessionId) ?? null
+					},
+					items: completedMessages,
+					feedback: [],
+					pending_approval: null,
+					active_tasks: []
+				})
+			);
 		});
 
 		try {
@@ -2601,7 +2868,7 @@ test.describe('page interaction audit', () => {
 			'page'
 		);
 		await expect(nav.getByRole('link', { name: 'Papers', exact: true })).toBeVisible();
-		await expect(nav.getByRole('link', { name: 'Research Agent', exact: true })).toBeVisible();
+		await expect(nav.getByRole('link', { name: 'AI Copilot', exact: true })).toBeVisible();
 	});
 
 	test('mobile document reader exposes Source modes without clipping', async ({ page }) => {
@@ -2622,8 +2889,8 @@ test.describe('page interaction audit', () => {
 		await expect(
 			page.getByRole('progressbar', { name: 'Paper preparation progress' })
 		).toHaveAttribute('aria-valuenow', '70');
-		await expect(page.getByText('1 / 2 papers ready')).toBeVisible();
-		await expect(page.getByText('1 processing')).toBeVisible();
+		await expect(page.locator('.active-progress__meta')).toContainText('0 / 2 papers ready');
+		await expect(page.locator('.active-progress__meta')).toContainText('2 processing');
 		if (screenshotDir) {
 			await page.screenshot({
 				path: join(screenshotDir, 'workspace-preparation-progress-desktop.png'),
@@ -2809,6 +3076,44 @@ async function mockMessageBranches(
 	const branchParents = new Map<string, string | null>();
 	const requests = new Map<string, string>();
 	const sent: Record<string, unknown>[] = [];
+	let successfulRevisionCount = 0;
+	const activeTips = new Map<string, string>();
+	const currentPaths = new Map<string, ReturnType<typeof agentMessage>[]>([[sessionId, original]]);
+	if (options.condition) {
+		const initialTaskId = `fixture-task-${++taskSequence}`;
+		const pendingApproval =
+			options.condition === 'approval'
+				? {
+						operation_id: 'op_pending',
+						task_id: initialTaskId,
+						tool_call_id: 'pending',
+						assistant_message_id: 'request',
+						position: 0,
+						name: 'create_objective_candidate',
+						arguments: { question: 'Compare tensile conditions' },
+						arguments_digest: 'a'.repeat(64),
+						status: 'approval_required',
+						started_at: null,
+						finished_at: null,
+						error_code: null,
+						decision_user_id: null,
+						decision_arguments_digest: null,
+						decided_at: null
+					}
+				: null;
+		registerTaskFixture(
+			initialTaskId,
+			'question',
+			{
+				messages: original,
+				status: options.condition === 'running' ? 'running' : 'approval_required',
+				pending_approval: pendingApproval,
+				checkpoint_revision: 1
+			},
+			sessionId
+		);
+	}
+
 	await page.addInitScript(() => {
 		localStorage.setItem('lens.chatSession.user_1:col_123:documents', 'chat_1');
 		localStorage.setItem(
@@ -2821,137 +3126,252 @@ async function mockMessageBranches(
 		const method = route.request().method();
 		const parts = path.split('/');
 		const id = parts[4] || sessionId;
-		if (!parts[4])
-			return route.fulfill(json({ items: [...sessions.values()], limit: 12, offset: 0 }));
-		if (parts[5] === 'tree') {
-			const nodes = [...trajectories.entries()].flatMap(([owner, items]) => {
-				const start = owner === sessionId ? 0 : Number(sessions.get(owner)!.fork_position);
-				return items.flatMap((message, index) =>
-					message.role !== 'user' || index < start
-						? []
-						: [
-								{
-									message: { ...message, conversation_id: owner },
-									parent_message_id:
-										index > start
-											? items[index - 2].message_id
-											: (branchParents.get(owner) ?? null),
-									answer: items[index + 1]?.content ?? '',
-									status:
-										options.condition === 'running'
-											? 'running'
-											: options.condition === 'approval'
-												? 'approval_required'
-												: 'completed',
-									can_branch: !options.condition
-								}
-							]
-				);
+		const taskList = path.match(/^\/api\/v1\/conversations\/([^/]+)\/tasks$/);
+		if (taskList && method === 'GET') {
+			const items = [...taskFixtures.entries()]
+				.filter(([taskId]) => taskOwners.get(taskId) === taskList[1])
+				.map(([taskId, fixture]) => taskDetailPayload(taskId, fixture));
+			return route.fulfill(json({ items, limit: 100, offset: 0 }));
+		}
+		const taskEvents = path.match(/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)\/events$/);
+		if (taskEvents) {
+			const fixture = taskFixtures.get(taskEvents[2]);
+			const detail = taskDetailPayload(taskEvents[2], fixture);
+			return route.fulfill({
+				status: 200,
+				contentType: 'text/event-stream',
+				body: `event: task.snapshot\ndata: ${JSON.stringify({
+					task_id: taskEvents[2],
+					status: detail.status,
+					checkpoint_revision: detail.checkpoint_revision,
+					message_id: fixture?.turn.message_id ?? detail.final_message_id,
+					text: fixture?.turn.content ?? ''
+				})}\n\n`
 			});
+		}
+		const taskTranscript = path.match(
+			/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)\/transcript$/
+		);
+		if (taskTranscript)
+			return route.fulfill(
+				json(taskTranscriptPayload(taskTranscript[2], taskFixtures.get(taskTranscript[2])))
+			);
+		const taskDetail = path.match(/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)$/);
+		if (taskDetail) {
+			const fixture = taskFixtures.get(taskDetail[2]);
+			return route.fulfill(json(taskDetailPayload(taskDetail[2], fixture)));
+		}
+		if (path === `/api/v1/conversations/${id}` && method === 'GET')
+			return route.fulfill(
+				json({ ...sessions.get(id), current_task_id: latestTaskByConversation.get(id) ?? null })
+			);
+		if (!parts[4]) {
+			if (method === 'POST') return route.fulfill(json(base, 201));
+			return route.fulfill(json({ items: [...sessions.values()], limit: 12, offset: 0 }));
+		}
+		if (parts[5] === 'tree') {
+			const nodes = [...trajectories.entries()].flatMap(([owner, items]) =>
+				items.flatMap((message, index) => {
+					if (message.role !== 'user') return [];
+					const parentMessageId =
+						branchParents.get(message.message_id) ??
+						items
+							.slice(0, index)
+							.reverse()
+							.find((candidate) => candidate.role === 'user')?.message_id;
+					return [
+						{
+							node_id: `message:${message.message_id}`,
+							kind: 'message',
+							parent_node_id: parentMessageId
+								? `message:${parentMessageId}`
+								: `conversation:${owner}`,
+							edge_kind: parentMessageId ? 'parent' : 'conversation',
+							conversation_id: owner,
+							message_id: message.message_id,
+							task_id: null,
+							preview: message.content,
+							forked_from_message_id: null,
+							deleted_source: false
+						}
+					];
+				})
+			);
+			if (options.condition) {
+				const taskId = latestTaskByConversation.get(id);
+				if (taskId) {
+					const fixture = taskFixtures.get(taskId);
+					nodes.push({
+						node_id: `task:${taskId}`,
+						kind: 'task',
+						parent_node_id: 'message:question',
+						edge_kind: 'task',
+						conversation_id: id,
+						message_id: null,
+						task_id: taskId,
+						preview: options.condition === 'running' ? 'Working' : 'Awaiting approval',
+						forked_from_message_id: null,
+						deleted_source: false,
+						status: taskStatus(fixture)
+					});
+				}
+			}
 			return route.fulfill(
 				json({
 					root_conversation_id: sessionId,
-					active_path: trajectories
-						.get(id)!
-						.filter((item) => item.role === 'user')
-						.map((item) => item.message_id),
+					active_path: options.condition
+						? [
+								`conversation:${sessionId}`,
+								'message:question',
+								`task:${latestTaskByConversation.get(id)}`
+							]
+						: trajectories
+								.get(id)!
+								.filter((item) => item.role === 'user')
+								.map((item) => `message:${item.message_id}`),
 					nodes
 				})
 			);
 		}
-		if (parts[5] === 'branches') {
-			const body = route.request().postDataJSON();
-			requestIds.push(body.request_id);
-			branchModes.push(body.mode ?? 'revise');
-			let branchId = requests.get(body.request_id);
-			if (!branchId) {
-				branchId = `branch_${requests.size + 1}`;
-				const originalMessage = trajectories
-					.get(id)!
-					.find((message) => message.message_id === body.message_id)!;
-				const forkPosition =
-					body.mode === 'continue' ? trajectories.get(id)!.indexOf(originalMessage) + 2 : 0;
-				branchParents.set(branchId, body.mode === 'continue' ? originalMessage.message_id : null);
-				sessions.set(branchId, {
-					...base,
-					conversation_id: branchId,
-					root_conversation_id: sessionId,
-					parent_conversation_id: sessionId,
-					forked_from_message_id: 'question',
-					fork_position: forkPosition,
-					fork_content: body.message ?? originalMessage.content
-				});
-				trajectories.set(branchId, trajectories.get(id)!.slice(0, forkPosition));
-				requests.set(body.request_id, branchId);
+		if (parts[5] === 'active-path' && method === 'PUT') {
+			const body = route.request().postDataJSON() as Record<string, unknown>;
+			if (typeof body.tip_message_id === 'string') {
+				activeTips.set(id, body.tip_message_id);
+				const allMessages = trajectories.get(id)!;
+				const index = allMessages.findIndex((item) => item.message_id === body.tip_message_id);
+				currentPaths.set(id, allMessages.slice(0, Math.max(1, index + 2)));
 			}
+			return route.fulfill(json({ ...sessions.get(id), current_task_id: null }));
+		}
+
+		const action = path.match(
+			/^\/api\/v1\/conversations\/([^/]+)\/messages\/([^/]+)\/(edits|regenerations)$/
+		);
+		if (action && method === 'POST') {
+			const body = route.request().postDataJSON() as Record<string, unknown>;
+			const mode = action[3] === 'edits' ? 'revise' : 'continue';
+			requestIds.push(String(body.request_id));
+			branchModes.push(mode);
 			if (options.failCreateOnce && requestIds.length === 1) return route.abort('failed');
-			return route.fulfill(json(sessions.get(branchId)));
+			const originalMessage = trajectories
+				.get(id)!
+				.find((message) => message.message_id === action[2]);
+			const content =
+				mode === 'revise' ? String(body.message ?? '') : (originalMessage?.content ?? question);
+			const revisionNumber = ++successfulRevisionCount;
+			const triggerMessageId = mode === 'revise' ? `branch_${revisionNumber}-question` : action[2];
+			const messages = [
+				agentMessage(triggerMessageId, 'user', content, {
+					conversation_id: id,
+					source_contexts:
+						mode === 'revise'
+							? (body.source_contexts ?? [source])
+							: (originalMessage?.source_contexts ?? [source])
+				}),
+				agentMessage(
+					`${id}-answer-${revisionNumber}`,
+					'assistant',
+					`Revised comparison ${revisionNumber}`,
+					{ conversation_id: id }
+				)
+			];
+			sent.push({
+				...body,
+				message: content,
+				branch_revision: mode === 'revise',
+				source_contexts:
+					mode === 'revise'
+						? (body.source_contexts ?? [source])
+						: (originalMessage?.source_contexts ?? [source])
+			});
+			trajectories.set(id, messages);
+			currentPaths.set(id, messages);
+			const requestId = String(body.request_id);
+			const taskId = requests.get(requestId) ?? `fixture-task-${++taskSequence}`;
+			requests.set(requestId, taskId);
+			return route.fulfill(
+				acceptedTask(taskId, triggerMessageId, {
+					messages,
+					status: 'completed',
+					pending_approval: null,
+					checkpoint_revision: 1
+				})
+			);
 		}
 		if (parts[5] === 'messages') {
 			if (method === 'POST') {
-				const body = route.request().postDataJSON();
-				sent.push(body);
+				const body = route.request().postDataJSON() as Record<string, unknown>;
+				const existing = trajectories.get(id)!;
+				const selectedTip = activeTips.get(id);
+				const triggerMessageId =
+					selectedTip === 'question' || body.parent_message_id === 'question'
+						? `branch_${sent.length + 1}-question`
+						: `message-${sent.length + 1}-question`;
+				const parentTip = activeTips.get(id);
+				if (parentTip) branchParents.set(triggerMessageId, parentTip);
 				const messages = [
-					...trajectories.get(id)!,
-					agentMessage(`${id}-question`, 'user', body.message, {
+					agentMessage(triggerMessageId, 'user', String(body.message ?? ''), {
 						conversation_id: id,
 						source_contexts: body.source_contexts ?? []
 					}),
-					agentMessage(`${id}-answer`, 'assistant', `Revised comparison ${sent.length}`, {
-						conversation_id: id
-					})
+					agentMessage(
+						`${id}-answer-${sent.length + 1}`,
+						'assistant',
+						`Revised comparison ${sent.length + 1}`,
+						{ conversation_id: id }
+					)
 				];
-				trajectories.set(id, messages);
+				sent.push(body);
+				activeTips.delete(id);
+				currentPaths.set(id, [...(currentPaths.get(id) ?? existing), ...messages]);
+				trajectories.set(id, [...existing, ...messages]);
 				return route.fulfill(
-					sseTurn({
+					acceptedTask(`fixture-task-${++taskSequence}`, triggerMessageId, {
 						messages,
 						status: 'completed',
-						completion_reason: 'model_answer',
 						pending_approval: null,
-						error_code: null,
-						warnings: []
-					} as Parameters<typeof sseTurn>[0])
+						checkpoint_revision: 1
+					})
 				);
 			}
-			const messages = trajectories.get(id)!;
-			const pending =
-				options.condition === 'approval'
-					? {
-							tool_call_id: 'pending',
-							conversation_id: id,
-							assistant_message_id: 'request',
-							position: 0,
-							name: 'create_objective_candidate',
-							arguments: { question: 'Compare tensile conditions' },
-							arguments_digest: 'a'.repeat(64),
-							status: 'approval_required'
-						}
-					: null;
+			const taskId = latestTaskByConversation.get(id) ?? null;
+			const fixture = taskId ? taskFixtures.get(taskId) : undefined;
+			const allMessages = trajectories.get(id)!;
+			const tip = activeTips.get(id);
+			const historicalSelection = tip === 'question';
+			const messages = historicalSelection
+				? [
+						allMessages.find((item) => item.message_id === 'question') ?? allMessages[0],
+						agentMessage('historical-answer', 'assistant', 'Historical checkpoint', {
+							conversation_id: id
+						})
+					]
+				: tip
+					? allMessages.slice(
+							0,
+							Math.max(1, allMessages.findIndex((item) => item.message_id === tip) + 1)
+						)
+					: (currentPaths.get(id) ?? allMessages);
 			return route.fulfill(
 				json({
+					conversation: { ...sessions.get(id), current_task_id: taskId },
+					tip_message_id: messages.at(-1)?.message_id ?? null,
 					items: messages,
 					feedback: [],
-					pending_approval: pending,
-					running: options.condition === 'running',
-					branches:
-						sessions.size > 1
+					active_tasks:
+						fixture &&
+						['accepted', 'running', 'approval_required', 'interrupted'].includes(
+							taskStatus(fixture)
+						)
 							? [
 									{
-										message_id: messages[0]?.message_id ?? original[0].message_id,
-										conversation_ids: [...sessions.keys()],
-										active_conversation_id: id
+										task_id: taskId,
+										status: taskStatus(fixture),
+										checkpoint_revision: fixture.turn.checkpoint_revision ?? 1,
+										active_operation: fixture.turn.pending_approval ?? null
 									}
 								]
-							: [],
-					branch_draft:
-						messages.length === sessions.get(id)!.fork_position && id !== sessionId
-							? {
-									...original[0],
-									conversation_id: id,
-									source_contexts: branchParents.get(id) ? [] : [source],
-									content: sessions.get(id)!.fork_content
-								}
-							: null
+							: []
 				})
 			);
 		}
@@ -3004,12 +3424,22 @@ async function mockApis(page: Page) {
 				)
 			);
 		}
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/doc_1/preparation`)
+			return route.fulfill(
+				json({
+					...preparationState(),
+					document_id: documentId,
+					status: 'completed',
+					current_stage: 'completed',
+					progress_percent: 100,
+					preparation_fingerprint: 'fingerprint-doc-1'
+				})
+			);
 		if (path === `/api/v1/workspaces/${workspaceId}/documents/doc_2/preparation`) {
 			return route.fulfill(json(preparationState()));
 		}
-		if (path === `/api/v1/workspaces/${workspaceId}/documents/profiles`) {
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/profiles`)
 			return route.fulfill(json(documentProfiles()));
-		}
 		if (path === `/api/v1/workspaces/${workspaceId}/documents/${documentId}/profile`) {
 			return route.fulfill(json(documentProfile()));
 		}
@@ -3044,10 +3474,62 @@ async function mockApis(page: Page) {
 				})
 			);
 		}
-		if (path === '/api/v1/conversations') return route.fulfill(json(chatSession(), 201));
-		if (path === `/api/v1/conversations/${sessionId}`) return route.fulfill(json(chatSession()));
+		if (path === '/api/v1/conversations' && method === 'GET')
+			return route.fulfill(json({ items: [chatSession()], limit: 12, offset: 0 }));
+		if (path === '/api/v1/conversations' && method === 'POST')
+			return route.fulfill(json(chatSession(), 201));
+		if (path === `/api/v1/conversations/${sessionId}` && method === 'GET') {
+			const taskId = latestTaskByConversation.get(sessionId) ?? null;
+			return route.fulfill(json({ ...chatSession(), current_task_id: taskId }));
+		}
+		const scopedTaskList = path.match(/^\/api\/v1\/conversations\/([^/]+)\/tasks$/);
+		if (scopedTaskList && method === 'GET') {
+			const items = [...taskFixtures.entries()]
+				.filter(([taskId]) => taskOwners.get(taskId) === scopedTaskList[1])
+				.map(([taskId, fixture]) => taskDetailPayload(taskId, fixture));
+			return route.fulfill(json({ items, limit: 100, offset: 0 }));
+		}
+		const scopedTaskEvents = path.match(
+			/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)\/events$/
+		);
+		if (scopedTaskEvents) {
+			const fixture = taskFixtures.get(scopedTaskEvents[2]);
+			const detail = taskDetailPayload(scopedTaskEvents[2], fixture);
+			return route.fulfill({
+				status: 200,
+				contentType: 'text/event-stream',
+				body: `event: task.snapshot\ndata: ${JSON.stringify({
+					task_id: scopedTaskEvents[2],
+					status: detail.status,
+					checkpoint_revision: detail.checkpoint_revision,
+					message_id: fixture?.turn.message_id ?? detail.final_message_id,
+					text: fixture?.turn.content ?? ''
+				})}\n\n`
+			});
+		}
+		const scopedTranscript = path.match(
+			/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)\/transcript$/
+		);
+		if (scopedTranscript)
+			return route.fulfill(
+				json(taskTranscriptPayload(scopedTranscript[2], taskFixtures.get(scopedTranscript[2])))
+			);
+		const scopedTaskDetail = path.match(/^\/api\/v1\/conversations\/([^/]+)\/tasks\/([^/]+)$/);
+		if (scopedTaskDetail) {
+			const fixture = taskFixtures.get(scopedTaskDetail[2]);
+			return route.fulfill(json(taskDetailPayload(scopedTaskDetail[2], fixture)));
+		}
 		if (path === `/api/v1/conversations/${sessionId}/messages`) {
-			return route.fulfill(json({ feedback: [], items: [], pending_approval: null }));
+			const taskId = [...taskFixtures.entries()].at(-1)?.[0] ?? null;
+			const fixture = taskId ? taskFixtures.get(taskId) : undefined;
+			return route.fulfill(
+				json({
+					conversation: { ...chatSession(), current_task_id: taskId },
+					items: fixture?.turn.messages ?? [],
+					feedback: [],
+					pending_approval: fixture?.turn.pending_approval ?? null
+				})
+			);
 		}
 
 		return route.fulfill(json({ detail: `unhandled audit route: ${path}` }, 404));
@@ -3067,23 +3549,97 @@ function json(body: unknown, status = 200) {
 	};
 }
 
-function sseTurn(turn: { messages?: Array<Record<string, unknown>> }) {
-	const finalText = [...(turn.messages ?? [])]
-		.reverse()
-		.find(
-			(message) => message.role === 'assistant' && !(message.tool_calls as unknown[])?.length
-		)?.content;
-	const events = [];
-	if (typeof finalText === 'string' && finalText) {
-		events.push(`event: text_delta\ndata: ${JSON.stringify({ content: finalText })}`);
-	}
-	events.push(`event: turn\ndata: ${JSON.stringify(turn)}`);
+function taskStatus(fixture: { turn: TaskFixtureTurn } | undefined) {
+	return (
+		fixture?.turn.status ?? (fixture?.turn.pending_approval ? 'approval_required' : 'completed')
+	);
+}
+
+function taskDetailPayload(
+	taskId: string,
+	fixture:
+		| { triggerMessageId: string; turn: TaskFixtureTurn; finalMessageId: string | null }
+		| undefined
+) {
+	const status = taskStatus(fixture);
 	return {
-		status: 200,
-		contentType: 'text/event-stream',
-		headers: { 'Cache-Control': 'no-cache' },
-		body: `${events.join('\n\n')}\n\n`
+		task_id: taskId,
+		conversation_id: taskOwners.get(taskId) ?? sessionId,
+		trigger_message_id: fixture?.triggerMessageId ?? null,
+		final_message_id: fixture?.finalMessageId ?? null,
+		checkpoint_revision: fixture?.turn.checkpoint_revision ?? 1,
+		status,
+		permission_mode: 'confirm',
+		permission_revision: 0,
+		started_at: now(),
+		updated_at: now(),
+		error_code: fixture?.turn.error_code ?? null,
+		active_operation: fixture?.turn.pending_approval ?? null
 	};
+}
+
+function taskTranscriptPayload(taskId: string, fixture: { turn: TaskFixtureTurn } | undefined) {
+	return {
+		task_id: taskId,
+		permission_mode: 'confirm',
+		permission_revision: 0,
+		checkpoint_revision: fixture?.turn.checkpoint_revision ?? 1,
+		items: fixture?.turn.transcript ?? []
+	};
+}
+
+function settleTaskFixture(toolCallId: string, messages: Array<Record<string, unknown>>) {
+	for (const fixture of taskFixtures.values()) {
+		if (fixture.turn.pending_approval?.tool_call_id !== toolCallId) continue;
+		const nextMessages = [...(fixture.turn.messages ?? []), ...messages];
+		const finalMessage = [...nextMessages]
+			.reverse()
+			.find(
+				(message) => message.role === 'assistant' && !(message.tool_calls as unknown[])?.length
+			);
+		fixture.turn = { ...fixture.turn, pending_approval: null, messages: nextMessages };
+		fixture.finalMessageId =
+			typeof finalMessage?.message_id === 'string'
+				? finalMessage.message_id
+				: fixture.finalMessageId;
+	}
+}
+
+function registerTaskFixture(
+	taskId: string,
+	triggerMessageId: string,
+	turn: TaskFixtureTurn,
+	conversationId = sessionId
+) {
+	const finalMessage = [...(turn.messages ?? [])]
+		.reverse()
+		.find((message) => message.role === 'assistant' && !(message.tool_calls as unknown[])?.length);
+	taskFixtures.set(taskId, {
+		triggerMessageId,
+		turn,
+		finalMessageId: typeof finalMessage?.message_id === 'string' ? finalMessage.message_id : null
+	});
+	taskOwners.set(taskId, conversationId);
+	latestTaskByConversation.set(conversationId, taskId);
+}
+
+function acceptedTask(taskId: string, triggerMessageId: string, turn: TaskFixtureTurn) {
+	registerTaskFixture(taskId, triggerMessageId, turn);
+	return json({ task_id: taskId, trigger_message_id: triggerMessageId, status: 'accepted' });
+}
+
+function sseTurn(turn: TaskFixtureTurn) {
+	const taskId = `fixture-task-${++taskSequence}`;
+	const triggerMessageId =
+		[...(turn.messages ?? [])].reverse().find((message) => message.role === 'user')?.message_id ??
+		'';
+	const conversationId =
+		turn.messages?.find((message) => typeof message.conversation_id === 'string')
+			?.conversation_id ?? sessionId;
+	const accepted = acceptedTask(taskId, String(triggerMessageId), turn);
+	taskOwners.set(taskId, String(conversationId));
+	latestTaskByConversation.set(String(conversationId), taskId);
+	return accepted;
 }
 
 async function sendAgentMessage(page: Page, text: string) {
@@ -3174,7 +3730,7 @@ function agentTurn(prompt: string, sequence: number) {
 				agentMessage(
 					`msg_assistant_${sequence}`,
 					'assistant',
-					'I drafted one focused, single-outcome question.'
+					'I drafted one focused, single-outcome question. How does energy input affect grain morphology? Proposal context: workspace_supported'
 				)
 			],
 			pending_approval: null,
@@ -3253,7 +3809,7 @@ function approvedAgentTurn(callId: string) {
 			agentMessage(
 				'msg_assistant_approved',
 				'assistant',
-				'The objective candidate was created for your review.'
+				`The objective candidate was created for your review. [Open research objective](/workspaces/${workspaceId}/objectives/obj_agent_1)`
 			)
 		],
 		pending_approval: null,

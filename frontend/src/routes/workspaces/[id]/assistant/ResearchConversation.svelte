@@ -973,11 +973,13 @@
 		taskId: string,
 		signal?: AbortSignal,
 		afterRevision = transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0,
-		conversationId = session?.conversation_id
+		conversationId = session?.conversation_id,
+		generation = sessionGeneration,
+		ownerWorkspaceId = workspaceId
 	) {
-		const generation = sessionGeneration;
+		if (!isCurrentSession(generation, ownerWorkspaceId) || signal?.aborted) return;
 		void refreshTranscript(taskId, signal, afterRevision, conversationId).catch((err) => {
-			if (!signal?.aborted && !destroyed && generation === sessionGeneration)
+			if (!signal?.aborted && !destroyed && isCurrentSession(generation, ownerWorkspaceId))
 				recoveryError = errorMessage(err);
 		});
 	}
@@ -1019,9 +1021,10 @@
 			!controller.signal.aborted;
 		try {
 			const taskId = responseSnapshot.task_id;
+			const conversationId = session.conversation_id;
 			liveTaskId = taskId;
 			const trajectory = await readTaskUpdates(
-				session.conversation_id,
+				conversationId,
 				taskId,
 				responseSnapshot.checkpoint_revision,
 				controller.signal,
@@ -1030,7 +1033,10 @@
 					refreshTranscriptInBackground(
 						taskId,
 						controller.signal,
-						transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0
+						transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0,
+						conversationId,
+						generation,
+						ownerWorkspaceId
 					)
 			);
 			if (!current()) return;
@@ -1058,7 +1064,7 @@
 		clearTimeout(recoveryTimer);
 		recoveryError = '';
 		turnRequestError = '';
-		error = '';
+		if (!pendingApproval) error = '';
 		notice = '';
 		recoveryLoading = true;
 		try {
@@ -1329,7 +1335,8 @@
 					node.task_id ? { task_id: node.task_id } : { tip_message_id: node.message.message_id }
 				);
 			}
-			await switchSession(conversationId, true);
+			if (conversationId === activeSessionId) await loadSession(conversationId);
+			else await switchSession(conversationId, true);
 			returnToLatest();
 		} catch (err) {
 			error = errorMessage(err);
@@ -1421,19 +1428,22 @@
 				final_message_id: null
 			});
 			liveTaskId = accepted.task_id;
-			const branch = await fetchConversation(message.conversation_id, sessionController?.signal);
+			const branchSignal = sessionController?.signal;
+			const branch = await fetchConversation(message.conversation_id, branchSignal);
 			const trajectory = await readTaskUpdates(
 				branch.conversation_id,
 				accepted.task_id,
 				0,
-				sessionController?.signal,
-				taskEventListener(accepted.task_id, sessionController?.signal),
+				branchSignal,
+				taskEventListener(accepted.task_id, branchSignal),
 				() =>
 					refreshTranscriptInBackground(
 						accepted.task_id,
-						sessionController?.signal,
+						branchSignal,
 						0,
-						branch.conversation_id
+						branch.conversation_id,
+						generation,
+						ownerWorkspaceId
 					)
 			);
 			if (!isCurrentSession(generation, ownerWorkspaceId)) return false;
@@ -1616,12 +1626,17 @@
 					refreshTranscriptInBackground(
 						accepted.task_id,
 						signal,
-						transcriptsByTask.get(accepted.task_id)?.checkpoint_revision ?? 0
+						transcriptsByTask.get(accepted.task_id)?.checkpoint_revision ?? 0,
+						activeSession.conversation_id,
+						generation,
+						activeWorkspaceId
 					)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			returnToLatest();
 			acceptTrajectory(trajectory);
+			if (!isRevision && ['failed', 'interrupted'].includes(trajectory.response?.status ?? ''))
+				input = draft;
 			await refreshTranscript(accepted.task_id, signal);
 			branchDraft = null;
 			if (!isRevision && sourceContexts.length) {
@@ -1775,19 +1790,23 @@
 		deciding = true;
 		error = '';
 		notice = '';
+		const decisionSignal = sessionController?.signal;
 		try {
 			liveTaskId = call.task_id;
 			const trajectory = await decideOperation(
 				activeSession.conversation_id,
 				call,
 				decision,
-				sessionController?.signal,
-				taskEventListener(call.task_id, sessionController?.signal),
+				decisionSignal,
+				taskEventListener(call.task_id, decisionSignal),
 				() =>
 					refreshTranscriptInBackground(
 						call.task_id,
-						sessionController?.signal,
-						transcriptsByTask.get(call.task_id)?.checkpoint_revision ?? 0
+						decisionSignal,
+						transcriptsByTask.get(call.task_id)?.checkpoint_revision ?? 0,
+						activeSession.conversation_id,
+						generation,
+						activeWorkspaceId
 					)
 			);
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
@@ -1799,6 +1818,7 @@
 		} catch (err) {
 			if (!isCurrentSession(generation, activeWorkspaceId)) return;
 			error = errorMessage(err);
+			recoveryError = errorMessage(err);
 			refreshRecovery();
 		} finally {
 			if (isCurrentSession(generation, activeWorkspaceId)) deciding = false;
@@ -1811,20 +1831,25 @@
 		const ownerWorkspace = workspaceId;
 		recoveryLoading = true;
 		error = '';
+		const resumeSignal = sessionController?.signal;
 		try {
 			const taskId = responseSnapshot.task_id;
+			const conversationId = session.conversation_id;
 			liveTaskId = taskId;
 			const trajectory = await resumeTask(
-				session.conversation_id,
+				conversationId,
 				responseSnapshot.task_id,
 				responseSnapshot.checkpoint_revision,
-				sessionController?.signal,
-				taskEventListener(taskId, sessionController?.signal),
+				resumeSignal,
+				taskEventListener(taskId, resumeSignal),
 				() =>
 					refreshTranscriptInBackground(
 						taskId,
-						sessionController?.signal,
-						transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0
+						resumeSignal,
+						transcriptsByTask.get(taskId)?.checkpoint_revision ?? 0,
+						conversationId,
+						generation,
+						ownerWorkspace
 					)
 			);
 			if (isCurrentSession(generation, ownerWorkspace)) {

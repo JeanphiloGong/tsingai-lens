@@ -32,7 +32,7 @@ const workspace = {
 	updated_at: createdAt
 };
 const session = {
-	session_id: 'chat_response_contract',
+	conversation_id: 'chat_response_contract',
 	user_id: user.user_id,
 	workspace_id: workspaceId,
 	created_at: createdAt,
@@ -93,29 +93,54 @@ async function installApi(page: Page, authenticated = true) {
 				'Source archive is unavailable.'
 			);
 		}
+		if (path === `/workspaces/${workspaceId}/documents/${document.document_id}/preparation`)
+			return reply({ document_id: document.document_id, status: 'ready' });
 		if (path === '/conversations') {
 			return reply(request.method() === 'POST' ? session : { items: [], limit: 12, offset: 0 });
 		}
-		if (path === `/conversations/${session.session_id}`) return reply(session);
-		if (path === `/conversations/${session.session_id}/permissions`) {
+		if (path === `/conversations/${session.conversation_id}`) return reply(session);
+		if (path === `/conversations/${session.conversation_id}/permissions`) {
 			return reply({ mode: 'confirm', actions: [], expires_at: null, revision: 0 });
 		}
-		if (path === `/conversations/${session.session_id}/messages`) {
+		if (path === `/conversations/${session.conversation_id}/tasks`)
+			return reply({ items: [], limit: 100, offset: 0 });
+		if (path === `/conversations/${session.conversation_id}/tasks/task_response_contract/events`) {
+			return route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					code: 200204,
+					message: 'Resolve the pending research action before sending another message.',
+					data: { code: 'chat_tool_approval_pending' },
+					meta: null
+				})
+			});
+		}
+		if (path === `/conversations/${session.conversation_id}/tasks/task_response_contract`) {
+			return reply({
+				task_id: 'task_response_contract',
+				status: 'approval_required',
+				checkpoint_revision: 1,
+				active_operation: null,
+				permission_mode: 'confirm',
+				permission_revision: 0,
+				trigger_message_id: null,
+				final_message_id: null,
+				started_at: createdAt,
+				updated_at: createdAt,
+				error_code: null
+			});
+		}
+		if (path === `/conversations/${session.conversation_id}/messages`) {
 			if (request.method() === 'POST') {
 				state.streams += 1;
-				return reply(
-					{ code: 'chat_tool_approval_pending' },
-					200204,
-					'Resolve the pending research action before sending another message.'
-				);
+				return reply({
+					task_id: 'task_response_contract',
+					trigger_message_id: 'trigger_response_contract',
+					status: 'accepted'
+				});
 			}
-			return reply({
-				items: [],
-				feedback: [],
-				pending_approval: null,
-				running: false,
-				response: null
-			});
+			return reply({ conversation: session, items: [], feedback: [], pending_approval: null });
 		}
 		state.unexpected.push(`${request.method()} ${path}`);
 		return reply({}, 200000, 'Unexpected test request.');
@@ -142,7 +167,7 @@ test('login opens a workspace and a rejected download creates no file', async ({
 	await page.locator('details.export-panel > summary').click();
 	await page.getByRole('checkbox', { name: 'Select all papers', exact: true }).check();
 	await page.getByRole('button', { name: 'Download source ZIP', exact: true }).click();
-	await expect(page.getByRole('alert')).toHaveText('Source archive is unavailable.');
+	await expect(page.locator('.export-error')).toHaveText('Source archive is unavailable.');
 	expect(state.downloads).toBe(1);
 	expect(downloads).toEqual([]);
 	expect(state.unexpected).toEqual([]);
@@ -165,7 +190,13 @@ test('an expired session returns the authenticated workspace reader to login', a
 
 test('a JSON refusal of an SSE request shows the business error', async ({ page }) => {
 	const errors: string[] = [];
+	const requests: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
+	page.on('request', (request) => {
+		const url = new URL(request.url());
+		if (url.pathname.startsWith('/api/'))
+			requests.push(`${request.method()} ${url.pathname}${url.search}`);
+	});
 	const state = await installApi(page);
 	await page.goto(`/workspaces/${workspaceId}/assistant`);
 	await page

@@ -5,6 +5,8 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
+from hashlib import sha256
+import json
 from typing import Any, Mapping
 
 from research.discovery.domain.objective import (
@@ -17,6 +19,7 @@ from exceptions import ResourceConflictException, ResourceNotFoundException
 from infra.execution_stats import ExecutionStats, ModelUsage, TokenUsage
 from infra.persistence import database
 from infra.persistence.postgres.models.objective import (
+    ObjectiveLegacyArchiveORM,
     ObjectiveAnalysisORM,
     ObjectiveResearchORM,
 )
@@ -222,6 +225,19 @@ class ObjectiveAnalysis:
 
 
 @dataclass(frozen=True)
+class LegacyObjectiveAnalysisSnapshot:
+    """Read-only historical Objective payload preserved across the cutover."""
+
+    workspace_id: str
+    objective_id: str
+    analysis_version: int
+    status: str
+    payload: dict[str, Any]
+    source: str
+    archive_digest: str | None = None
+
+
+@dataclass(frozen=True)
 class StoredObjective:
     objective: ResearchObjective
     created_at: datetime | None = None
@@ -259,13 +275,50 @@ def _objective_from_row(row: ObjectiveResearchORM) -> ResearchObjective:
     )
 
 
+def _checked_payload(payload, workspace_id, objective_id, version, status):
+    if not isinstance(payload, dict) or any(
+        key in payload and payload[key] != expected
+        for key, expected in (
+            ("collection_id", workspace_id), ("workspace_id", workspace_id),
+            ("objective_id", objective_id), ("analysis_version", version), ("status", status),
+        )
+    ):
+        raise ResourceConflictException("Analysis identity mismatch.", data={"code": "analysis_snapshot_identity_invalid"})
+    return payload
+
+
+def checked_archive_analysis(archive: ObjectiveLegacyArchiveORM) -> LegacyObjectiveAnalysisSnapshot:
+    record = archive.record_payload
+    encoded = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if (
+        not isinstance(record, dict) or archive.source_table != "objective_analyses"
+        or archive.record_kind != "objective_analysis"
+        or archive.source_migration_revision != "20261207_0117"
+        or sha256(encoded.encode()).hexdigest() != archive.payload_digest
+        or record.get("workspace_id") != archive.workspace_id
+        or record.get("objective_id") != archive.objective_id
+        or type(record.get("analysis_version")) is not int
+        or record["analysis_version"] < 1 or str(record["analysis_version"]) != archive.record_key
+        or record.get("status") not in OBJECTIVE_ANALYSIS_STATUSES
+    ):
+        raise ResourceConflictException("Invalid archived analysis.", data={"code": "analysis_archive_invalid"})
+    return LegacyObjectiveAnalysisSnapshot(
+        workspace_id=archive.workspace_id, objective_id=archive.objective_id,
+        analysis_version=record["analysis_version"], status=record["status"],
+        payload=_checked_payload(record.get("payload"), archive.workspace_id, archive.objective_id,
+                                 record["analysis_version"], record["status"]),
+        source="objective_legacy_archive", archive_digest=archive.payload_digest,
+    )
+
+
 def _analysis_from_row(row: ObjectiveAnalysisORM) -> ObjectiveAnalysis:
-    payload = row.payload or {}
+    payload = _checked_payload(row.payload, row.workspace_id, row.objective_id,
+                               row.analysis_version, row.status)
     stats = payload.get("stats") or {}
     return ObjectiveAnalysis(
-        workspace_id=payload["workspace_id"],
-        objective_id=payload["objective_id"],
-        analysis_version=payload["analysis_version"],
+        workspace_id=row.workspace_id,
+        objective_id=row.objective_id,
+        analysis_version=row.analysis_version,
         document_inputs=tuple(
             PreparedDocumentInput(
                 document_id=item["document_id"],
@@ -568,6 +621,52 @@ class ObjectiveRepository:
             row.updated_at = datetime.now(timezone.utc)
             return confirmed
 
+    async def read_legacy_analysis(
+        self,
+        workspace_id: str,
+        objective_id: str,
+        analysis_version: int,
+    ) -> LegacyObjectiveAnalysisSnapshot | None:
+        """Read a historical snapshot without applying experiment-graph invariants."""
+
+        if analysis_version < 1:
+            raise ValueError("analysis_version must be positive")
+        async with database.AsyncSessionLocal() as db:
+            row = await db.get(
+                ObjectiveAnalysisORM,
+                (workspace_id, objective_id, analysis_version),
+            )
+            if row is not None:
+                payload = _checked_payload(row.payload, workspace_id, objective_id,
+                                           analysis_version, row.status)
+                if payload.get("scientific_record_source") == "legacy_snapshot":
+                    return LegacyObjectiveAnalysisSnapshot(
+                        workspace_id=workspace_id,
+                        objective_id=objective_id,
+                        analysis_version=analysis_version,
+                        status=row.status,
+                        payload=payload,
+                        source="current_analysis",
+                    )
+                return None
+            if await db.get(ObjectiveResearchORM, (workspace_id, objective_id)) is None:
+                return None
+            archived = await db.scalar(
+                select(ObjectiveLegacyArchiveORM)
+                .where(
+                    ObjectiveLegacyArchiveORM.workspace_id == workspace_id,
+                    ObjectiveLegacyArchiveORM.objective_id == objective_id,
+                    ObjectiveLegacyArchiveORM.record_kind == "objective_analysis",
+                    ObjectiveLegacyArchiveORM.record_key == str(analysis_version),
+                )
+            )
+            if archived is None:
+                return None
+            snapshot = checked_archive_analysis(archived)
+            if snapshot.payload.get("scientific_record_source") != "legacy_snapshot":
+                return None
+            return snapshot
+
     async def read_analysis(
         self,
         workspace_id: str,
@@ -623,8 +722,10 @@ class ObjectiveRepository:
 ObjectiveRepo = ObjectiveRepository()
 
 __all__ = [
+    "LegacyObjectiveAnalysisSnapshot",
     "ObjectiveAnalysis",
     "ObjectiveRepository",
+    "ObjectiveLegacyArchiveORM",
     "ObjectiveRepo",
     "StoredObjective",
 ]

@@ -109,8 +109,20 @@ async def add_published_findings(
         if (
             analysis is None
             or analysis.status != "succeeded"
-            or analysis.phase != "published"
+            or analysis.phase not in {"published", "completed"}
         ):
+            continue
+        if analysis.scientific_record_source == "legacy_snapshot":
+            snapshot = await ObjectiveRepo.read_legacy_analysis(workspace_id, objective_id, version)
+            if snapshot is not None and snapshot.status == "succeeded":
+                for item in snapshot.payload.get("findings") or ():
+                    if not isinstance(item, dict) or not item.get("finding_id") or not item.get("statement"):
+                        continue
+                    identifier = node_id("historical_finding", objective_id, version, item["finding_id"])
+                    graph.nodes[identifier] = GraphNode(
+                        identifier, "finding", item["statement"], "legacy_snapshot"
+                    )
+                    graph.connect(node_id("objective", objective_id), identifier, "has_finding")
             continue
         bundle = await read_analysis_bundle(workspace_id, objective_id, version)
         for finding in bundle.findings:

@@ -17,6 +17,7 @@ from research.domain.scientific_fact import (
     ScientificAttribute,
 )
 from exceptions import ResourceConflictException, ResourceNotFoundException
+from research.repositories.objective_repository import LegacyObjectiveAnalysisSnapshot
 from research.repositories.paper_experiment_repository import (
     StoredPaperExperimentRevision,
 )
@@ -133,7 +134,54 @@ class _Experiments:
         )
 
 
+class _ObjectiveLegacyAnalyses:
+    async def read_legacy_analysis(self, workspace_id, objective_id, analysis_version):
+        return LegacyObjectiveAnalysisSnapshot(
+            workspace_id=workspace_id,
+            objective_id=objective_id,
+            analysis_version=analysis_version,
+            status="succeeded",
+            payload={
+                "scientific_record_source": "legacy_snapshot",
+                "document_inputs": [{"document_id": "doc-1", "preparation_fingerprint": "frozen"}],
+                "diagnostics": [{"provider": "private"}],
+                "findings": [{"finding_id": "old-finding", "statement": "Historical result"}],
+                "evidence_records": [{
+                    "evidence_id": "old-evidence",
+                    "document_id": "doc-1",
+                    "source_kind": "text_window",
+                    "source_ref": "abstract",
+                    "source_excerpt": "Historical quote",
+                }],
+            },
+            source="objective_legacy_archive",
+            archive_digest="d" * 64,
+        )
+
+
+async def test_query_service_preserves_legacy_snapshot_json_and_csv() -> None:
+    experiment_query_service.ObjectiveRepo = _ObjectiveLegacyAnalyses()
+    service = experiment_query_service
+    payload = await service.export_analysis_json(
+        "workspace-1", "objective-1", 3, user_id="user-1"
+    )
+    assert payload["projection_version"] == "legacy-objective-analysis.v1"
+    assert payload["archive_digest"] == "d" * 64
+    assert payload["findings"][0]["statement"] == "Historical result"
+    assert payload["legacy_evidence"][0]["source_refs"][0]["source_fingerprint"] == "frozen"
+    assert "historical_payload" not in payload and "diagnostics" not in payload
+    csv_payload = await service.export_analysis_csv(
+        "workspace-1", "objective-1", 3, user_id="user-1"
+    )
+    assert "record_type" in csv_payload.splitlines()[0]
+    assert "Historical result" in csv_payload
+    assert "Historical quote" in csv_payload
+
+
 class _ObjectiveAnalyses:
+    async def read_legacy_analysis(self, workspace_id, objective_id, analysis_version):
+        return None
+
     def __init__(self, analysis=None):
         self.analysis = analysis
 
@@ -209,6 +257,9 @@ async def test_query_service_rejects_incomplete_analysis_snapshot() -> None:
 
 @pytest.fixture(autouse=True)
 def export_owner(monkeypatch):
+    for name in ("PaperExperimentRepo", "ObjectiveExperimentSelectionRepo", "ComparisonGroupRepo",
+                 "ExperimentFindingRepo", "ObjectiveRepo"):
+        monkeypatch.setattr(experiment_query_service, name, getattr(experiment_query_service, name))
     monkeypatch.setattr(
         experiment_query_service,
         "workspace_service",

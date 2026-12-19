@@ -146,12 +146,23 @@ the corresponding JSON record, including observations within coverage.
 Exports read the same fixed snapshot as the detail endpoint.
 
 
-## Objective Evidence hard cut
+## Preserved Objective results
 
-Migration `20261207_0117` removes retired Objective Evidence snapshots,
-feedback and curation tables, and old Work Item Evidence revision links. A
-surviving PaperExperiment graph keeps its immutable revision and
-SourceReference values. An excerpt-only analysis version is discarded and its
-Objective publication pointer falls back to the latest surviving version. Plans
-that cite a removed Evidence ID are downgraded to a draft and require a new
-Selection reference before review.
+A completed `legacy_snapshot` returns `legacy-objective-analysis.v1` on the
+same versioned routes. It includes the original `document_inputs`, historical
+`findings`, `legacy_evidence` and `paper_contributions`. `experiments`,
+`selections` and `comparison_groups` are empty. Each evidence row preserves
+its historical record and excerpt. A link requires a matching frozen input
+and current preparation fingerprint. CSV uses `record_type` of `finding` or
+`evidence`, with the original object in `record`. Internal diagnostics remain
+in the protected archive. Failed and unfinished versions return
+`analysis_snapshot_not_completed`.
+
+Migration `20261207_0117` archives the full original records before removing
+obsolete storage. Existing active and published versions stay fixed. An
+authored snapshot with a fixed Selection keeps the experiment graph. Plans
+that lose an Evidence basis require expert review before reuse. A historical
+`completed` version appears in the Workspace graph only when the publication
+pointer selects it. Historical Findings have `state=legacy_snapshot` and
+carry no inferred experiment edges. The [cutover procedure](../../runbooks/chat-retirement.md)
+explains how to start a new Work Item without changing these results.

@@ -397,8 +397,8 @@ async def test_same_experiment_selections_cannot_publish_independent_support(
 
 
 @pytest.mark.parametrize("postgres_sync_engine", ["20261206_0116"], indirect=True)
-async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only_version(
-    analysis, postgres_sync_engine,
+async def test_evidence_cutover_keeps_fixed_experiment_and_excerpt_publication(
+    postgres_session_factory, postgres_sync_engine,
 ):
     from alembic import command
     from alembic.config import Config
@@ -408,20 +408,50 @@ async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only
     from infra.persistence.postgres.models.objective import ObjectiveResearchORM
     from infra.persistence.postgres.models.work_item import WorkItemORM, ResearchWorkItemRevisionORM
     from research.application.results.experiment_query_service import export_analysis_json
-    from exceptions import ResourceNotFoundException
+    from sqlalchemy import text
+
+    # 0116 predates Workspace permission defaults and Selection limitations.
+    async with postgres_session_factory.begin() as db:
+        await db.execute(text("""
+            INSERT INTO workspaces (workspace_id, owner_user_id, name, status, created_at, updated_at)
+            VALUES (:w, 'user-1', 'Experiments', 'idle', now(), now())
+        """), {"w": COLLECTION_ID})
+        await db.execute(text("""
+            INSERT INTO documents (workspace_id, document_id, filename, storage_key, sha256,
+                                   status, size_bytes, document_order, created_at, updated_at)
+            VALUES (:w, 'doc_a', 'a.txt', 'input/a.txt', repeat('a', 64), 'stored', 1, 1, now(), now())
+        """), {"w": COLLECTION_ID})
+        await db.execute(text("""
+            INSERT INTO research_objectives (workspace_id, objective_id, rank, origin, payload, created_at, updated_at)
+            VALUES (:w, :o, 1, 'system_discovered', '{}', now(), now())
+        """), {"w": COLLECTION_ID, "o": OBJECTIVE_ID})
+        now = datetime.now(UTC)
+        db.add(ObjectiveAnalysisORM(
+            workspace_id=COLLECTION_ID, objective_id=OBJECTIVE_ID, analysis_version=1,
+            status="succeeded", created_at=now, updated_at=now, payload={
+                "pipeline_version": "paper-experiment", "total_document_count": 1,
+                "document_inputs": [{"document_id": "doc_a", "preparation_fingerprint": "fingerprint-doc_a"}],
+            },
+        ))
 
     revision = _revision(experiment_id="series-a", document_id="doc_a", measurement_key="strength", value=900)
     ref = SourceReference(document_id="doc_a", source_fingerprint="fingerprint-doc_a", source_kind="table", source_ref="table-2", quote="900 MPa")
     revision = replace(revision, source_refs=(ref,), measurements=(replace(revision.measurements[0], source_refs=(ref,)),))
-    selection = _selection(selection_id="selection-a", experiment_id="series-a", measurement_key="strength", analysis_version=1)
-    graph = ExperimentAnalysisWrite(
-        workspace_id=COLLECTION_ID, objective_id=OBJECTIVE_ID, analysis_version=1,
-        revisions=(revision,), selections=(selection,), groups=(), findings=(), created_by="expert",
-    )
     old_id = "experiment-evidence-" + sha1(b"selection-a\x1fmeasurement\x1fstrength").hexdigest()[:24]
     async with database.AsyncSessionLocal.begin() as db:
-        stored = await ExperimentAnalysisRepository().write_graph(db, graph)
-        revision_id = str(stored.revisions[0].revision_id)
+        stored = await PaperExperimentRepository().add_revision(db, revision, created_by="expert")
+        revision_id = str(stored.revision_id)
+        await db.execute(text("""
+            INSERT INTO objective_experiment_selection
+                (workspace_id, objective_id, analysis_version, selection_id, experiment_id,
+                 experiment_version, revision_id, outcome, missing_context_json, reasons_json)
+            VALUES (:w, :o, 1, 'selection-a', 'series-a', 1, :r, 'tensile strength', '[]', '[]')
+        """), {"w": COLLECTION_ID, "o": OBJECTIVE_ID, "r": stored.revision_id})
+        await db.execute(text("""
+            INSERT INTO selection_measurement (selection_id, revision_id, measurement_id, measurement_key)
+            SELECT 'selection-a', paper_experiment_id, id, measurement_key
+            FROM measurement_result WHERE paper_experiment_id = :r
+        """), {"r": stored.revision_id})
         obj = await db.get(ObjectiveResearchORM, (COLLECTION_ID, OBJECTIVE_ID))
         obj.payload = {**obj.payload, "active_analysis_version": 2, "published_analysis_version": 2}
         row = await db.get(ObjectiveAnalysisORM, (COLLECTION_ID, OBJECTIVE_ID, 1))
@@ -444,13 +474,13 @@ async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only
     with postgres_sync_engine.begin() as connection:
         config = Config(str(Path(__file__).resolve().parents[3] / "alembic.ini"))
         config.attributes["connection"] = connection
-        command.upgrade(config, "20261207_0117")
+        command.upgrade(config, "head")
 
     async with database.AsyncSessionLocal() as db:
         objective = await db.get(ObjectiveResearchORM, (COLLECTION_ID, OBJECTIVE_ID))
-        assert objective.payload["active_analysis_version"] == objective.payload["published_analysis_version"] == 1
+        assert objective.payload["active_analysis_version"] == objective.payload["published_analysis_version"] == 2
         old = await db.get(ObjectiveAnalysisORM, (COLLECTION_ID, OBJECTIVE_ID, 2))
-        assert old is None
+        assert old.payload["evidence_records"] == [{"excerpt": "higher strength"}]
         kept = await db.get(ObjectiveAnalysisORM, (COLLECTION_ID, OBJECTIVE_ID, 1))
         assert "evidence_records" not in kept.payload and "findings" not in kept.payload
         assert kept.payload["scientific_record_source"] == "experiment_graph"
@@ -460,5 +490,6 @@ async def test_evidence_cutover_keeps_fixed_experiment_and_discards_excerpt_only
     exported = await export_analysis_json(COLLECTION_ID, OBJECTIVE_ID, 1, user_id="user-1")
     assert exported["selections"][0]["experiment_version"] == 1
     assert exported["experiments"][0]["measurements"][0]["source_refs"][0]["source_ref"] == "table-2"
-    with pytest.raises(ResourceNotFoundException):
-        await export_analysis_json(COLLECTION_ID, OBJECTIVE_ID, 2, user_id="user-1")
+    historical = await export_analysis_json(COLLECTION_ID, OBJECTIVE_ID, 2, user_id="user-1")
+    assert historical["legacy_evidence"][0]["source_excerpt"] == "higher strength"
+    assert historical["selections"] == []

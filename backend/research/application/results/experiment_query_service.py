@@ -33,8 +33,118 @@ from research.repositories.experiment_finding_repository import ExperimentFindin
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepo,
 )
-from research.repositories.objective_repository import ObjectiveAnalysis, ObjectiveRepo
+from collections.abc import Mapping
+from research.repositories.objective_repository import (
+    LegacyObjectiveAnalysisSnapshot,
+    ObjectiveAnalysis,
+    ObjectiveRepo,
+)
 from research.repositories.paper_experiment_repository import PaperExperimentRepo
+
+
+def _legacy_source_reference(
+    record: Mapping[str, Any], fingerprints: dict[str, str],
+) -> dict[str, Any] | None:
+    document_id = record.get("document_id") or record.get("source_document_id")
+    source_ref = record.get("source_ref") or record.get("source_locator")
+    quote = record.get("source_excerpt") or record.get("quote")
+    fingerprint = fingerprints.get(document_id)
+    if (not fingerprint or not source_ref or not quote
+            or record.get("source_kind") not in {"table", "text_window", "figure"}
+            or record.get("source_fingerprint", fingerprint) != fingerprint):
+        return None
+    return {
+        "document_id": str(document_id),
+        "source_fingerprint": fingerprint,
+        "source_digest": str(record.get("source_digest") or ""),
+        "source_kind": record["source_kind"],
+        "source_ref": str(source_ref),
+        "quote": str(quote),
+    }
+
+
+def _legacy_finding(record: Mapping[str, Any], index: int) -> dict[str, Any]:
+    if not record.get("finding_id") or not record.get("statement"):
+        raise ResourceConflictException("Incomplete historical finding.", data={"code": "analysis_snapshot_invalid"})
+    return {
+        "workspace_id": record.get("workspace_id", record.get("collection_id")),
+        "objective_id": record.get("objective_id"),
+        "analysis_version": record.get("analysis_version"),
+        "finding_id": record["finding_id"],
+        "statement": record["statement"],
+        "factors": list(record.get("factors") or record.get("variables") or ()),
+        "outcome": str(record.get("outcome") or ""),
+        "direction": str(record.get("direction") or ""),
+        "assertion_strength": str(record.get("assertion_strength") or ""),
+        "attribution_scope": str(record.get("attribution_scope") or ""),
+        "synthesis_status": str(record.get("synthesis_status") or "historical"),
+        "certainty": record.get("certainty"),
+        "display_rank": int(record.get("display_rank") or index),
+        "mechanisms": list(record.get("mechanisms") or ()),
+        "scientific_context": dict(record.get("scientific_context") or {}),
+        "limitations": list(record.get("limitations") or ()),
+        "selection_ids": [],
+        "comparison_group_ids": [],
+        "origin": str(record.get("origin") or "legacy_snapshot"),
+        "parent_finding_id": record.get("parent_finding_id"),
+    }
+
+
+def _legacy_projection(snapshot: LegacyObjectiveAnalysisSnapshot) -> dict[str, Any]:
+    if snapshot.status != "succeeded":
+        raise ResourceConflictException(
+            "Analysis snapshot is not completed.",
+            data={"code": "analysis_snapshot_not_completed", "analysis_version": snapshot.analysis_version},
+        )
+    payload = snapshot.payload
+    fingerprints = {}
+    for entry in payload.get("document_inputs") or ():
+        if (not isinstance(entry, dict) or not entry.get("document_id")
+                or entry["document_id"] in fingerprints):
+            raise ResourceConflictException("Invalid historical input.", data={"code": "analysis_snapshot_invalid"})
+        fingerprints[entry["document_id"]] = entry.get("preparation_fingerprint")
+    evidence = []
+    for index, item in enumerate(payload.get("evidence_records") or ()):
+        record = dict(item) if isinstance(item, Mapping) else {"value": item}
+        reference = _legacy_source_reference(record, fingerprints)
+        evidence.append({
+            "evidence_id": str(record.get("evidence_id") or f"legacy-evidence-{index + 1}"),
+            "document_id": record.get("document_id") or record.get("source_document_id"),
+            "evidence_role": record.get("evidence_role"),
+            "selection_status": record.get("selection_status"),
+            "source_excerpt": record.get("source_excerpt") or record.get("quote") or record.get("excerpt"),
+            "source_refs": [reference] if reference else [],
+            "record": record,
+        })
+    return {
+        "workspace_id": snapshot.workspace_id,
+        "objective_id": snapshot.objective_id,
+        "analysis_version": snapshot.analysis_version,
+        "projection_version": "legacy-objective-analysis.v1",
+        "status": snapshot.status,
+        "phase": payload.get("phase") or "historical",
+        "scientific_record_source": payload.get("scientific_record_source") or "legacy_snapshot",
+        "source": snapshot.source,
+        "archive_digest": snapshot.archive_digest,
+        "selections": [],
+        "comparison_groups": [],
+        "experiments": [],
+        "findings": [
+            _legacy_finding(dict(item) if isinstance(item, Mapping) else {"statement": str(item)}, index)
+            for index, item in enumerate(payload.get("findings") or ())
+        ],
+        "legacy_evidence": evidence,
+        "paper_contributions": list(payload.get("paper_contributions") or ()),
+        "document_inputs": list(payload.get("document_inputs") or ()),
+    }
+
+
+async def _read_legacy_snapshot(
+    workspace_id: str,
+    objective_id: str,
+    analysis_version: int,
+) -> LegacyObjectiveAnalysisSnapshot | None:
+    return await ObjectiveRepo.read_legacy_analysis(workspace_id, objective_id, analysis_version)
 
 
 async def read_analysis_bundle(
@@ -155,6 +265,11 @@ async def export_analysis_json(
     user_id: str,
 ) -> dict[str, Any]:
     await workspace_service.get_workspace_for_user(workspace_id, user_id)
+    legacy = await _read_legacy_snapshot(
+        workspace_id, objective_id, analysis_version
+    )
+    if legacy is not None:
+        return _legacy_projection(legacy)
     bundle = await read_analysis_bundle(
         workspace_id,
         objective_id,
@@ -639,6 +754,51 @@ async def export_analysis_csv(
     user_id: str,
 ) -> str:
     await workspace_service.get_workspace_for_user(workspace_id, user_id)
+    legacy = await _read_legacy_snapshot(
+        workspace_id, objective_id, analysis_version
+    )
+    if legacy is not None:
+        projection = _legacy_projection(legacy)
+        output = io.StringIO()
+        fields = (
+            "workspace_id",
+            "objective_id",
+            "analysis_version",
+            "record_type",
+            "finding_id",
+            "evidence_id",
+            "document_id",
+            "source_ref",
+            "quote",
+            "statement",
+            "record",
+        )
+        writer = csv.DictWriter(output, fieldnames=fields)
+        writer.writeheader()
+        for finding, original in zip(projection["findings"], legacy.payload.get("findings") or (), strict=True):
+            writer.writerow({
+                "workspace_id": workspace_id,
+                "objective_id": objective_id,
+                "analysis_version": analysis_version,
+                "record_type": "finding",
+                "finding_id": finding["finding_id"],
+                "statement": finding["statement"],
+                "record": json.dumps(original, ensure_ascii=False, sort_keys=True),
+            })
+        for evidence in projection["legacy_evidence"]:
+            reference = (evidence.get("source_refs") or [None])[0]
+            writer.writerow({
+                "workspace_id": workspace_id,
+                "objective_id": objective_id,
+                "analysis_version": analysis_version,
+                "record_type": "evidence",
+                "evidence_id": evidence["evidence_id"],
+                "document_id": evidence.get("document_id") or "",
+                "source_ref": reference.get("source_ref") if reference else "",
+                "quote": reference.get("quote") if reference else evidence.get("source_excerpt") or "",
+                "record": json.dumps(evidence["record"], ensure_ascii=False, sort_keys=True),
+            })
+        return output.getvalue()
     bundle = await read_analysis_bundle(
         workspace_id,
         objective_id,

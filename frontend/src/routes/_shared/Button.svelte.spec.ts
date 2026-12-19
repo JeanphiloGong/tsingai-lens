@@ -12,6 +12,8 @@ it('exposes the labeled action variant and busy state', async () => {
 	});
 
 	await expect.element(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
-	await expect.element(screen.getByRole('button', { name: 'Retry' })).toHaveAttribute('aria-busy', 'true');
+	await expect
+		.element(screen.getByRole('button', { name: 'Retry' }))
+		.toHaveAttribute('aria-busy', 'true');
 	await expect.element(screen.getByRole('button', { name: 'Retry' })).toHaveClass('btn--ghost');
 });

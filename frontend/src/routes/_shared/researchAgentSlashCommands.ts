@@ -1,9 +1,4 @@
-export type ResearchAgentSlashCommandName =
-	| 'status'
-	| 'new'
-	| 'history'
-	| 'tree'
-	| 'help';
+export type ResearchAgentSlashCommandName = 'status' | 'new' | 'history' | 'tree' | 'help';
 
 export type ResearchAgentSlashCommand = {
 	name: ResearchAgentSlashCommandName;

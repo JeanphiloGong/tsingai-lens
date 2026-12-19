@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { Pencil, ChevronLeft, ChevronRight, ChevronDown, RotateCcw, Quote, GitBranch } from '@lucide/svelte';
+	import {
+		Pencil,
+		ChevronLeft,
+		ChevronRight,
+		ChevronDown,
+		RotateCcw,
+		Quote,
+		GitBranch
+	} from '@lucide/svelte';
 	import IconButton from '../../../_shared/IconButton.svelte';
 	import { t } from '../../../_shared/i18n';
 	import { resolve } from '$app/paths';
@@ -13,8 +21,10 @@
 	export let retryAvailable = false;
 	export let versions: ChatBranchOptions | undefined = undefined;
 	export let onFork: (message: ConversationMessage) => void = () => {};
-	export let onRevise: (message: ConversationMessage, content?: string) => Promise<boolean> = async () =>
-		false;
+	export let onRevise: (
+		message: ConversationMessage,
+		content?: string
+	) => Promise<boolean> = async () => false;
 	export let onSwitchVersion: (sessionId: string) => void = () => {};
 	let editing = false;
 	let draft = '';
@@ -129,7 +139,11 @@
 					<IconButton label={$t('researchAgent.revision.edit')} {disabled} onClick={openEditor}
 						><Pencil size={16} /></IconButton
 					>
-					<IconButton label={$t('researchAgent.revision.fork')} {disabled} onClick={() => onFork(message)}>
+					<IconButton
+						label={$t('researchAgent.revision.fork')}
+						{disabled}
+						onClick={() => onFork(message)}
+					>
 						<GitBranch size={16} />
 					</IconButton>
 					{#if retryAvailable}

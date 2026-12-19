@@ -102,7 +102,11 @@ export function paperSourceIssues(message: ConversationMessage | null) {
 	});
 }
 
-export function resultSummary(message: ConversationMessage, toolName: string | null, translate: Translate) {
+export function resultSummary(
+	message: ConversationMessage,
+	toolName: string | null,
+	translate: Translate
+) {
 	const result = message.tool_result;
 	if (!result) return '';
 	const name = toolName;
@@ -245,7 +249,11 @@ export function resultSummary(message: ConversationMessage, toolName: string | n
 	}
 	return translate('researchAgent.capability.succeeded', { name: capabilityName(name, translate) });
 }
-export function resultTitle(message: ConversationMessage, toolName: string | null, translate: Translate) {
+export function resultTitle(
+	message: ConversationMessage,
+	toolName: string | null,
+	translate: Translate
+) {
 	const result = message.tool_result;
 	if (toolName === 'inspect_research_process' && result?.status === 'succeeded') {
 		return translate('researchAgent.capability.researchProcessStatus');

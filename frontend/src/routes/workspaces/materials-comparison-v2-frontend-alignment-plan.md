@@ -119,7 +119,7 @@ it back into a legacy view model.
 | Current frontend usage       | New backend field                         | Frontend use after cutover           |
 | ---------------------------- | ----------------------------------------- | ------------------------------------ |
 | `row_id`                     | `row_id`                                  | unchanged                            |
-| `workspace_id`              | `workspace_id`                           | unchanged                            |
+| `workspace_id`               | `workspace_id`                            | unchanged                            |
 | `source_document_id`         | `source_document_id`                      | unchanged                            |
 | `supporting_evidence_ids`    | `evidence_bundle.supporting_evidence_ids` | evidence count and source jump       |
 | `material_system_normalized` | `display.material_system_normalized`      | material filter and table column     |

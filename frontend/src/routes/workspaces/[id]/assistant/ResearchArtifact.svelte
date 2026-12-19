@@ -325,6 +325,7 @@
 			<div class="image-previews">
 				<strong>{$t('researchAgent.capability.sourcePreview')}</strong>
 				{#each resultImages(artifact.resultMessage) as image (image.src)}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- This is a generated backend image URL, outside the Svelte page router. -->
 					<a href={image.src} target="_blank" rel="noreferrer">
 						<img
 							src={image.src}

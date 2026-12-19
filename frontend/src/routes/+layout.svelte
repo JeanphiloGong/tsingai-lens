@@ -162,10 +162,7 @@
 	$: headerWorkspaceName = headerWorkspace?.name || headerWorkspaceId;
 </script>
 
-<div
-	class="app-shell"
-	class:app-shell--login={isAuthRoute}
->
+<div class="app-shell" class:app-shell--login={isAuthRoute}>
 	<header class="site-header" class:site-header--workspace={isWorkspaceRoute}>
 		<div class="header-left">
 			<a class="brand" href={resolve('/')}>

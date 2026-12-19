@@ -1162,18 +1162,15 @@ test.describe('page interaction audit', () => {
 			releaseOld = resolve;
 		});
 		let fail = true;
-		await page.route(
-			`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`,
-			async (route) => {
-				const url = new URL(route.request().url());
-				const query = url.searchParams.get('query');
-				if (query === 'old') await oldResponse;
-				if (query === 'failed' && fail) return route.fulfill({ status: 503, body: 'Unavailable' });
-				const result = documentProfiles();
-				result.items[0].title = query || 'Paper A';
-				return route.fulfill(json(result));
-			}
-		);
+		await page.route(`**/api/v1/workspaces/${workspaceId}/documents/profiles?*`, async (route) => {
+			const url = new URL(route.request().url());
+			const query = url.searchParams.get('query');
+			if (query === 'old') await oldResponse;
+			if (query === 'failed' && fail) return route.fulfill({ status: 503, body: 'Unavailable' });
+			const result = documentProfiles();
+			result.items[0].title = query || 'Paper A';
+			return route.fulfill(json(result));
+		});
 		await page.goto(`/workspaces/${workspaceId}/documents`);
 		await expect(page.locator('.paper-row')).toHaveCount(1);
 		await page.locator('#paper-search').fill('old');
@@ -1373,8 +1370,7 @@ test.describe('page interaction audit', () => {
 				return route.fulfill(sseTurn(turn));
 			});
 			await page.route(
-				(url) =>
-					['/api/v1/workspaces', `/api/v1/workspaces/${workspaceId}`].includes(url.pathname),
+				(url) => ['/api/v1/workspaces', `/api/v1/workspaces/${workspaceId}`].includes(url.pathname),
 				(route) => {
 					const record = { ...workspace(), name };
 					return route.fulfill(
@@ -1603,7 +1599,7 @@ test.describe('page interaction audit', () => {
 		await page.route('**/api/v1/workspaces/col_123/documents/doc_1/preparation', (route) => {
 			preparations += 1;
 			return route.fulfill(
-					json({ ...preparationState(), document_id: documentId, status: 'processing' })
+				json({ ...preparationState(), document_id: documentId, status: 'processing' })
 			);
 		});
 		await page.goto('http://review.lens.test/workspaces/col_123/assistant');
@@ -2646,7 +2642,6 @@ test.describe('page interaction audit', () => {
 			});
 		}
 	});
-
 });
 
 async function isElementBottomExposed(page: Page, selector: string) {

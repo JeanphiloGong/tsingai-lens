@@ -88,6 +88,8 @@ describe('direct Task API lifecycle', () => {
 					items: [
 						{
 							task_id: 'task_a',
+							permission_mode: 'confirm',
+							permission_revision: 2,
 							trigger_message_id: 'question_a',
 							final_message_id: 'answer_a'
 						}
@@ -102,6 +104,7 @@ describe('direct Task API lifecycle', () => {
 			await expect(listTaskLinks('chat_1')).resolves.toEqual([
 				{
 					task_id: 'task_a',
+					policy: { permission_mode: 'confirm', permission_revision: 2 },
 					trigger_message_id: 'question_a',
 					final_message_id: 'answer_a'
 				}

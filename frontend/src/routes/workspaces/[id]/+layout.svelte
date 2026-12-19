@@ -35,7 +35,8 @@
 		workspace?.documents.filter((document) => document.status === 'processing').length ?? 0;
 	$: currentPath = $page.url.pathname;
 	$: isFindingRoute = Boolean($page.params.objective_id);
-	$: compactContext = currentPath.startsWith(`/workspaces/${workspaceId}/objectives`) ||
+	$: compactContext =
+		currentPath.startsWith(`/workspaces/${workspaceId}/objectives`) ||
 		currentPath === `/workspaces/${workspaceId}/graph`;
 	$: statusTone = processingDocumentCount ? 'processing' : readyDocumentCount ? 'ready' : 'pending';
 	$: statusLabel = processingDocumentCount
@@ -55,7 +56,6 @@
 			fetchWorkspace(workspaceId).catch(() => null);
 		}
 	});
-
 
 	function formatDate(value?: string | null) {
 		if (!value) return '--';
@@ -141,7 +141,6 @@
 			aria-current={active ? 'page' : undefined}>{$t(`workspace.tabs.${label}`)}</a
 		>
 	{/each}
-
 </nav>
 
 <div class="workspace-panel">

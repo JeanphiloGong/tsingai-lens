@@ -122,12 +122,23 @@ async function mockCurrentDocumentApis(page: Page) {
 		}
 		if (path.endsWith('/preparation') && method === 'GET') {
 			const documentId = path.split('/').at(-2)!;
-			const status = documentId === 'doc_failed'
-				? 'failed'
-				: readyDocumentIds.includes(documentId)
-					? 'ready'
-					: 'processing';
-			return route.fulfill(json(status === 'ready' ? { ...preparationState(documentId, 'processing'), status: 'ready', progress_percent: 100 } : preparationState(documentId, status)));
+			const status =
+				documentId === 'doc_failed'
+					? 'failed'
+					: readyDocumentIds.includes(documentId)
+						? 'ready'
+						: 'processing';
+			return route.fulfill(
+				json(
+					status === 'ready'
+						? {
+								...preparationState(documentId, 'processing'),
+								status: 'ready',
+								progress_percent: 100
+							}
+						: preparationState(documentId, status)
+				)
+			);
 		}
 		if (
 			path === `/api/v1/workspaces/${workspaceId}/documents/doc_failed/preparation` &&

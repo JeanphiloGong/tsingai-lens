@@ -138,9 +138,7 @@ export async function deleteWorkspace(workspaceId: string) {
 	if (record.workspace_id !== workspaceId) {
 		throw new Error('Workspace deletion response does not match workspace_id.');
 	}
-	workspaces.update((items) =>
-		items.filter((item) => item.workspace_id !== record.workspace_id)
-	);
+	workspaces.update((items) => items.filter((item) => item.workspace_id !== record.workspace_id));
 	return record;
 }
 

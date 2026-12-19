@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, Mapping
@@ -30,6 +31,7 @@ class PreparedPaperExperimentDraft:
     source_fingerprint: str
     draft_digest: str
     source_digests: Mapping[tuple[str, str], str]
+    source_version: str | None
 
 
 class PaperExperimentAuthoringError(ValueError):
@@ -66,6 +68,83 @@ def _source_digest_map(
         ).hexdigest()
         for source in payloads
     }
+
+
+def complete_source_reads(
+    records: Iterable[tuple[str, Mapping[str, Any]]],
+) -> set[tuple[str, str, str, str, str]]:
+    """Only whole Sources from one parsed version count as reading receipts."""
+    completed = set()
+    pages = {}
+    for name, result in records:
+        data = result.get("data")
+        if not isinstance(data, Mapping) or not data.get("source_version"):
+            continue
+        if name == "inspect_document_sources":
+            document_id = data.get("document", {}).get("document_id")
+            for source in data.get("sources", []):
+                if source.get("content_truncated") is False:
+                    completed.add(
+                        (
+                            document_id,
+                            source.get("source_kind"),
+                            source.get("source_ref"),
+                            data["source_version"],
+                            source.get("source_digest"),
+                        )
+                    )
+            continue
+        if name not in {"inspect_table", "read_source"}:
+            continue
+        table = name == "inspect_table"
+        identity = (
+            data.get("document_id"),
+            "table" if table else data.get("source_kind"),
+            data.get("table_ref" if table else "source_ref"),
+            data["source_version"],
+            data.get("source_digest"),
+        )
+        if not all(identity):
+            continue
+        if table:
+            if data.get("complete_table") and data.get("content_truncated") is False:
+                completed.add(identity)
+                continue
+            start = data.get("row_offset")
+            count = data.get("returned_row_count")
+            total = data.get("data_row_count")
+        else:
+            content = data.get("content")
+            if not isinstance(content, str) or not content:
+                continue
+            start = data.get("offset", data.get("content_offset", 0))
+            count = len(content)
+            total = data.get("canonical_length")
+            if total is None:
+                # A v1 read did not carry a total. Only a full, digest-matching node qualifies.
+                if (
+                    start == 0
+                    and data.get("next_offset") is None
+                    and not data.get("content_truncated")
+                    and sha256(content.encode()).hexdigest() == identity[-1]
+                ):
+                    completed.add(identity)
+                continue
+        if (
+            all(type(n) is int for n in (start, count, total))
+            and 0 <= start < start + count <= total
+        ):
+            pages.setdefault((identity, name, total), []).append((start, start + count))
+    for (identity, _, total), intervals in pages.items():
+        covered = 0
+        for start, end in sorted(intervals):
+            if start > covered:
+                break
+            covered = max(covered, end)
+            if covered == total:
+                completed.add(identity)
+                break
+    return completed
 
 
 def _source_payloads(document: Any) -> tuple[Mapping[str, Any], ...]:
@@ -165,7 +244,12 @@ async def prepare_paper_experiment_draft(
             detail or "PaperExperiment draft failed deterministic validation.",
             validation_path=path,
         ) from exc
-    if not reconciled.output.experiments:
+    if not reconciled.output.experiments and not (
+        not raw_draft.get("experiments")
+        and raw_draft.get("source_labels")
+        and isinstance(raw_draft.get("screening_note"), str)
+        and raw_draft["screening_note"].strip()
+    ):
         raise PaperExperimentDraftEmptyError(
             "Agent draft contains no source-supported experiment"
         )
@@ -184,6 +268,7 @@ async def prepare_paper_experiment_draft(
         source_fingerprint=source_fingerprint,
         draft_digest=digest,
         source_digests=_source_digest_map(source_payloads),
+        source_version=document.metadata.get("source_fingerprint"),
     )
 
 
@@ -193,6 +278,8 @@ async def write_prepared_paper_experiments(
     workspace_id: str,
     created_by: str,
 ) -> ExperimentAnalysisWriteResult:
+    if not prepared.output.output.experiments:
+        raise PaperExperimentDraftEmptyError("Screening cannot create an experiment")
     if prepared.workspace_id != workspace_id:
         raise ValueError("prepared paper experiment belongs to another workspace")
     await workspace_service.get_workspace_for_user(workspace_id, created_by)
@@ -232,6 +319,7 @@ __all__ = [
     "PaperExperimentDraftEmptyError",
     "PaperExperimentSourceChangedError",
     "PreparedPaperExperimentDraft",
+    "complete_source_reads",
     "prepare_paper_experiment_draft",
     "write_prepared_paper_experiments",
 ]

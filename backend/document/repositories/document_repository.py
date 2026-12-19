@@ -51,7 +51,10 @@ class DocumentRepository:
         document_id: str,
         *,
         db: AsyncSession | None = None,
+        for_update: bool = False,
     ) -> DocumentPreparationState:
+        if for_update and db is None:
+            raise ValueError("A preparation lock needs the receiving transaction")
         context = AsyncSessionLocal() if db is None else nullcontext(db)
         async with context as session:
             row = await session.scalar(
@@ -62,7 +65,12 @@ class DocumentRepository:
             )
             if row is None:
                 raise DocumentNotFound(document_id)
-            preparation = await session.get(DocumentPreparationORM, document_id)
+            preparation = await session.get(
+                DocumentPreparationORM,
+                document_id,
+                with_for_update=for_update,
+                populate_existing=for_update,
+            )
             return DocumentPreparationState(
                 status=preparation.status if preparation is not None else row.status,
                 preparation_fingerprint=(

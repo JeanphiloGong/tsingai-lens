@@ -32,6 +32,7 @@ def test_draft_batches_reads_successful_authoring_operation() -> None:
     assert batches == (
         {
             "document_id": "paper-a",
+            "draft": {"experiments": []},
             "experiments": [{"series_key": "series-1"}],
             "source_labels": {
                 "S1": {

@@ -26,6 +26,7 @@ from infra.persistence.postgres.models.objective import (
     ObjectiveExperimentSelectionORM,
     ObjectiveResearchORM,
 )
+from research.application.paper_experiment_service import scope_for
 from infra.persistence.postgres.models.workspace import DocumentPreparationORM
 from infra.persistence.postgres.models.work_item import ResearchWorkItemRevisionORM
 from research.repositories.paper_experiment_repository import PaperExperimentRepository
@@ -246,12 +247,7 @@ async def _experiment_task_state(db, item: WorkItemORM) -> dict:
     if objective_row is None:
         raise ResourceNotFoundException(data={"code": "objective_not_found"})
     payload = objective_row.payload or {}
-    excluded_document_ids = set(payload.get("excluded_document_ids") or ())
-    document_ids = [
-        document_id
-        for document_id in item.document_ids
-        if document_id not in excluded_document_ids
-    ]
+    document_ids, snapshot = scope_for(item, payload)
     seed_document_ids = [
         document_id
         for document_id in payload.get("seed_document_ids") or ()
@@ -264,22 +260,15 @@ async def _experiment_task_state(db, item: WorkItemORM) -> dict:
     ]
     return {
         "stage": item.current_stage,
-        "objective_snapshot": {
-            "objective_id": item.objective_id,
-            "question": payload.get("question", item.title),
-            "material_scope": list(payload.get("material_scope") or ()),
-            "variables": list(payload.get("variables") or ()),
-            "outcomes": list(payload.get("outcomes") or ()),
-            "constraints": list(payload.get("constraints") or ()),
-            "requested_comparator": payload.get("requested_comparator"),
-        },
+        "proposal_version": "research-work-item.v2",
+        "objective_snapshot": snapshot,
         "document_ids": document_ids,
         "seed_document_ids": seed_document_ids,
         "reading_sources": reading_sources,
         "current_step": "read_seed_sources",
         "next_actions": [
             "Read the seed paper Sources before opening other intake documents.",
-            "Submit a complete PaperExperiment draft for each relevant paper.",
+            "Submit a full experiment draft or a source-backed screening note for every document.",
         ],
     }
 
@@ -577,8 +566,8 @@ class ResearchTaskExecution:
                 initial_checkpoint = {"research_state": research_state}
                 content = (
                     "Reconstruct the paper-local experiments that address objective_snapshot. "
-                    "Use the seed papers and reading_sources as leads. Consult another paper "
-                    "in document_ids only for a specific open question. Reuse completed reads.\n"
+                    "Use the seed papers and reading_sources as leads. Review every paper "
+                    "in document_ids. Reuse completed reads.\n"
                     "1. Read the relevant Methods, Results, tables and captions. Link each "
                     "reported value and unit to its sample and test using separate "
                     "variant_binding_source_labels and test_binding_source_labels.\n"
@@ -593,7 +582,9 @@ class ResearchTaskExecution:
                     "measurements of the same outcome under comparable tests, record all "
                     "changed variables and cite the sources linking both sides. Preserve "
                     "ambiguous measurements as observations with their limitations.\n"
-                    "4. Call propose_paper_experiment_draft for each relevant paper. "
+                    "4. For every document in scope call propose_paper_experiment_draft. "
+                    "If no experiment can be grounded, cite read source_labels and a "
+                    "screening_note. Keep screening_complete false for missing pages. "
                     "Resolve any missing source reads before resubmitting. Research saves "
                     "the accepted revisions on completion.\n\n"
                     + json.dumps(research_state, ensure_ascii=False)

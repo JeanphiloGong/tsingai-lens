@@ -35,6 +35,19 @@ from pydantic import ValidationError
 pytestmark = pytest.mark.anyio
 
 
+@pytest.fixture(autouse=True)
+def restore_module_references(monkeypatch):
+    for module, names in (
+        (paper_experiment_authoring, ("task_repository", "paper_experiment_authoring_service")),
+        (
+            paper_experiment_authoring_service,
+            ("SourceRepo", "workspace_service", "experiment_analysis_writer"),
+        ),
+    ):
+        for name in names:
+            monkeypatch.setattr(module, name, getattr(module, name))
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
@@ -608,11 +621,41 @@ class _TaskRepository:
         )
 
 
+def test_complete_read_receipts_are_scoped_to_one_source_version():
+    from research.application.authoring.paper_experiment_authoring_service import (
+        complete_source_reads,
+    )
+
+    digest = sha256(b"Methods").hexdigest()
+
+    def window(version, start, content):
+        return "read_source", {
+            "data": dict(
+                document_id="paper",
+                source_kind="text_window",
+                source_ref="methods",
+                source_digest=digest,
+                source_version=version,
+                offset=start,
+                content=content,
+                canonical_length=7,
+            )
+        }
+
+    first = window("v1", 0, "Meth")
+    assert not complete_source_reads([first, window("v2", 4, "ods")])
+    assert not complete_source_reads([first, window("v1", 5, "ds")])
+    assert complete_source_reads([window("v1", 4, "ods"), first]) == {
+        ("paper", "text_window", "methods", "v1", digest)
+    }
+
+
 def _prepared_for_capability(draft):
     experiment = SimpleNamespace(payload=draft["experiments"][0])
     return SimpleNamespace(
         draft_digest="a" * 64,
         source_fingerprint="prep-1",
+        source_version="source-1",
         source_digests={("text_window", "block-1"): sha256(b"Methods").hexdigest()},
         output=SimpleNamespace(
             output=SimpleNamespace(
@@ -633,6 +676,7 @@ def _read_messages(content="Methods", complete=True):
             "document_id": "paper-1",
             "source_kind": "text_window",
             "source_ref": "block-1",
+            "source_version": "source-1",
             "source_digest": sha256(content.encode()).hexdigest(),
             "content": content,
             "content_truncated": not complete,

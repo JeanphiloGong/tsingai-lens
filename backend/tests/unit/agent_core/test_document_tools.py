@@ -41,6 +41,7 @@ class FakeReading:
             source_digest="digest-1",
             offset=kwargs["offset"],
             limit=kwargs["limit"],
+            canonical_length=len("Methods content"),
             content="Methods content",
             document_title="Paper A",
             caption=None,
@@ -91,6 +92,8 @@ async def test_read_source_adapter_passes_server_workspace_to_document_service()
     assert result.status is ToolResultStatus.SUCCEEDED
     assert result.data["document_id"] == "doc-1"
     assert result.data["content"] == "Methods content"
+    assert result.data["canonical_length"] == len("Methods content")
+    assert result.data["content_offset"] == result.data["offset"] == 0
     assert result.resource_refs[0].href == (
         "/workspaces/workspace-1/documents/doc-1?view=parsed-paper&source_ref=block-1&page=3"
     )

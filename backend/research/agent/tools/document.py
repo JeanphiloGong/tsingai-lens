@@ -104,6 +104,8 @@ def _source_window_data(result: SourceWindow) -> dict[str, object]:
         "source_version": result.source_version,
         "source_digest": result.source_digest,
         "offset": result.offset,
+        "content_offset": result.offset,
+        "canonical_length": result.canonical_length,
         "limit": result.limit,
         "content": result.content,
         "next_offset": result.next_offset,

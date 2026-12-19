@@ -7,18 +7,19 @@ from agent_core.repositories.agent_task_repository import AgentTaskRepository
 
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
-from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent_core.tools.registry import ToolExecutionContext, ToolSpec
 from research.application.authoring.paper_experiment_authoring_service import (
     PaperExperimentAuthoringError,
+    complete_source_reads,
 )
 from research.application.results.paper_experiment_contract import (
     PaperExperimentDraftValidationError,
+    _collect_source_labels,
 )
 from agent_core.domain.chat import ChatResourceRef, ChatToolResult, ToolResultStatus
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _ScientificAttributeToolField(BaseModel):
@@ -529,7 +530,27 @@ class _PaperExperimentDraftFields(BaseModel):
 
 
 class PaperExperimentDraftToolRequest(_PaperExperimentDraftFields):
-    pass
+    screening_note: str | None = Field(default=None, min_length=1, max_length=1000)
+    screening_complete: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def check_screening(self):
+        if self.screening_note is not None:
+            if self.experiments or not self.source_labels or not self.screening_note.strip():
+                raise ValueError(
+                    "screening requires a reason and read sources without experiments"
+                )
+        elif self.screening_complete:
+            raise ValueError("screening_complete requires a screening note")
+        return self
+
+    def raw_draft(self):
+        draft = super().raw_draft()
+        if self.screening_note is not None:
+            draft.update(
+                screening_note=self.screening_note, screening_complete=self.screening_complete
+            )
+        return draft
 
 
 class PaperExperimentRevisionToolRequest(BaseModel):
@@ -554,73 +575,6 @@ _DRAFT_TTL = timedelta(hours=24)
 task_repository = AgentTaskRepository()
 
 
-def complete_source_reads(
-    successful_results: Mapping[str, list[Mapping[str, Any]]],
-) -> set[tuple[str, str, str, str]]:
-    """Collect whole Sources, including same-version text pages or table rows."""
-    completed: set[tuple[str, str, str, str]] = set()
-    pages: dict[tuple[str, str, str, str, str, int], list[tuple[int, int]]] = {}
-
-    def collect(
-        item: Mapping[str, Any], *, table: bool = False, parent_document_id: str = "",
-        paginated: bool = False,
-    ) -> None:
-        document_id = str(parent_document_id or item.get("document_id") or "").strip()
-        source_ref = str(item.get("source_ref") or item.get("table_ref") or "").strip()
-        source_kind = str(item.get("source_kind") or ("table" if table else "")).strip()
-        identity = (document_id, source_kind, source_ref)
-        digest = str(item.get("source_digest") or "")
-        if not document_id or not source_ref or not digest:
-            return
-        if paginated and "content_offset" in item:
-            offset = item.get("content_offset")
-            total = item.get("canonical_length")
-            content = item.get("content")
-            if (
-                type(offset) is int and type(total) is int and isinstance(content, str)
-                and 0 <= offset <= offset + len(content) <= total
-            ):
-                pages.setdefault((*identity, digest, "characters", total), []).append((offset, offset + len(content)))
-        elif table and item.get("complete_table") is False:
-            offset = item.get("row_offset")
-            total = item.get("data_row_count")
-            count = item.get("returned_row_count")
-            # The handler counts only intact rows. An oversized row preview
-            # has count zero and cannot fill a gap in the reading record.
-            if (
-                type(offset) is int and type(total) is int and type(count) is int
-                and count > 0 and 0 <= offset < offset + count <= total
-            ):
-                pages.setdefault((*identity, digest, "rows", total), []).append((offset, offset + count))
-        elif (
-            item.get("content_truncated") is False
-            and (not table or (item.get("complete_table") is not False and item.get("row_offset", 0) == 0))
-        ):
-            completed.add((*identity, digest))
-
-    for item in successful_results.get("read_source", ()):
-        collect(item, paginated=True)
-    for item in successful_results.get("inspect_table", ()):
-        collect(item, table=True)
-    for result in successful_results.get("inspect_document_sources", ()):
-        document = result.get("document")
-        if not isinstance(document, Mapping):
-            continue
-        for item in result.get("sources") or ():
-            if isinstance(item, Mapping):
-                collect(item, parent_document_id=str(document.get("document_id") or ""))
-    for (document_id, source_kind, source_ref, digest, _unit, total), intervals in pages.items():
-        covered = 0
-        for start, end in sorted(intervals):
-            if start > covered:
-                break
-            covered = max(covered, end)
-            if covered == total:
-                completed.add((document_id, source_kind, source_ref, digest))
-                break
-    return completed
-
-
 class ProposePaperExperimentDraftCapability:
     @property
     def spec(self) -> ToolSpec:
@@ -631,7 +585,10 @@ class ProposePaperExperimentDraftCapability:
                 "complete Sources for one paper. An Objective is optional context; it is "
                 "not a prerequisite for recording paper facts. Reuse complete reads from this session "
                 "when their canonical content is unchanged. Read every cited Source; "
-                "one passage does not cover the paper. For a complete experiment request, "
+                "one passage does not cover the paper. For screening only, submit "
+                "experiments=[], a screening_note and top-level source_labels. "
+                "Set screening_complete only when the agreed check is complete. "
+                "Missing required pages leave it false. For a complete experiment request, "
                 "include all source-supported variants, tests, measurements and comparisons "
                 "before proposing a save. When correcting a Source error, "
                 "preserve the scientific payload and repair only the failed prerequisite; "
@@ -693,27 +650,8 @@ class ProposePaperExperimentDraftCapability:
             user_id=context.user_id,
             names=("read_source", "inspect_table", "inspect_document_sources", "propose_paper_experiment_draft"),
         )
-        results: dict[str, list[Mapping[str, Any]]] = {}
-        for name, result in records:
-            data = result.get("data")
-            if isinstance(data, dict):
-                results.setdefault(name, []).append(data)
-        completed = complete_source_reads(results)
-        labels: set[str] = set()
-
-        def collect(value: Any) -> None:
-            if isinstance(value, dict):
-                for key, child in value.items():
-                    if key.endswith("source_labels") and isinstance(child, list):
-                        labels.update(item for item in child if isinstance(item, str))
-                    elif key == "source_label" and isinstance(child, str):
-                        labels.add(child)
-                    collect(child)
-            elif isinstance(value, list):
-                for child in value:
-                    collect(child)
-
-        collect(arguments.raw_draft())
+        completed = complete_source_reads(records)
+        labels = _collect_source_labels(arguments.raw_draft())
         missing = []
         for label in sorted(labels):
             source = prepared.output.output.source_labels[label]
@@ -721,6 +659,7 @@ class ProposePaperExperimentDraftCapability:
                 arguments.document_id,
                 source["source_kind"],
                 source["source_ref"],
+                prepared.source_version,
                 prepared.source_digests[(source["source_kind"], source["source_ref"])],
             )
             if identity not in completed:
@@ -750,6 +689,7 @@ class ProposePaperExperimentDraftCapability:
                 data.get("document_id") != arguments.document_id
                 or data.get("draft_digest") != prepared.draft_digest
                 or data.get("source_fingerprint") != prepared.source_fingerprint
+                or data.get("source_version") != prepared.source_version
                 or data.get("draft") != arguments.raw_draft()
             ):
                 continue
@@ -777,14 +717,18 @@ class ProposePaperExperimentDraftCapability:
                 "status": "pending_approval",
                 "requires_user_approval": True,
                 "experiment_count": len(prepared.output.output.experiments),
-                "experiments": [
-                    item.payload for item in prepared.output.output.experiments
-                ],
+                "experiments": [item.payload for item in prepared.output.output.experiments],
                 "source_labels": {
                     label: dict(reference)
                     for label, reference in prepared.output.output.source_labels.items()
                 },
                 "source_fingerprint": prepared.source_fingerprint,
+                "source_version": prepared.source_version,
+                "read_digests": {
+                    label: prepared.source_digests[(ref["source_kind"], ref["source_ref"])]
+                    for label in sorted(labels)
+                    for ref in [prepared.output.output.source_labels[label]]
+                },
                 "objective_id": arguments.objective_id,
                 "document_id": arguments.document_id,
                 "draft": arguments.raw_draft(),

@@ -64,6 +64,7 @@ class SourceWindow:
     locator: SourceLocator
     source_version: str
     source_digest: str
+    canonical_length: int
     offset: int
     limit: int
     content: str
@@ -256,6 +257,7 @@ class SourceReadingService:
             has_image=resolved.has_image,
             locator=resolved.locator,
             source_version=version,
+            canonical_length=len(resolved.content),
             source_digest=sha256(resolved.content.encode("utf-8")).hexdigest(),
             offset=offset,
             limit=limit,
@@ -499,7 +501,6 @@ class InspectTableToolRequest(BaseModel):
     source_version: str | None = Field(default=None, min_length=1, max_length=64)
     row_offset: int = Field(default=0, ge=0)
     row_limit: int = Field(default=20, ge=1, le=50)
-
 
 
 class InspectTableService:
@@ -1043,8 +1044,6 @@ class InspectDocumentSourcesService:
                 f"{urlencode(query)}"
             ),
         )
-
-
 
 
 __all__ = [

@@ -14,6 +14,7 @@ from exceptions import (
     ResourceNotFoundException,
 )
 from research.discovery.domain.objective import ObjectiveFactSet
+from infra.persistence.postgres.models.objective import ObjectiveResearchORM
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence import database
@@ -779,6 +780,42 @@ class WorkItemRepository:
             parent.updated_at = datetime.now(UTC)
             await db.flush()
             return await _detail(db, parent)
+
+    async def lock_stage(self, db, context, user_id: str) -> WorkItemDetail:
+        item = await db.scalar(
+            select(WorkItemORM)
+            .join(WorkspaceORM)
+            .where(
+                WorkItemORM.work_item_id == context.work_item_id,
+                WorkItemORM.workspace_id == context.workspace_id,
+                WorkItemORM.kind == "objective_research",
+                WorkspaceORM.owner_user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if item is None:
+            raise ResourceNotFoundException(data={"code": "research_work_item_not_found"})
+        if (
+            item.status != "active"
+            or item.revision != context.work_item_revision
+            or item.current_stage != context.stage
+            or item.requires_user_confirmation
+            or OBJECTIVE_STAGE_ACTIONS.get(context.stage) != context.action
+            or await self.current_stage_task(db, item.work_item_id)
+            != (context.task_id, "completed")
+        ):
+            raise ResourceConflictException(
+                "Stale task", data={"code": "research_revision_conflict"}
+            )
+        return await _detail(db, item)
+
+    async def lock_objective_scope(self, db, item: WorkItemDetail) -> dict:
+        objective = await db.get(
+            ObjectiveResearchORM, (item.workspace_id, item.objective_id), with_for_update=True
+        )
+        if objective is None:
+            raise ResourceNotFoundException(data={"code": "objective_not_found"})
+        return dict(objective.payload)
 
     async def commit_task_revisions(
         self,

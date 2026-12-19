@@ -14,7 +14,10 @@ Follow the [staged cutover runbook](../docs/runbooks/chat-retirement.md).
 transactions. `backfill_conversations.py` and `backfill_agent_tasks.py` run
 at `b71000000006`. `migrate_legacy_research.py` inspects one confirmed
 historical Objective after the cutover and writes only with `--apply`.
-Keep reports and archives outside Git.
+For a rejected v1 screening attempt with existing experiments, follow
+[reconstruction recovery](../docs/runbooks/reconstruction-recovery.md).
+`recover_reconstruction.py` defaults to read-only inspection and accepts a
+reviewed `--apply-digest` on the offline restore. Keep reports outside Git.
 
 ## Research Workers
 

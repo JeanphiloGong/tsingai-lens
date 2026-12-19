@@ -87,10 +87,10 @@ def scope_for(item, payload):
     return docs, snapshot
 
 
-async def checked_sources(db, workspace_id, batch):
+async def checked_sources(db, workspace_id, batch, *, for_update=True):
     doc = batch["document_id"]
     try:
-        prep = await DocumentRepo.read_preparation(workspace_id, doc, db=db, for_update=True)
+        prep = await DocumentRepo.read_preparation(workspace_id, doc, db=db, for_update=for_update)
     except DocumentNotFound as exc:
         raise RequestInvalidException(data={"code": "research_document_not_found"}) from exc
     source = await SourceRepo.read_document_in_session(workspace_id, doc, db=db)

@@ -623,7 +623,7 @@ def _legacy_tree(
         ),
     )
     tree = build_source_document_tree(
-        collection_id=collection_id,
+        workspace_id=collection_id,
         document=source,
         blocks=source.blocks,
         tables=source.tables,
@@ -632,7 +632,7 @@ def _legacy_tree(
     )
     return {
         "document_id": tree.document_id,
-        "collection_id": tree.collection_id,
+        "collection_id": tree.workspace_id,
         "root_node_id": tree.root_node_id,
         "nodes": {
             node_id: {

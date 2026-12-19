@@ -29,6 +29,12 @@ from infra.persistence.postgres.models.training_data import (
     TrainingDataJobORM,
     SftExportRunORM,
 )
+from infra.persistence.postgres.models.retained import (
+    EvaluationGoldSetORM,
+    EvaluationPredictionSnapshotORM,
+    EvaluationRunORM,
+    ObjectiveExperimentPlanORM,
+)
 from infra.persistence.postgres.models.finding import (
     ExperimentFindingORM,
     FindingComparisonGroupORM,
@@ -67,6 +73,10 @@ __all__ = [
     "WorkspaceORM",
     "ComparisonGroupMemberORM",
     "ComparisonGroupORM",
+    "EvaluationGoldSetORM",
+    "EvaluationPredictionSnapshotORM",
+    "EvaluationRunORM",
+    "ObjectiveExperimentPlanORM",
     "ExperimentFindingORM",
     "FindingComparisonGroupORM",
     "FindingSelectionORM",

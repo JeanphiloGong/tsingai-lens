@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     Text,
@@ -42,6 +43,7 @@ class ExperimentFindingORM(Base):
             name="fk_finding_objective_analysis",
             ondelete="CASCADE",
         ),
+        Index("ix_finding_objective_analysis", "objective_id", "analysis_version"),
         UniqueConstraint("finding_id", name="uq_finding_identity"),
         CheckConstraint(
             "analysis_version > 0",
@@ -60,7 +62,7 @@ class ExperimentFindingORM(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     finding_id: Mapped[str] = mapped_column(String(128), nullable=False)
     workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    objective_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    objective_id: Mapped[str] = mapped_column(String(128), nullable=False)
     analysis_version: Mapped[int] = mapped_column(Integer, nullable=False)
     statement: Mapped[str] = mapped_column(Text, nullable=False)
     factors_json: Mapped[list[str]] = mapped_column(_JSON_DOCUMENT, nullable=False)
@@ -113,7 +115,7 @@ class FindingSelectionORM(Base):
     )
 
     finding_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    selection_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    selection_id: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
 
 
 class FindingComparisonGroupORM(Base):
@@ -134,7 +136,7 @@ class FindingComparisonGroupORM(Base):
     )
 
     finding_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    group_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    group_id: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
 
 
 __all__ = [

@@ -50,14 +50,15 @@ class WorkspaceORM(Base):
     discovery_ready: Mapped[bool] = mapped_column(
         nullable=False, default=False, server_default="false"
     )
+    # The original discovery migration stored these arrays as PostgreSQL JSON.
     discovery_document_inputs: Mapped[list[dict[str, Any]]] = mapped_column(
-        _JSON_DOCUMENT, nullable=False, default=list, server_default="[]"
+        JSON, nullable=False, default=list, server_default="[]"
     )
     discovery_objective_ids: Mapped[list[str]] = mapped_column(
-        _JSON_DOCUMENT, nullable=False, default=list, server_default="[]"
+        JSON, nullable=False, default=list, server_default="[]"
     )
     discovery_study_dispositions: Mapped[list[dict[str, Any]]] = mapped_column(
-        _JSON_DOCUMENT, nullable=False, default=list, server_default="[]"
+        JSON, nullable=False, default=list, server_default="[]"
     )
     discovery_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

@@ -27,54 +27,54 @@ def _upgrade(connection, revision: str) -> None:
 
 def test_discovery_adds_boolean_to_legacy_postgres_workspace(postgres_sync_engine):
     with postgres_sync_engine.begin() as connection:
-        connection.exec_driver_sql("CREATE TABLE workspaces (workspace_id TEXT PRIMARY KEY)")
-        connection.exec_driver_sql("INSERT INTO workspaces VALUES ('workspace-1')")
+        connection.exec_driver_sql("CREATE TABLE collections (collection_id TEXT PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO collections VALUES ('workspace-1')")
         _upgrade(connection, "20260908_0050")
         assert connection.exec_driver_sql(
-            "SELECT discovery_ready, discovery_objective_ids FROM workspaces"
+            "SELECT discovery_ready, discovery_objective_ids FROM collections"
         ).one() == (False, [])
 
 
 def test_workspace_count_removal_preserves_referencing_documents(postgres_sync_engine):
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql(
-            "CREATE TABLE workspaces (workspace_id TEXT PRIMARY KEY, "
+            "CREATE TABLE collections (collection_id TEXT PRIMARY KEY, "
             "paper_count INTEGER NOT NULL DEFAULT 0, "
-            "CONSTRAINT ck_workspaces_paper_count_non_negative CHECK (paper_count >= 0))"
+            "CONSTRAINT ck_collections_paper_count_non_negative CHECK (paper_count >= 0))"
         )
         connection.exec_driver_sql(
             "CREATE TABLE documents (document_id TEXT PRIMARY KEY, "
-            "workspace_id TEXT REFERENCES workspaces(workspace_id) ON DELETE CASCADE)"
+            "collection_id TEXT REFERENCES collections(collection_id) ON DELETE CASCADE)"
         )
-        connection.exec_driver_sql("INSERT INTO workspaces VALUES ('workspace-1', 1)")
+        connection.exec_driver_sql("INSERT INTO collections VALUES ('workspace-1', 1)")
         connection.exec_driver_sql("INSERT INTO documents VALUES ('document-1', 'workspace-1')")
         _upgrade(connection, "20260908_0052")
         assert connection.exec_driver_sql("SELECT * FROM documents").one() == (
             "document-1", "workspace-1"
         )
         assert "paper_count" not in {
-            column["name"] for column in inspect(connection).get_columns("workspaces")
+            column["name"] for column in inspect(connection).get_columns("collections")
         }
 
 
 def test_objective_owner_constraint_preserves_referencing_analyses(postgres_sync_engine):
     with postgres_sync_engine.begin() as connection:
-        connection.exec_driver_sql("CREATE TABLE workspaces (workspace_id TEXT PRIMARY KEY)")
+        connection.exec_driver_sql("CREATE TABLE collections (collection_id TEXT PRIMARY KEY)")
         connection.exec_driver_sql(
-            "CREATE TABLE research_objectives (objective_id TEXT PRIMARY KEY, workspace_id TEXT)"
+            "CREATE TABLE research_objectives (objective_id TEXT PRIMARY KEY, collection_id TEXT)"
         )
         connection.exec_driver_sql(
             "CREATE TABLE objective_analyses (analysis_id TEXT PRIMARY KEY, "
             "objective_id TEXT REFERENCES research_objectives(objective_id))"
         )
-        connection.exec_driver_sql("INSERT INTO workspaces VALUES ('workspace-1')")
+        connection.exec_driver_sql("INSERT INTO collections VALUES ('workspace-1')")
         connection.exec_driver_sql("INSERT INTO research_objectives VALUES ('objective-1', 'workspace-1')")
         connection.exec_driver_sql("INSERT INTO objective_analyses VALUES ('analysis-1', 'objective-1')")
         _upgrade(connection, "20260908_0053")
         assert connection.exec_driver_sql("SELECT * FROM objective_analyses").one() == (
             "analysis-1", "objective-1"
         )
-        assert inspect(connection).get_foreign_keys("research_objectives")[0]["referred_table"] == "workspaces"
+        assert inspect(connection).get_foreign_keys("research_objectives")[0]["referred_table"] == "collections"
 
 
 def test_preparation_merge_keeps_current_source_and_stale_profile_fingerprints(postgres_sync_engine):
@@ -106,15 +106,15 @@ def test_preparation_merge_keeps_current_source_and_stale_profile_fingerprints(p
 def test_result_merge_uses_authoritative_children_and_preserves_reviews(postgres_sync_engine):
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql(
-            "CREATE TABLE objective_analyses (workspace_id TEXT, objective_id TEXT, "
+            "CREATE TABLE objective_analyses (collection_id TEXT, objective_id TEXT, "
             "analysis_version INTEGER, payload JSONB)"
         )
         connection.exec_driver_sql(
-            "CREATE TABLE objective_evidence (evidence_id TEXT PRIMARY KEY, workspace_id TEXT, "
+            "CREATE TABLE objective_evidence (evidence_id TEXT PRIMARY KEY, collection_id TEXT, "
             "objective_id TEXT, analysis_version INTEGER, payload JSONB)"
         )
         connection.exec_driver_sql(
-            "CREATE TABLE objective_findings (finding_id TEXT PRIMARY KEY, workspace_id TEXT, "
+            "CREATE TABLE objective_findings (finding_id TEXT PRIMARY KEY, collection_id TEXT, "
             "objective_id TEXT, analysis_version INTEGER, display_rank INTEGER, payload JSONB)"
         )
         connection.exec_driver_sql(
@@ -156,15 +156,15 @@ def test_source_tree_cutover_preserves_table_and_reference_provenance(
 ):
     with postgres_sync_engine.begin() as connection:
         connection.exec_driver_sql(
-            "CREATE TABLE workspaces (workspace_id VARCHAR(64) PRIMARY KEY)"
+            "CREATE TABLE collections (collection_id VARCHAR(64) PRIMARY KEY)"
         )
         connection.exec_driver_sql(
             "CREATE TABLE documents (document_id VARCHAR(64) PRIMARY KEY)"
         )
-        connection.exec_driver_sql("INSERT INTO workspaces VALUES ('workspace-1')")
+        connection.exec_driver_sql("INSERT INTO collections VALUES ('workspace-1')")
         connection.exec_driver_sql("INSERT INTO documents VALUES ('document-1')")
         definitions = {
-            "source_documents": "source_document_id TEXT, workspace_id TEXT, document_order INTEGER, title TEXT, text TEXT, creation_date TEXT, metadata_json JSONB",
+            "source_documents": "source_document_id TEXT, collection_id TEXT, document_order INTEGER, title TEXT, text TEXT, creation_date TEXT, metadata_json JSONB",
             "source_blocks": "source_document_id TEXT, block_id TEXT, block_type TEXT, text TEXT, block_order INTEGER, page INTEGER, heading_path TEXT, heading_level INTEGER",
             "source_tables": "source_document_id TEXT, table_id TEXT, table_order INTEGER, caption_text TEXT, caption_block_id TEXT, page INTEGER, heading_path TEXT, header_row_count INTEGER, column_headers JSONB, table_matrix JSONB, metadata_json JSONB",
             "source_reference_entries": "source_document_id TEXT, reference_id TEXT, raw_reference TEXT, reference_index TEXT, title TEXT, authors_text TEXT, year INTEGER, doi TEXT, source_block_id TEXT, page INTEGER, confidence FLOAT, metadata_json JSONB",
@@ -177,7 +177,7 @@ def test_source_tree_cutover_preserves_table_and_reference_provenance(
         rows = {
             "source_documents": dict(
                 source_document_id="document-1",
-                workspace_id="workspace-1",
+                collection_id="workspace-1",
                 document_order=3,
                 title="LPBF porosity",
                 text="Power and porosity [1].",

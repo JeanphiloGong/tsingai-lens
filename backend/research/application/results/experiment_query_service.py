@@ -25,6 +25,7 @@ class ExperimentAnalysisBundle:
     groups: tuple[ComparisonGroup, ...]
     findings: tuple[Finding, ...]
     revisions: tuple[StoredPaperExperimentRevision, ...]
+    review: dict[str, Any] | None = None
 
 
 from research.repositories.comparison_group_repository import ComparisonGroupRepo
@@ -32,7 +33,7 @@ from research.repositories.experiment_finding_repository import ExperimentFindin
 from research.repositories.objective_experiment_selection_repository import (
     ObjectiveExperimentSelectionRepo,
 )
-from research.repositories.objective_repository import ObjectiveRepo
+from research.repositories.objective_repository import ObjectiveAnalysis, ObjectiveRepo
 from research.repositories.paper_experiment_repository import PaperExperimentRepo
 
 
@@ -43,7 +44,7 @@ async def read_analysis_bundle(
 ) -> ExperimentAnalysisBundle:
     if analysis_version < 1:
         raise ValueError("analysis_version must be positive")
-    await _validate_analysis_snapshot(
+    analysis = await _validate_analysis_snapshot(
         workspace_id,
         objective_id,
         analysis_version,
@@ -81,7 +82,31 @@ async def read_analysis_bundle(
                 )
             revisions_by_identity[identity] = stored
 
+        review = None
+        if analysis.coverage:
+            review = dict(
+                projection_version="objective-evidence.v2",
+                status=analysis.status,
+                phase=analysis.phase,
+                disposition=analysis.disposition,
+                coverage=list(analysis.coverage),
+                gaps=list(analysis.gaps),
+                reasons=list(analysis.reasons),
+            )
+            for row in analysis.coverage:
+                for ref in row["experiments"]:
+                    identity = (ref["experiment_id"], ref["experiment_version"])
+                    stored = revisions_by_identity.get(
+                        identity
+                    ) or await PaperExperimentRepo.read_revision(db, *identity)
+                    if not stored or stored.revision.document_id != row["document_id"]:
+                        raise ResourceConflictException(
+                            "Inconsistent coverage",
+                            data={"code": "research_selection_reference_invalid"},
+                        )
+                    revisions_by_identity[identity] = stored
         return ExperimentAnalysisBundle(
+            review=review,
             selections=selections,
             groups=groups,
             findings=findings,
@@ -95,7 +120,7 @@ async def _validate_analysis_snapshot(
     workspace_id: str,
     objective_id: str,
     analysis_version: int,
-) -> None:
+) -> ObjectiveAnalysis:
     """Require a completed fixed analysis snapshot before reading its records."""
 
     analysis = await ObjectiveRepo.read_analysis(
@@ -119,6 +144,7 @@ async def _validate_analysis_snapshot(
                 "analysis_version": analysis_version,
             },
         )
+    return analysis
 
 
 async def export_analysis_json(
@@ -139,6 +165,7 @@ async def export_analysis_json(
         "objective_id": objective_id,
         "analysis_version": analysis_version,
         "projection_version": "paper-experiment-analysis.v1",
+        **(bundle.review or {}),
         **{
             "selections": [
                 {
@@ -216,11 +243,7 @@ async def export_analysis_json(
                                     else {}
                                 ),
                                 **(
-                                    {
-                                        "applies_to_outcomes": list(
-                                            attribute.applies_to_outcomes
-                                        )
-                                    }
+                                    {"applies_to_outcomes": list(attribute.applies_to_outcomes)}
                                     if attribute.applies_to_outcomes
                                     else {}
                                 ),
@@ -238,11 +261,7 @@ async def export_analysis_json(
                                     else {}
                                 ),
                                 **(
-                                    {
-                                        "applies_to_outcomes": list(
-                                            attribute.applies_to_outcomes
-                                        )
-                                    }
+                                    {"applies_to_outcomes": list(attribute.applies_to_outcomes)}
                                     if attribute.applies_to_outcomes
                                     else {}
                                 ),
@@ -260,11 +279,7 @@ async def export_analysis_json(
                                     else {}
                                 ),
                                 **(
-                                    {
-                                        "applies_to_outcomes": list(
-                                            attribute.applies_to_outcomes
-                                        )
-                                    }
+                                    {"applies_to_outcomes": list(attribute.applies_to_outcomes)}
                                     if attribute.applies_to_outcomes
                                     else {}
                                 ),
@@ -282,11 +297,7 @@ async def export_analysis_json(
                                     else {}
                                 ),
                                 **(
-                                    {
-                                        "applies_to_outcomes": list(
-                                            attribute.applies_to_outcomes
-                                        )
-                                    }
+                                    {"applies_to_outcomes": list(attribute.applies_to_outcomes)}
                                     if attribute.applies_to_outcomes
                                     else {}
                                 ),
@@ -302,9 +313,7 @@ async def export_analysis_json(
                     "parent_finding_id": item.parent_finding_id,
                     "created_by_user_id": item.created_by_user_id,
                     "created_by_tool_call_id": item.created_by_tool_call_id,
-                    "created_at": (
-                        item.created_at.isoformat() if item.created_at else None
-                    ),
+                    "created_at": (item.created_at.isoformat() if item.created_at else None),
                     **(
                         {"selection_ids": list(item.selection_ids)}
                         if item.selection_ids
@@ -345,11 +354,7 @@ async def export_analysis_json(
                                         else {}
                                     ),
                                     **(
-                                        {
-                                            "applies_to_outcomes": list(
-                                                item.applies_to_outcomes
-                                            )
-                                        }
+                                        {"applies_to_outcomes": list(item.applies_to_outcomes)}
                                         if item.applies_to_outcomes
                                         else {}
                                     ),
@@ -367,11 +372,7 @@ async def export_analysis_json(
                                         else {}
                                     ),
                                     **(
-                                        {
-                                            "applies_to_outcomes": list(
-                                                item.applies_to_outcomes
-                                            )
-                                        }
+                                        {"applies_to_outcomes": list(item.applies_to_outcomes)}
                                         if item.applies_to_outcomes
                                         else {}
                                     ),
@@ -389,11 +390,7 @@ async def export_analysis_json(
                                         else {}
                                     ),
                                     **(
-                                        {
-                                            "applies_to_outcomes": list(
-                                                item.applies_to_outcomes
-                                            )
-                                        }
+                                        {"applies_to_outcomes": list(item.applies_to_outcomes)}
                                         if item.applies_to_outcomes
                                         else {}
                                     ),
@@ -448,11 +445,7 @@ async def export_analysis_json(
                                         else {}
                                     ),
                                     **(
-                                        {
-                                            "applies_to_outcomes": list(
-                                                item.applies_to_outcomes
-                                            )
-                                        }
+                                        {"applies_to_outcomes": list(item.applies_to_outcomes)}
                                         if item.applies_to_outcomes
                                         else {}
                                     ),
@@ -540,12 +533,8 @@ async def export_analysis_json(
                             "baseline_variant_key": item.baseline_variant_key,
                             "target_variant_key": item.target_variant_key,
                             "outcome": item.outcome,
-                            "baseline_measurement_keys": list(
-                                item.baseline_measurement_keys
-                            ),
-                            "target_measurement_keys": list(
-                                item.target_measurement_keys
-                            ),
+                            "baseline_measurement_keys": list(item.baseline_measurement_keys),
+                            "target_measurement_keys": list(item.target_measurement_keys),
                             "changed_variables": [
                                 {
                                     "name": item.name,
@@ -566,11 +555,7 @@ async def export_analysis_json(
                                         else {}
                                     ),
                                     **(
-                                        {
-                                            "applies_to_outcomes": list(
-                                                item.applies_to_outcomes
-                                            )
-                                        }
+                                        {"applies_to_outcomes": list(item.applies_to_outcomes)}
                                         if item.applies_to_outcomes
                                         else {}
                                     ),
@@ -1059,6 +1044,28 @@ async def export_analysis_csv(
         "comparison_keys",
         "selection_comparison_keys",
     )
+    if bundle.review:
+        review = bundle.review
+        fieldnames += ("phase", "disposition", "reasons", "record_type", "record_json")
+        common = dict(
+            phase=review["phase"],
+            disposition=review["disposition"],
+            reasons=json.dumps(review["reasons"], ensure_ascii=False),
+        )
+        for row in rows:
+            row.update(common, record_type="measurement")
+        for kind, records in [("coverage", review["coverage"]), ("gap", review["gaps"])]:
+            for record in records:
+                rows.append(
+                    dict(
+                        common,
+                        workspace_id=workspace_id,
+                        objective_id=objective_id,
+                        analysis_version=str(analysis_version),
+                        record_type=kind,
+                        record_json=json.dumps(record, ensure_ascii=False),
+                    )
+                )
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
     writer.writerows(rows)

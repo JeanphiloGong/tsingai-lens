@@ -26,7 +26,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-
 OBJECTIVE_ANALYSIS_STATUSES = frozenset({"queued", "running", "succeeded", "failed"})
 OBJECTIVE_ANALYSIS_STATUS_TRANSITIONS = {
     "queued": frozenset({"running", "failed"}),
@@ -70,7 +69,10 @@ class ObjectiveAnalysis:
     created_by_tool_call_id: str | None = None
     abstention_reason: str | None = None
     abstention_note: str | None = None
-
+    disposition: str | None = None
+    reasons: tuple[str, ...] = ()
+    coverage: tuple[Mapping[str, Any], ...] = ()
+    gaps: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.workspace_id or not self.objective_id:
@@ -312,6 +314,10 @@ def _analysis_from_row(row: ObjectiveAnalysisORM) -> ObjectiveAnalysis:
         created_by_tool_call_id=payload.get("created_by_tool_call_id"),
         abstention_reason=payload.get("abstention_reason"),
         abstention_note=payload.get("abstention_note"),
+        disposition=payload.get("disposition"),
+        reasons=tuple(payload.get("reasons") or ()),
+        coverage=tuple(payload.get("coverage") or ()),
+        gaps=tuple(payload.get("gaps") or ()),
     )
 
 

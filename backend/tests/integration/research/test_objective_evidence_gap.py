@@ -77,14 +77,14 @@ async def study(postgres_session_factory, identity_subjects, monkeypatch):
         cookies={SESSION_COOKIE_NAME: session["session_id"]},
     ) as client:
 
-        async def stage(revision, *actions):
+        async def stage(revision, *actions, item_path=ITEM):
             script[:] = actions
             response = (
-                await client.post(ITEM + "/tasks", json={"expected_revision": revision})
+                await client.post(item_path + "/tasks", json={"expected_revision": revision})
             ).json()
             assert response["code"] == 200, response
             task_id = response["data"]["task_id"]
-            stream = await client.get(f"{ITEM}/tasks/{task_id}/events")
+            stream = await client.get(f"{item_path}/tasks/{task_id}/events")
             assert "event: message.completed" in stream.text, stream.text[-500:]
             async with factory() as db:
                 task = await db.get(AgentTaskORM, task_id)
@@ -322,6 +322,28 @@ async def test_abstain(study, complete, old):
             )
         ).all()
         assert links == [("objective_analysis", str(version))]
+    import csv, io, json
+
+    for path in (OBJ, OBJ.rsplit("/", 1)[0]):
+        meta = (await client.get(path)).json()["meta"]["objective_work_items"]["question"]
+        assert meta["analysis_version"] == version and meta["task_id"] is None
+    url = OBJ + "/experiment-analysis"
+    params = dict(analysis_version=version)
+    snapshot = (await client.get(url, params=params)).json()["data"]
+    assert snapshot["projection_version"] == "objective-evidence.v2"
+    assert snapshot["findings"] == snapshot["selections"] == []
+    assert snapshot["phase"] == "abstained" and snapshot["gaps"] == gaps
+    await source(factory, "另一版文稿")
+    assert (await client.get(url + "/export", params=params)).json()["data"] == snapshot
+    file = await client.get(url + "/export", params=dict(params, format="csv"))
+    records = list(csv.DictReader(io.StringIO(file.text)))
+    assert [r["record_type"] for r in records] == (
+        ["coverage", "gap"] if complete else ["coverage"]
+    )
+    assert json.loads(records[0]["record_json"]) == snapshot["coverage"][0]
+    if not complete:
+        assert snapshot["coverage"][0]["observations"][0]["source_refs"][0]["quote"] == TEXT
+    assert "checkpoint" not in snapshot and "selection_task_id" not in snapshot
 
 
 @pytest.mark.parametrize("case", ["missing", "mixed", "false_gap"])
@@ -366,6 +388,12 @@ async def test_review_accounts_for_every_in_scope_document(study, case):
         )
         return
     assert detail["status"] == "completed"
+    review = (await client.get(OBJ + "/experiment-analysis?analysis_version=1")).json()["data"]
+    assert {row["document_id"]: row["status"] for row in review["coverage"]} == {
+        "track": "excluded",
+        "paper": "incomplete",
+    }
+    assert review["disposition"] == "coverage_incomplete" and not review["gaps"]
 
 
 async def test_cannot_turn_missing_pages_into_a_gap(study):
@@ -751,6 +779,115 @@ async def test_revalidate(study, case):
                 "new": "research_selection_binding_incomplete",
             }[case]
         ), result
+
+
+async def test_published_comparison_survives_incomplete_followup(study):
+    import csv
+    import io
+    from workspace.application.graph.projection import node_id
+
+    client, factory, stage, calls, owner = study
+    await wall_question(factory)
+    await source(factory, WALL)
+    await stage(0, READ, wall_draft())
+    await stage(1, wall_selection())
+    await stage(2, wall_synthesis())
+    url = OBJ + "/experiment-analysis"
+    published = (await client.get(url, params={"analysis_version": 1})).json()["data"]
+    assert published["phase"] == "published"
+    (finding,) = published["findings"]
+    assert LIMIT in finding["limitations"]
+
+    # A later Work Item reviews a newly supplied abstract for the same question.
+    await seed_workspace(factory, "lab", user_id=owner, document_ids=("follow-up",))
+    quote = "摘要提及薄壁电流试验，未给出相比例。"
+    await source(factory, quote, document_id="follow-up")
+    async with factory.begin() as db:
+        db.add(
+            WorkItemORM(
+                work_item_id="follow-up",
+                workspace_id="lab",
+                kind="objective_research",
+                title="Review the new abstract",
+                objective_id="question",
+                current_stage="defining_scope",
+                status="active",
+                document_ids=["follow-up"],
+            )
+        )
+    path = "/api/v1/research-work-items/follow-up"
+    await stage(
+        0,
+        (READ[0], dict(READ[1], document_id="follow-up")),
+        (screen()[0], dict(screen()[1], document_id="follow-up")),
+        item_path=path,
+    )
+    name, proposal = selection()
+    proposal["coverage"][0].update(
+        document_id="follow-up",
+        observations=[
+            dict(source_label="S001", statement=quote, limitations=["未核对试样条件"])
+        ],
+    )
+    await stage(1, (name, proposal), item_path=path)
+    await stage(2, abstain(), item_path=path)
+    assert len(set(calls)) == 6
+    detail = (await client.get(OBJ)).json()
+    current = detail["meta"]["objective_work_items"]["question"]
+    assert (current["work_item_id"], current["analysis_version"]) == ("follow-up", 2)
+    assert detail["data"]["published_analysis_version"] == 1
+    review = (await client.get(url, params={"analysis_version": 2})).json()["data"]
+    assert review["disposition"] == "coverage_incomplete"
+    assert review["coverage"][0]["observations"][0]["statement"] == quote
+    assert review["findings"] == review["gaps"] == review["selections"] == []
+    assert (await client.get(url, params={"analysis_version": 1})).json()["data"] == published
+    for version, expected in [
+        (1, ["measurement", "measurement", "coverage"]),
+        (2, ["coverage"]),
+    ]:
+        file = await client.get(
+            url + "/export", params=dict(analysis_version=version, format="csv")
+        )
+        records = list(csv.DictReader(io.StringIO(file.text)))
+        assert {r["analysis_version"] for r in records} == {str(version)}
+        assert [r["record_type"] for r in records] == expected
+    graph = f"/api/v1/workspaces/lab/graph/nodes/{node_id('objective', 'question')}/neighbors"
+    page = (await client.get(graph, params={"direction": "out"})).json()["data"]
+    assert [n["id"] for n in page["nodes"] if n["kind"] == "finding"] == [
+        node_id("finding", finding["finding_id"])
+    ]
+
+
+async def test_single_measurement_can_abstain_without_fabricating_a_comparison(study):
+    client, factory, stage, _, _ = study
+    await wall_question(factory)
+    await source(factory, WALL)
+    await stage(0, READ, wall_draft())
+    name, proposal = wall_selection()
+    proposal["selections"][0].update(measurement_keys=["m0"], comparison_keys=[])
+    await stage(1, (name, proposal))
+    await stage(
+        2,
+        (
+            "propose_finding_synthesis",
+            dict(
+                syntheses=[
+                    dict(
+                        selection_keys=["selection-1"],
+                        statement="确认了一组读数，仍需对照。",
+                        synthesis_status="insufficient_confirmation",
+                        attribution_scope="descriptive_only",
+                        certainty=0.6,
+                        limitations=[LIMIT],
+                    )
+                ]
+            ),
+        ),
+    )
+    review = (await client.get(OBJ + "/experiment-analysis?analysis_version=1")).json()["data"]
+    assert review["disposition"] == "insufficient_confirmation"
+    assert len(review["selections"]) == 1
+    assert review["phase"] == "abstained" and review["findings"] == review["gaps"] == []
 
 
 async def test_stale_during_stream(study, monkeypatch):

@@ -396,21 +396,18 @@ those candidates, materializes every Objective and child Work Item, records the
 output revision links, and advances the parent Work Item. A candidate is never
 itself treated as scientific evidence.
 
-An Objective Work Item reconstructs one or more paper experiments incrementally.
-The model reads the Sources needed for the current experiment and submits a
-structured draft through the Research Agent capability. The runtime stores the
-draft in Operation results and checkpoints so a later Task can continue it.
-Research Service validates source labels, allocates the immutable
-`PaperExperiment` revision, and links the revision to the Work Item. The same
-experiment can be supplemented by a later Task without mutating a published
-revision.
+Each Objective Work Item accounts for every in-scope paper. Research validates the
+last successful draft for each paper against its frozen preparation and read
+receipts. It stores an immutable experiment revision when supported. A paper
+with only screening evidence keeps the reading record and its limitations.
+The [stage handoff rules](research-work-item/task-execution.md) govern acceptance.
 
-The target result chain is:
+The result chain includes both completed reviews and publishable comparisons.
 
 ```text
 Research Objective
-  -> PaperExperiment revision
-  -> ObjectiveExperimentSelection
+  -> PaperExperiment revision or screening record for each paper
+  -> coverage and zero or more ObjectiveExperimentSelections
   -> ComparisonGroup when cross-paper comparison is justified
   -> Finding or scientific abstention
   -> Follow-up Plan
@@ -424,14 +421,11 @@ fixed experiment revisions, selections, comparison groups, and Findings through:
 - `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis?analysis_version={n}`
 - `GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis/export?analysis_version={n}&format=json|csv`
 
-The Objective page first reads the Objective summary and takes its
-`published_analysis_version`. When that pointer is present, the page passes the
-same value as `analysis_version` to the experiment-analysis route. The pointer
-is written only when the active Finding analysis produces at least one published
-Finding. An analysis with insufficient confirmation records an abstention and
-leaves the previous published pointer unchanged. When no version is published,
-the page shows the Objective as awaiting analysis rather than reading the active
-working version as a user-visible result.
+The Objective page reads the completed Work Item's `analysis_version` and the
+Objective's `published_analysis_version` independently. The same version needs
+one read. An abstention remains accessible even when no publication exists.
+Only successful publication moves the published pointer. The active working
+version alone never authorizes a result read. See the [fixed result formats](research/objective-api.md).
 
 These read routes require a positive analysis version and never infer a later
 experiment revision. A partial experiment remains an auditable archive until a
@@ -444,12 +438,11 @@ certainty, limitations, Selection IDs, and ComparisonGroup IDs.
 
 ### Work Item Task Events
 
-`POST /research-work-items/{work_item_id}/tasks` creates or explicitly retries the Agent Task for the
-current stage after checking the Work Item revision. A retry supplies the exact
-`retry_task_id` from the current failed, cancelled, or Research-rejected stage
-attempt. The response returns the accepted `task_id`. The client opens the
-Task event stream to render committed assistant text and safe operation
-summaries while the Research Agent works. The
+`POST /research-work-items/{work_item_id}/tasks` checks `expected_revision` and
+runs one [Work Item action](research-work-item/api.md). An explicit retry names
+the attempt to replace in `retry_task_id`. Rechecking a rejected Selection uses
+`revalidate_task_id` and returns the original completed Task on acceptance.
+Only accepted or running Tasks need an event stream. The
 stream supports `task.snapshot`, `message.delta`, `operation.requested`,
 `operation.started`, `operation.completed`, `operation.failed`,
 `message.citation`, and `message.completed`. `sequence` orders events within a
@@ -458,13 +451,10 @@ a page starts from the snapshot and continues from the committed checkpoint.
 Opening the event stream runs the accepted Task and invokes the Research
 completion handler. The start route accepts `defining_scope`,
 `reconstructing_experiments`, `selecting_experiments`, and
-`synthesizing_findings`. A successful
-experiment handoff saves the PaperExperiment revisions and advances the Work
-Item to `selecting_experiments`. A successful Selection Task materializes the
-formal Selection revision and advances the Work Item to
-`synthesizing_findings` in the same transaction. A successful Finding Task
-materializes ComparisonGroup and Finding records and completes the Work Item.
-Selection, comparison and Finding reads use the fixed analysis graph.
+`synthesizing_findings`. Each accepted handoff commits its outputs and Work
+Item revision in one transaction. Reconstruction advances to selection. Selection
+records coverage even when no formal fact qualifies. Synthesis completes the
+Work Item with a fixed analysis link, including for scientific abstentions.
 
 ### Documents And Source Verification
 

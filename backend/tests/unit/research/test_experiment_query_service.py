@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from research.application.results import experiment_query_service
-from research.domain.finding import Finding
 from research.domain.objective_experiment_selection import ObjectiveExperimentSelection
 from research.domain.paper_experiment import (
     ExperimentalVariant,
@@ -149,7 +148,7 @@ async def test_query_service_exports_fixed_revision_data(export_kind: str) -> No
     experiment_query_service.ComparisonGroupRepo = _Groups()
     experiment_query_service.ExperimentFindingRepo = _Findings()
     experiment_query_service.ObjectiveRepo = _ObjectiveAnalyses(
-        SimpleNamespace(status="succeeded")
+        SimpleNamespace(status="succeeded", coverage=())
     )
     service = experiment_query_service
 
@@ -157,6 +156,8 @@ async def test_query_service_exports_fixed_revision_data(export_kind: str) -> No
         payload = await service.export_analysis_json(
             "workspace-1", "objective-1", 1, user_id="user-1"
         )
+        assert payload["projection_version"] == "paper-experiment-analysis.v1"
+        assert "coverage" not in payload
         assert payload["experiments"][0]["experiment_version"] == 1
         assert payload["selections"][0]["measurement_keys"] == [
             "a-elongation",
@@ -167,6 +168,7 @@ async def test_query_service_exports_fixed_revision_data(export_kind: str) -> No
             "workspace-1", "objective-1", 1, user_id="user-1"
         )
         header = payload.splitlines()[0]
+        assert "record_type" not in header
         assert "measurement_key" in header
         assert "variant_intervention_attributes" in header
         assert "test_parameters" in header

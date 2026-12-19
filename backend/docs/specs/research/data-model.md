@@ -58,13 +58,23 @@ One row represents one versioned analysis of one Objective.
 | Column | Type | Nullable | Meaning |
 | --- | --- | --- | --- |
 | `workspace_id`, `objective_id`, `analysis_version` | composite key | no | Objective analysis identity |
-| `status` | varchar(16) | no | Queued, running, succeeded, abstained, or failed analysis state |
+| `status` | varchar(16) | no | `queued`, `running`, `succeeded` or `failed` |
 | `payload` | JSON/JSONB | no | Fixed Document inputs, preparation fingerprints, progress, contributions, and errors |
 | `created_at`, `updated_at` | timestamptz | no | Version timestamps |
 
 A composite foreign key ensures that the analysis belongs to the same Workspace and Objective.
 ObjectiveAnalysis records the scientific analysis version. Agent Tasks record
 runtime execution and recovery under the owning Work Item.
+
+`research-work-item.v2` stores the Objective snapshot, prepared document
+inputs and source versions in the existing JSONB payload. Selection acceptance
+freezes `selection_task_id`, `selection_revision`, `revision_ids`,
+`selection_ids` and coverage with its observations. An explicit empty
+`selection_ids` is valid with that receipt. Synthesis stores `finding_task_id`,
+`disposition`, `reasons` and `gaps`. A completed abstention uses `succeeded`
+with `phase=abstained` and a paired `abstention_reason` and `abstention_note`.
+Only `phase=published` moves `published_analysis_version`. Historical results
+remain fixed. See the [result projection](objective-api.md).
 
 ## Research relationships
 

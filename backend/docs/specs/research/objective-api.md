@@ -3,7 +3,7 @@
 Status: Research module contract. The route implementation is under
 `backend/research/controllers/objective_routes.py`. The Objective list now returns the
 summary projection below, while the dedicated detail route returns the complete public Objective.
-Published experiment results have a separate fixed-version endpoint.
+Fixed experiment results have a separate versioned endpoint.
 
 ## Conventions
 
@@ -65,6 +65,7 @@ arguments, or raw model messages.
 | `task_id` | string or null | Latest Task for the current stage |
 | `task_status` | string or null | Latest current-stage Task state |
 | `error_code` | string or null | Safe technical error code from the Task checkpoint |
+| `analysis_version` | integer or null | Unique succeeded analysis linked to this completed Work Item and Objective, including an abstention |
 
 A missing map entry means the Objective has no unique linked Work Item. The
 browser leaves that Objective read-only. It never treats `objective_id` as a
@@ -108,17 +109,41 @@ snapshot and `analysis_snapshot_not_completed` for an unfinished version.
 The caller needs access to the Workspace. Experiment reconstruction starts from
 the [Work Item Task API](../research-work-item/api.md).
 
-### Reading the published experiment analysis
+### Reading the completed review and the published findings
 
-The Objective page uses the `published_analysis_version` returned by the list
-or detail response as its read cursor. It then requests
-`experiment-analysis?analysis_version={published_analysis_version}`. The
-published pointer is advanced transactionally with a successful Finding Task
-after the Finding and Work Item output revisions are saved. A scientific
-abstention records the unresolved comparison and keeps the previous published
-version. If the pointer is null, there is no user-visible experiment analysis
-version yet, so the page waits for a completed analysis instead of reading the
-active working snapshot.
+Read `meta.objective_work_items[objective_id].analysis_version` for the completed
+round and `published_analysis_version` for the published result. They can differ.
+Use a single request if they match. Either pointer may be null. Never substitute
+`active_analysis_version` or the Work Item revision. Only publication advances
+the published pointer, which also controls the Workspace Graph.
+
+Both JSON routes return the requested `workspace_id`, `objective_id` and
+`analysis_version`, with `experiments`, `selections`, `comparison_groups` and
+`findings`. Historical `paper-experiment-analysis.v1` snapshots retain their
+original shape. `objective-evidence.v2` adds `status=succeeded`, `phase`,
+`disposition`, `reasons`, `coverage` and `gaps`.
+
+| Disposition | Phase | Evidence |
+| --- | --- | --- |
+| `coverage_incomplete` | `abstained` | Zero selections and at least one incomplete paper. No gaps. |
+| `insufficient_evidence` | `abstained` | Zero selections after complete review. At least one gap grounded in excluded papers. |
+| `insufficient_confirmation` | `abstained` | Formal selections exist but synthesis yields no Finding. |
+| `conclusion` | `published` | At least one supported Finding. |
+
+Each coverage entry has `document_id`, `status`, `reason`, nullable
+`screening_note`, fixed `experiments` references, `source_refs` and `observations`.
+An observation retains its statement, limitations, result kind and references.
+Each referenced passage preserves the document, `source_fingerprint`,
+`source_kind`, `source_ref`, `source_digest` and `quote` from that review.
+The browser checks the current preparation before linking to the reader.
+A gap carries a server-assigned `gap_id`, `document_ids`, `missing_evidence`,
+`why_it_matters` and `resolution_criteria`.
+
+CSV keeps the original measurement columns. Reviewed versions add `phase`,
+`disposition`, `reasons`, `record_type` and `record_json`. Each `measurement`
+row represents a selected measurement. Each `coverage` or `gap` row contains
+the corresponding JSON record, including observations within coverage.
+Exports read the same fixed snapshot as the detail endpoint.
 
 
 ## Objective Evidence hard cut

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import case, cast, func, select
+from sqlalchemy import String, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from exceptions import (
@@ -15,7 +15,10 @@ from exceptions import (
     ResourceNotFoundException,
 )
 from research.discovery.domain.objective import ObjectiveFactSet
-from infra.persistence.postgres.models.objective import ObjectiveResearchORM
+from infra.persistence.postgres.models.objective import (
+    ObjectiveAnalysisORM,
+    ObjectiveResearchORM,
+)
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.conversation import ConversationORM, MessageORM
 from infra.persistence import database
@@ -70,6 +73,7 @@ class ObjectiveWorkItem:
     task_id: str | None
     task_status: str | None
     error_code: str | None
+    analysis_version: int | None = None
 
 
 OBJECTIVE_STAGE_ACTIONS = {
@@ -185,8 +189,30 @@ class WorkItemRepository:
             return {}
         item = WorkItemORM
         task = AgentTaskORM
+        link = ResearchWorkItemRevisionORM
+        analysis = ObjectiveAnalysisORM
+        completed_version = (
+            select(case((func.count() == 1, func.max(analysis.analysis_version)), else_=None))
+            .select_from(link)
+            .join(analysis, cast(analysis.analysis_version, String) == link.revision_id)
+            .where(
+                link.work_item_id == item.work_item_id,
+                link.stage == "synthesizing_findings",
+                link.revision_kind == "objective_analysis",
+                link.role == "output",
+                analysis.workspace_id == item.workspace_id,
+                analysis.objective_id == item.objective_id,
+                analysis.payload["work_item_id"].as_string() == item.work_item_id,
+                analysis.status == "succeeded",
+                item.status == "completed",
+                item.current_stage == "completed",
+            )
+            .correlate(item)
+            .scalar_subquery()
+        )
         statement = (
             select(
+                completed_version.label("analysis_version"),
                 item.objective_id,
                 item.work_item_id,
                 item.status,
@@ -202,8 +228,7 @@ class WorkItemRepository:
             .join_from(item, WorkspaceORM)
             .outerjoin(
                 task,
-                (task.task_id == _stage_task_id())
-                & (task.work_item_id == item.work_item_id),
+                (task.task_id == _stage_task_id()) & (task.work_item_id == item.work_item_id),
             )
             .where(
                 WorkspaceORM.owner_user_id == user_id,

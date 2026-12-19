@@ -9,6 +9,7 @@ from sqlalchemy import (
     JSON,
     DateTime,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     Text,
@@ -73,6 +74,40 @@ class ObjectiveAnalysisORM(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(_JSON_DOCUMENT, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ObjectiveLegacyArchiveORM(Base):
+    """Immutable JSON copy of records affected by Objective retirement."""
+
+    __tablename__ = "objective_legacy_archive"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "objective_id",
+            "record_kind",
+            "record_key",
+            name="uq_objective_legacy_archive_record",
+        ),
+        Index("ix_objective_legacy_archive_objective", "workspace_id", "objective_id"),
+        ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.workspace_id"],
+            name="fk_objective_legacy_archive_workspace", ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    objective_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_table: Mapped[str] = mapped_column(String(128), nullable=False)
+    record_kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    record_payload: Mapped[dict[str, Any]] = mapped_column(
+        _JSON_DOCUMENT, nullable=False
+    )
+    payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    archive_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    source_migration_revision: Mapped[str] = mapped_column(String(32), nullable=False)
+    archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ObjectiveExperimentSelectionORM(Base):

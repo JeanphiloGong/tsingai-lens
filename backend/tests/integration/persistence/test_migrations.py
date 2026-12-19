@@ -35,6 +35,7 @@ IDENTITY_REVISION = "20261104_0099"
 PRE_IDENTITY_REVISION = "20261102_0098"
 POSTGRES_IDENTIFIER_LIMIT = 63
 AFTER_IDENTITY_TABLES = {
+    "objective_legacy_archive",
     "research_work_items",
     "research_work_item_tasks",
     "research_work_item_revisions",

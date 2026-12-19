@@ -35,6 +35,7 @@ from infra.persistence.postgres.models.finding import (
     FindingSelectionORM,
 )
 from infra.persistence.postgres.models.objective import (
+    ObjectiveLegacyArchiveORM,
     ObjectiveAnalysisORM,
     ObjectiveResearchORM,
     ObjectiveExperimentSelectionORM,
@@ -83,6 +84,7 @@ __all__ = [
     "ExperimentMeasurementResultORM",
     "ExperimentTestConditionORM",
     "ExperimentalVariantORM",
+    "ObjectiveLegacyArchiveORM",
     "ObjectiveAnalysisORM",
     "ObjectiveExperimentSelectionORM",
     "ObjectiveResearchORM",

@@ -76,6 +76,23 @@ with `phase=abstained` and a paired `abstention_reason` and `abstention_note`.
 Only `phase=published` moves `published_analysis_version`. Historical results
 remain fixed. See the [result projection](objective-api.md).
 
+## `objective_legacy_archive`
+
+Revision `20261207_0117` snapshots the rows for Objectives, analyses, old
+checkpoints, Finding curation and Feedback, plans, Objective Work Items and
+retired evidence revisions before rewriting any of them. `id` is the primary
+key. `(workspace_id, objective_id, record_kind, record_key)` identifies a
+single source row. `source_table`, `source_migration_revision`,
+`archive_reason` and `archived_at` identify the capture. `record_payload`
+contains the original full row with UTC timestamps. `payload_digest` covers
+sorted compact UTF-8 JSON using SHA-256. A conflicting identity aborts the
+transaction. An archive fallback rechecks the digest and nested identities.
+
+The archive has a Workspace foreign key with cascading deletion. It survives
+candidate replacement. Administrators retain the independent, access-controlled
+pre-cutover dump for complete recovery. A database that already passed an
+older destructive `0117` needs that dump to recover the missing records.
+
 ## Research relationships
 
 - `objective_experiment_selection` binds an Objective analysis version to a PaperExperiment

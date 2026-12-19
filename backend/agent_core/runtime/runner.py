@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from uuid import uuid4
 
 from pydantic import ValidationError
 
+from agent_core.context.derived import (
+    normalize_execution_plan,
+    parse_execution_plan_version,
+    select_execution_plan,
+)
 from agent_core.tools.registry import CapabilityRegistry, ToolExecutionContext
 from agent_core.domain.models import (
     AgentTask,
@@ -29,6 +34,7 @@ class RunnerState:
     steps: tuple[TaskStep, ...]
     messages: tuple[dict[str, object], ...]
     transcript: tuple[AgentTaskMessage, ...] = ()
+    execution_plan: Mapping[str, object] | None = None
 
 
 Checkpoint = Callable[[RunnerState], Awaitable[None]]
@@ -67,6 +73,8 @@ class DurableRunner:
                 pending = replace(pending, status="running")
                 state = await self._save(state, operation=pending)
                 result = await self._execute(pending, state.task, user_id, workspace_id)
+                if pending.name == "update_execution_plan":
+                    result = self._validate_execution_plan_result(state, result)
                 result_operation = replace(
                     pending,
                     status="failed" if result.status is ToolResultStatus.FAILED else "succeeded",
@@ -222,6 +230,56 @@ class DurableRunner:
                     return state
 
     @staticmethod
+    def _validate_execution_plan_result(
+        state: RunnerState, result: ChatToolResult
+    ) -> ChatToolResult:
+        if result.status is not ToolResultStatus.SUCCEEDED:
+            return result
+        data = result.data
+        outer_version = (
+            parse_execution_plan_version(data.get("plan_version"))
+            if isinstance(data, Mapping)
+            else None
+        )
+        plan = data.get("plan") if isinstance(data, Mapping) else None
+        inner_version = (
+            parse_execution_plan_version(plan.get("plan_version", outer_version))
+            if isinstance(plan, Mapping)
+            else None
+        )
+        normalized = (
+            normalize_execution_plan(plan, fallback_version=outer_version)
+            if outer_version is not None
+            and inner_version == outer_version
+            and isinstance(plan, Mapping)
+            else None
+        )
+        if normalized is None:
+            return ChatToolResult(
+                tool_call_id=result.tool_call_id,
+                status=ToolResultStatus.FAILED,
+                error_code="invalid_execution_plan",
+                error_message="The execution plan did not satisfy the public plan contract.",
+            )
+        previous = select_execution_plan(state.operations, state.execution_plan)
+        if previous is not None:
+            if normalized["plan_id"] != previous["plan_id"]:
+                return ChatToolResult(
+                    tool_call_id=result.tool_call_id,
+                    status=ToolResultStatus.FAILED,
+                    error_code="execution_plan_identity_changed",
+                    error_message="The execution plan ID must remain stable during a Task.",
+                )
+            if normalized["plan_version"] <= previous["plan_version"]:
+                return ChatToolResult(
+                    tool_call_id=result.tool_call_id,
+                    status=ToolResultStatus.FAILED,
+                    error_code="execution_plan_version_not_increasing",
+                    error_message="The execution plan version must increase during a Task.",
+                )
+        return result
+
+    @staticmethod
     def _next_transcript_sequence(state: RunnerState, *, extra: int = 0) -> int:
         return max((item.sequence for item in state.transcript), default=0) + 1 + extra
 
@@ -250,12 +308,14 @@ class DurableRunner:
         if transcript is not None:
             additions = transcript if isinstance(transcript, tuple) else (transcript,)
             transcript_entries += additions
+        execution_plan = select_execution_plan(operations, state.execution_plan)
         next_state = replace(
             state,
             task=task,
             operations=operations,
             messages=state.messages + (message,) if message is not None else state.messages,
             transcript=transcript_entries,
+            execution_plan=execution_plan,
         )
         await self.checkpoint(next_state)
         return next_state

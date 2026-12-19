@@ -350,6 +350,7 @@ class AgentTaskExecution:
                     for item in checkpoint.get("transcript", [])
                     if isinstance(item, dict)
                 ),
+                execution_plan=context_state.execution_plan,
             )
             expected_revision = state.task.checkpoint_revision
             previous_state = state
@@ -429,7 +430,7 @@ class AgentTaskExecution:
                 })
 
             async def save(next_state: RunnerState) -> None:
-                nonlocal expected_revision, previous_state
+                nonlocal expected_revision, previous_state, context_state
                 previous_operations = {
                     item.operation_id: item for item in previous_state.operations
                 }
@@ -488,6 +489,11 @@ class AgentTaskExecution:
                 )
                 transcript = tuple(previous_state.transcript) + new_entries
                 normalized_state = replace(next_state, transcript=transcript)
+                context_state = context_state.with_plan(
+                    dict(next_state.execution_plan)
+                    if next_state.execution_plan is not None
+                    else None
+                )
                 await self.repository.write_checkpoint_bundle(
                     task_id=task_id,
                     expected_revision=expected_revision,

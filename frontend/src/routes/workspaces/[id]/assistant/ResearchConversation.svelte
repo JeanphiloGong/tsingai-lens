@@ -994,6 +994,20 @@
 				if (event.sequence <= lastSequence) return;
 				lastSequence = event.sequence;
 			}
+			if (event.event === 'task.snapshot') {
+				if (
+					event.execution_plan !== undefined &&
+					(event.status === 'running' || event.status === 'accepted')
+				) {
+					progress = {
+						...(progress ?? { phase: event.status ?? 'running' }),
+						phase: event.status ?? progress?.phase ?? 'running',
+						execution_plan: event.execution_plan
+					};
+					progressHistory = appendChatProgress(progressHistory, progress);
+				}
+				return;
+			}
 			if (event.event === 'transcript.appended' && event.entry) {
 				const entry = event.entry as TaskTranscriptEntry;
 				acceptTranscriptEntries(taskId, [entry]);

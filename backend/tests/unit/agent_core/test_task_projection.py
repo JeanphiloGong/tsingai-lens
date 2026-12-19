@@ -3,7 +3,7 @@ from dataclasses import asdict
 import pytest
 from pydantic import ValidationError
 
-from agent_core.context.derived import parse_execution_plan_version
+from agent_core.context.derived import parse_execution_plan_version, select_execution_plan
 from agent_core.domain.models import Operation
 from agent_core.repositories.agent_task_repository import _execution_plan
 from conversation.agent.controllers.schemas import TaskExecutionPlan
@@ -95,6 +95,12 @@ def test_execution_plan_projection_omits_malformed_plans() -> None:
             "plan_id": "plan-1",
             "plan_version": 1,
             "status": "completed",
+            "steps": [{"step_id": "read", "action": "Read", "status": "running"}],
+        },
+        {
+            "plan_id": "plan-1",
+            "plan_version": 1,
+            "status": "completed",
             "steps": [
                 {"step_id": "read", "action": "Read", "status": "completed"},
                 {"step_id": "read", "action": "Read again", "status": "completed"},
@@ -149,10 +155,44 @@ def test_execution_plan_projection_falls_back_to_context_when_operations_are_inv
     assert _execution_plan(_checkpoint(context, (invalid,))) == context
 
 
+def test_select_execution_plan_applies_candidate_and_context_rules() -> None:
+    version_one = _operation("op-1", _plan("plan-1", 1), version=1)
+    version_two = _operation("op-2", _plan("plan-1", 2), version="2")
+    same_version_context = _plan("context-plan", 2)
+
+    assert select_execution_plan((version_one, version_two), same_version_context) == _plan(
+        "plan-1", 2
+    )
+    assert select_execution_plan((version_one,), {"plan_id": "broken"}) == _plan(
+        "plan-1", 1
+    )
+    assert select_execution_plan(
+        (
+            _operation("op-mismatch", _plan("plan-1", 2), version=3),
+            _operation("op-missing", {**_plan("plan-1", 3), "plan_version": None}, version=3),
+            _operation("", _plan("plan-1", 4), version=4),
+            _operation("op-failed", _plan("plan-1", 5), version=5, status="failed"),
+        )
+    ) is None
+
+
 def test_execution_plan_projection_rejects_invalid_version_encodings() -> None:
     assert all(
         parse_execution_plan_version(value) is None
-        for value in (None, True, False, 0, -1, "", "-1", "1.0", "1e3", "１２", "١", "9" * 100)
+        for value in (
+            None,
+            True,
+            False,
+            0,
+            -1,
+            "",
+            "-1",
+            "1.0",
+            "1e3",
+            "１２",
+            "١",
+            "9" * 100,
+        )
     )
     assert parse_execution_plan_version(" 2 ") == 2
     assert parse_execution_plan_version("0003") == 3

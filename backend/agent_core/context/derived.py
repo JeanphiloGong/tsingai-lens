@@ -130,7 +130,10 @@ def execution_plan_candidates(
             continue
         if parse_execution_plan_version(plan.get("plan_version", version)) != version:
             continue
-        candidates.append((version, operation.operation_id, dict(plan)))
+        operation_id = operation.operation_id
+        if not isinstance(operation_id, str) or not operation_id:
+            continue
+        candidates.append((version, operation_id, dict(plan)))
     return tuple(sorted(candidates, key=lambda item: (item[0], item[1]), reverse=True))
 
 

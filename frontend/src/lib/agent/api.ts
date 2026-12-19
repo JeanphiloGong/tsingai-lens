@@ -98,6 +98,7 @@ export type TaskExecutionEvent = {
 	text?: string;
 	checkpoint_revision?: number;
 	status?: string;
+	execution_plan?: ChatExecutionPlan | null;
 	[key: string]: unknown;
 };
 
@@ -207,7 +208,7 @@ export type ChatExecutionPlanStep = {
 export type ChatExecutionPlan = {
 	plan_id: string;
 	plan_version: number;
-	request?: string;
+	request?: string | null;
 	status:
 		| 'in_progress'
 		| 'completed'
@@ -217,10 +218,9 @@ export type ChatExecutionPlan = {
 		| 'permission_denied'
 		| 'stalled'
 		| 'technical_failure'
-		| 'resource_limited'
-		| string;
-	model_status?: string;
-	explanation?: string;
+		| 'resource_limited';
+	model_status?: string | null;
+	explanation?: string | null;
 	blocking_reason?: string | null;
 	steps: ChatExecutionPlanStep[];
 };

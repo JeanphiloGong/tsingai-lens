@@ -73,7 +73,7 @@ class UpdateExecutionPlanCapability:
     ) -> ChatToolResult:
         plan = arguments.model_dump(exclude_none=True)
         return ChatToolResult(
-            tool_call_id=context.tool_call_id,
+            tool_call_id=context.tool_call_id or context.operation_id,
             status=ToolResultStatus.SUCCEEDED,
             data={"plan_version": arguments.plan_version, "plan": plan},
         )

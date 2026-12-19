@@ -319,7 +319,9 @@ against complete Source reads, and the response exposes the resulting UTF-16
 `items` are ordered from the root Message to the current tip. Reading a Message
 as Task context preserves its existing ownership. The client uses `can_rate` to
 show the rating controls. An eligible Message has `my_feedback: null` until the
-authenticated user rates it. Ineligible Messages, including Fork copies, return
+authenticated user rates it. A preserved pre-Task answer can return the owner's
+saved `my_feedback` with `can_rate: false` when the response digest matches.
+Show that rating read-only. Fork copies and other ineligible Messages return
 `can_rate: false` and `my_feedback: null`. The API omits citations whose Document
 is no longer in the Conversation's Workspace. The frontend chooses the visible
 link label from the returned Source metadata. [Feedback API](feedback-api.md)

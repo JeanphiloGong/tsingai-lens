@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Any, Literal, cast
 from uuid import uuid4
 
@@ -495,7 +496,8 @@ class ConversationRepository:
                     MessageFeedbackORM.conversation_id == selection.c.conversation_id,
                     MessageFeedbackORM.message_id == MessageORM.message_id,
                     MessageFeedbackORM.user_id == user_id,
-                    CAN_RATE_MESSAGE,
+                    MessageORM.role == "assistant",
+                    MessageORM.copied_from_message_id.is_(None),
                 ),
             )
         )
@@ -544,6 +546,13 @@ class ConversationRepository:
                     if citation["document_id"] in visible_citation_document_ids
                 ),
             )
+            # A saved pre-Task rating remains readable without granting new
+            # write access. Never attach it to a different response or a copy.
+            if feedback is not None and not can_rate and (
+                row.produced_by_task_id is not None or not row.content
+                or feedback.response_digest != sha256(row.content.encode()).hexdigest()
+            ):
+                feedback = None
             items[message.message_id] = ConversationMessageView(
                 message=message,
                 created_at=row.created_at,

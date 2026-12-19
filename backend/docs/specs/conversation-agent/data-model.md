@@ -136,8 +136,10 @@ Constraints:
 - `user_id` comes from the authentication context and is not submitted by the client.
 - A Message with assistant content is eligible when its completed producing Task
   in the same Conversation points to it through `final_message_id`. The messages
-  endpoint derives `items[].can_rate` from this relationship and returns
-  `items[].my_feedback` only for eligible Messages.
+  endpoint derives `items[].can_rate` from this relationship. An original
+  assistant Message without a Task may also expose an existing, digest-matched
+  `items[].my_feedback` to its owner in read-only form. This grants no right to
+  create, replace or delete a rating. Fork copies never inherit a rating.
 - Deleting feedback deletes only the feedback row, not the assistant Message.
 
 ## 6. `agent_tasks`

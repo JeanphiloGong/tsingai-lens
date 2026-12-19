@@ -12,7 +12,10 @@ user's rating in `items[].my_feedback`. [Conversation API](conversation-api.md#2
 The target must be a visible assistant Message with content. Its producing Task
 must be completed, belong to the same Conversation, and reference that Message
 as its `final_message_id`. Migration restores historical Task ownership when the
-old records establish it and reports unresolved ownership.
+old records establish it and reports unresolved ownership. An existing rating on
+an original pre-Task answer stays readable when the caller owns it and the
+response digest matches. `can_rate` remains false for that answer. Both PUT
+and DELETE reject attempts to modify it.
 
 Fork copies return `can_rate: false` and `my_feedback: null`. The original rating
 stays with the source answer. A completed Task in the new Conversation can produce

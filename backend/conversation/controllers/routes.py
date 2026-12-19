@@ -32,7 +32,7 @@ from conversation.repositories.conversation_repository import (
     ConversationPathConflict,
     ConversationWriteConflict,
 )
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from http_api.response import ApiResponse
 
@@ -73,7 +73,7 @@ async def conversation_error_handler(
         meta = {"error_code": exc.code}
     return JSONResponse(
         status_code=status,
-        content={"code": status, "message": str(exc), "data": {"code": exc.code}, "meta": meta},
+        content={"code": status, "message": str(exc), "data": {"code": meta["error_code"]}, "meta": meta},
     )
 
 

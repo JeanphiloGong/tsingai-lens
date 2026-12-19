@@ -227,6 +227,43 @@ async def test_unverified_review(study, mistake):
         assert "coverage" not in row.payload and "selection_task_id" not in row.payload
 
 
+@pytest.mark.parametrize("origin", ["block_id", "screening_label", "paraphrase", "measurement"])
+async def test_incomplete_experiment_observation_uses_its_measurement(study, origin):
+    client, factory, stage, _, _ = study
+    await source(factory)
+    measurement = dict(
+        measurement_key="stress", outcome="残余应力", result_text=OBS[0],
+        result_kind="simulated", source_labels=["S001"],
+    )
+    experiment = dict(
+        label="模拟", scope_description="摘要", source_labels=["S001"],
+        measurements=[measurement],
+    )
+    await stage(0, READ, ("propose_paper_experiment_draft", dict(
+        document_id="paper", experiments=[experiment],
+    )))
+    note = dict(statement=OBS[0], limitations=["仅有摘要"])
+    if origin in ("block_id", "screening_label"):
+        note["source_label"] = "abstract" if origin == "block_id" else "S001"
+    else:
+        note.update(experiment_key="experiment-1", measurement_key="stress")
+        if origin == "paraphrase":
+            note["statement"] += "。"
+    coverage = [dict(document_id="paper", status="incomplete", reason="缺页", observations=[note])]
+    await stage(1, ("propose_objective_selection", dict(coverage=coverage, selections=[])))
+    item = (await client.get(ITEM)).json()["data"]
+    async with factory() as db:
+        analysis = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        if origin != "measurement":
+            assert item["revision"] == 1 and item["blocked_reason"] == "research_selection_reference_invalid"
+            assert "coverage" not in analysis.payload
+            return
+        assert item["revision"] == 2 and analysis.payload["selection_ids"] == []
+        saved, = analysis.payload["coverage"][0]["observations"]
+        assert saved["binding_status"] == "uncertain" and saved["result_kind"] == "simulated"
+        assert saved["statement"] == OBS[0] and saved["source_refs"][0]["source_ref"] == "abstract"
+
+
 def abstain(complete=False):
     return (
         "propose_finding_synthesis",

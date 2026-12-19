@@ -21,8 +21,9 @@ class ProposeObjectiveSelectionCapability:
             name="propose_objective_selection",
             description=(
                 "Submit coverage for each document, including the reason, and zero or more "
-                "selections. Quote an exact passage for each screening observation or "
-                "cite a measurement with its experiment key. Preserve limitations. "
+                "selections. For a document with screening=null, cite each observation "
+                "by experiment_key and measurement_key and copy its exact result_text. "
+                "Only screening.sources keys can supply source_label for excerpt observations. "
                 "Use only response-local "
                 "experiment, measurement and comparison keys. Explain why each "
                 "selection answers the Objective and record missing context or "

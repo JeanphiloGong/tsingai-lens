@@ -60,9 +60,16 @@ class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     statement: Note
     limitations: list[Note] = Field(min_length=1, max_length=20)
-    source_label: LocalKey | None = None
-    experiment_key: LocalKey | None = None
-    measurement_key: LocalKey | None = None
+    source_label: LocalKey | None = Field(
+        default=None,
+        description="A key from this document's screening.sources, such as S002. Omit when screening is null.",
+    )
+    experiment_key: LocalKey | None = Field(
+        default=None, description="When screening is null, use the matching experiment's local key."
+    )
+    measurement_key: LocalKey | None = Field(
+        default=None, description="Pair with experiment_key and copy this measurement's result_text into statement."
+    )
 
     @model_validator(mode="after")
     def one_origin(self):

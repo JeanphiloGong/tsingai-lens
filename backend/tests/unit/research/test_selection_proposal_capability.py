@@ -43,6 +43,15 @@ def _context() -> ToolExecutionContext:
     )
 
 
+def test_observation_schema_distinguishes_screening_labels_from_measurement_keys():
+    tool = objective_selection.ProposeObjectiveSelectionCapability().spec.model_schema()
+    fields = tool["function"]["parameters"]["$defs"]["Observation"]["properties"]
+    assert "screening.sources" in fields["source_label"]["description"]
+    assert "screening is null" in fields["experiment_key"]["description"]
+    assert "experiment_key" in fields["measurement_key"]["description"]
+    assert "result_text" in fields["measurement_key"]["description"]
+
+
 def test_selection_arguments_normalize_local_reference_order() -> None:
     arguments = SelectionProposalArguments.model_validate(_payload())
 

@@ -243,10 +243,17 @@ async def _selection_task_state(
         ],
         "experiments": model_experiments,
         "instructions": (
-            "Use only the experiment_key, measurement_key and comparison_key values "
-            "shown in this state. Review each document exactly once. Select only directly "
-            "bound measurements. Keep simulated, partial and uncertain facts as limited observations. "
-            "An incomplete review cannot justify exclusion."
+            "Review each document once. Match experiments by document_id. Select only "
+            "directly bound measurements. Keep simulated, partial and uncertain results "
+            "as limited observations. An incomplete review cannot justify exclusion. "
+            "For each coverage observation choose the origin from that document's screening field. "
+            "1. If screening is null, use experiment_key and measurement_key together. "
+            "Copy that measurement's result_text verbatim into statement, even for an "
+            "incomplete paper. Keep each relevant result_text separate. Omit source_label. "
+            "2. If screening is an object, use a key from screening.sources as source_label "
+            "and copy an exact excerpt of its quote into statement. "
+            "A source_ref such as a block ID is never a source_label. "
+            "Include limitations with each observation. Use observations=[] if none qualify."
         ),
     }
     return state, model_state
@@ -603,8 +610,8 @@ class ResearchTaskExecution:
                     "Use the local keys in the supplied state. Explain any evidence gaps "
                     "and limitations. Always call propose_objective_selection with coverage "
                     "for every document and selections (empty when nothing qualifies). "
-                    "Keep missing pages incomplete. For screening observations use exact "
-                    "excerpts and source_label. For measurements copy result_text.\n\n"
+                    "Keep missing pages incomplete. Follow the observation instructions "
+                    "in the supplied state for each document.\n\n"
                     + json.dumps(model_state, ensure_ascii=False)
                 )
             elif action == "synthesize_findings":

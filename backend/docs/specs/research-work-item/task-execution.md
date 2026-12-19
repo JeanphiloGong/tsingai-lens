@@ -63,9 +63,12 @@ scope and source receipts, then stores revisions or a `screening_task` link.
 `select_objective_experiments` requires a `coverage` entry for each document
 and an explicit `selections` array. A selected paper must supply at least one
 valid selection. `excluded` records a completed check and its reason.
-`incomplete` records missing material. Each observation cites a verbatim passage
-via `source_label` or copies `result_text` from an identified experiment and
-measurement. The source and its limitations remain attached to the observation.
+`incomplete` records missing material. When `screening` is null, each observation
+uses the matching `experiment_key` and `measurement_key` and copies the exact
+`result_text`, even for a paper with incomplete coverage. With a screening note,
+cite a key from `screening.sources` as `source_label` and quote that passage.
+A block ID in `source_ref` cannot stand in for a label. Each observation keeps
+its sources and limitations.
 The server verifies every reference and outcome before checking direct binding
 and comparison readiness. It saves the accepted review and selection identities
 on the active analysis. An empty selection list advances to synthesis only with

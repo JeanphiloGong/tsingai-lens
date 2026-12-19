@@ -817,6 +817,40 @@ class WorkItemRepository:
             raise ResourceNotFoundException(data={"code": "objective_not_found"})
         return dict(objective.payload)
 
+    async def reconstruction_outputs(self, db, work_item_id: str, kind: str) -> list[str]:
+        link = ResearchWorkItemRevisionORM
+        return list(
+            await db.scalars(
+                select(link.revision_id)
+                .where(
+                    link.work_item_id == work_item_id,
+                    link.role == "output",
+                    link.stage.in_(("defining_scope", "reconstructing_experiments")),
+                    link.revision_kind == kind,
+                )
+                .order_by(link.created_at, link.revision_id)
+            )
+        )
+
+    async def reconstruction(self, db, work_item_id: str, *, revision: int):
+        # Only the last attempt of the preceding stage can have committed it.
+        link = ResearchWorkItemTaskORM
+        return (
+            await db.execute(
+                select(link.task_id, AgentTaskORM.checkpoint, AgentTaskORM.status)
+                .join(AgentTaskORM, AgentTaskORM.task_id == link.task_id)
+                .where(
+                    link.work_item_id == work_item_id,
+                    link.work_item_revision == revision - 1,
+                    link.action == "reconstruct_experiments",
+                    link.stage.in_(("defining_scope", "reconstructing_experiments")),
+                    AgentTaskORM.work_item_id == work_item_id,
+                )
+                .order_by(link.created_at.desc(), link.task_id.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+
     async def commit_task_revisions(
         self,
         db,

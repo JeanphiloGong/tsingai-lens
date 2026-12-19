@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -56,15 +56,39 @@ class SelectionProposalEntry(BaseModel):
         return self
 
 
+class Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    statement: Note
+    limitations: list[Note] = Field(min_length=1, max_length=20)
+    source_label: LocalKey | None = None
+    experiment_key: LocalKey | None = None
+    measurement_key: LocalKey | None = None
+
+    @model_validator(mode="after")
+    def one_origin(self):
+        if self.source_label:
+            if self.experiment_key or self.measurement_key:
+                raise ValueError("mixed observation sources")
+        elif not self.experiment_key or not self.measurement_key:
+            raise ValueError("missing observation source")
+        return self
+
+
+class Coverage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: LocalKey
+    status: Literal["selected", "excluded", "incomplete"]
+    reason: Note
+    observations: list[Observation] = Field(default_factory=list, max_length=100)
+
+
 class SelectionProposalArguments(BaseModel):
     """The model-authored arguments for propose_objective_selection."""
 
     model_config = ConfigDict(extra="forbid")
 
-    selections: list[SelectionProposalEntry] = Field(
-        min_length=1,
-        max_length=100,
-    )
+    coverage: list[Coverage] = Field(min_length=1)
+    selections: list[SelectionProposalEntry] = Field(max_length=100)
 
     @model_validator(mode="after")
     def require_distinct_selections(self) -> "SelectionProposalArguments":
@@ -100,7 +124,7 @@ def selection_proposal_data(
         "status": "draft",
         "proposal_digest": selection_proposal_digest(arguments),
         "selection_count": len(arguments.selections),
-        "selections": arguments.model_dump(mode="json")["selections"],
+        **arguments.model_dump(mode="json", exclude_none=True),
     }
 
 

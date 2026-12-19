@@ -27,7 +27,12 @@ from infra.persistence.postgres.models.objective import (
     ObjectiveResearchORM,
 )
 from research.application.paper_experiment_service import scope_for
-from infra.persistence.postgres.models.workspace import DocumentPreparationORM
+from research.application.results.evidence_review import (
+    CONTRACT,
+    review_inputs,
+    invalid,
+    check_links,
+)
 from infra.persistence.postgres.models.work_item import ResearchWorkItemRevisionORM
 from research.repositories.paper_experiment_repository import PaperExperimentRepository
 from research.repositories.work_item_repository import (
@@ -62,24 +67,11 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         raise ResourceNotFoundException(data={"code": "objective_not_found"})
     payload = objective_row.payload or {}
     now = datetime.now(UTC)
-    document_inputs = []
-    for document_id in item.document_ids:
-        preparation = await db.get(DocumentPreparationORM, document_id)
-        if preparation is None or preparation.source_fingerprint is None:
-            raise ResourceConflictException(
-                "research document preparation is incomplete",
-                data={"code": "prepared_document_input_stale"},
-            )
-        document_inputs.append(
-            {
-                "document_id": document_id,
-                "preparation_fingerprint": (
-                    preparation.preparation_fingerprint
-                    or (preparation.profile_json or {}).get("profile_fingerprint")
-                    or preparation.source_fingerprint
-                ),
-            }
-        )
+    snapshot, reviewed = await review_inputs(db, item, payload, item.revision)
+    document_inputs = [
+        dict(document_id=doc, preparation_fingerprint=r["preparation_fingerprint"])
+        for doc, r in reviewed.items()
+    ]
     latest = await db.scalar(
         select(ObjectiveAnalysisORM)
         .where(
@@ -93,6 +85,9 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         latest is not None
         and latest.status == "running"
         and latest.payload.get("work_item_id") == item.work_item_id
+        and latest.payload.get("analysis_contract_version") == CONTRACT
+        and latest.payload.get("objective_snapshot") == snapshot
+        and not latest.payload.get("selection_task_id")
         and latest.payload.get("document_inputs") == document_inputs
         and latest.analysis_version == payload.get("active_analysis_version")
     ):
@@ -110,7 +105,8 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             "objective_id": item.objective_id,
             "analysis_version": analysis_version,
             "document_inputs": document_inputs,
-            "analysis_contract_version": "research-work-item.v1",
+            "analysis_contract_version": CONTRACT,
+            "objective_snapshot": snapshot,
             "model_name": None,
             "prompt_versions": {},
             "stats": {},
@@ -138,31 +134,16 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         objective_row.payload = payload
         objective_row.updated_at = now
 
-    links = tuple(
-        await db.scalars(
-            select(ResearchWorkItemRevisionORM)
-            .where(
-                ResearchWorkItemRevisionORM.work_item_id == item.work_item_id,
-                ResearchWorkItemRevisionORM.revision_kind == "paper_experiment",
-                ResearchWorkItemRevisionORM.role == "output",
-            )
-            .order_by(
-                ResearchWorkItemRevisionORM.created_at,
-                ResearchWorkItemRevisionORM.revision_id,
-            )
-        )
+    links = await WorkItemRepository().reconstruction_outputs(
+        db, item.work_item_id, "paper_experiment"
     )
-    if not links:
-        raise RequestInvalidException(
-            data={"code": "research_selection_experiment_unknown"}
-        )
     paper_experiments = PaperExperimentRepository()
     revision_state: list[dict] = []
     model_experiments: list[dict] = []
-    source_ledger: list[dict] = []
+    revisions = {}
     for index, link in enumerate(links, start=1):
         try:
-            revision_id = int(link.revision_id)
+            revision_id = int(link)
         except (TypeError, ValueError) as exc:
             raise RequestInvalidException(
                 data={"code": "research_selection_experiment_unknown"}
@@ -172,7 +153,10 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             raise RequestInvalidException(
                 data={"code": "research_selection_experiment_unknown"}
             )
+        if stored.revision.document_id not in reviewed:
+            invalid("research_selection_experiment_unknown")
         experiment_key = f"experiment-{index}"
+        revisions[experiment_key] = stored.revision
         revision = _jsonable(asdict(stored.revision))
         revision_state.append(
             {
@@ -186,6 +170,7 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         model_experiments.append(
             {
                 "experiment_key": experiment_key,
+                "document_id": stored.revision.document_id,
                 "label": stored.revision.label,
                 "scope_description": stored.revision.scope_description,
                 "binding_status": stored.revision.binding_status,
@@ -197,26 +182,23 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
                 "unresolved_issues": revision["unresolved_issues"],
             }
         )
-        for source in stored.revision.source_refs:
-            source_ledger.append(
-                {
-                    "document_id": source.document_id,
-                    "source_ref": source.source_ref,
-                    "source_kind": source.source_kind,
-                    "content_digest": source.source_fingerprint,
-                    "status": "read",
-                }
-            )
+    check_links(reviewed, revisions)
+    source_ledger = [
+        dict(
+            document_id=doc,
+            source_ref=source["source_ref"],
+            source_kind=source["source_kind"],
+            content_digest=source["source_digest"],
+            status="read",
+        )
+        for doc, record in reviewed.items()
+        for source in record["sources"].values()
+    ]
 
-    objective_snapshot = {
-        "objective_id": item.objective_id,
-        "analysis_version": analysis_version,
-        "question": payload.get("question", ""),
-        "variables": list(payload.get("variables", ())),
-        "outcomes": list(payload.get("outcomes", ())),
-        "constraints": list(payload.get("constraints", ())),
-    }
+    objective_snapshot = dict(snapshot, analysis_version=analysis_version)
     state = {
+        "proposal_version": CONTRACT,
+        "document_inputs": document_inputs,
         "stage": "selecting_experiments",
         "objective_snapshot": objective_snapshot,
         "source_ledger": source_ledger,
@@ -227,10 +209,15 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
     }
     model_state = {
         "objective_snapshot": objective_snapshot,
+        "documents": [
+            dict(document_id=doc, screening=row["screening"]) for doc, row in reviewed.items()
+        ],
         "experiments": model_experiments,
         "instructions": (
             "Use only the experiment_key, measurement_key and comparison_key values "
-            "shown in this state. Submit a complete selections array."
+            "shown in this state. Review each document exactly once. Select only directly "
+            "bound measurements. Keep simulated, partial and uncertain facts as limited observations. "
+            "An incomplete review cannot justify exclusion."
         ),
     }
     return state, model_state
@@ -260,7 +247,7 @@ async def _experiment_task_state(db, item: WorkItemORM) -> dict:
     ]
     return {
         "stage": item.current_stage,
-        "proposal_version": "research-work-item.v2",
+        "proposal_version": CONTRACT,
         "objective_snapshot": snapshot,
         "document_ids": document_ids,
         "seed_document_ids": seed_document_ids,
@@ -546,8 +533,10 @@ class ResearchTaskExecution:
                     "binding and ready comparisons with direct or derived relations. Include "
                     "the matching measurements on both sides of each chosen comparison. "
                     "Use the local keys in the supplied state. Explain any evidence gaps "
-                    "and limitations. If nothing qualifies, report the gap. Otherwise call "
-                    "propose_objective_selection with the complete selections array.\n\n"
+                    "and limitations. Always call propose_objective_selection with coverage "
+                    "for every document and selections (empty when nothing qualifies). "
+                    "Keep missing pages incomplete. For screening observations use exact "
+                    "excerpts and source_label. For measurements copy result_text.\n\n"
                     + json.dumps(model_state, ensure_ascii=False)
                 )
             elif action == "synthesize_findings":

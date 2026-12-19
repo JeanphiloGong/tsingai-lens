@@ -146,3 +146,82 @@ async def test_screening(study):
             )
         ).all()
         assert links == [("screening_task", task)]
+
+
+def selection(complete=False):
+    return (
+        "propose_objective_selection",
+        dict(
+            coverage=[
+                dict(
+                    document_id="paper",
+                    status="excluded" if complete else "incomplete",
+                    reason="已核对单道，范围限定薄壁" if complete else "补查方法、结果和图表",
+                    observations=(
+                        []
+                        if complete
+                        else [
+                            dict(
+                                source_label="S001",
+                                statement=s,
+                                limitations=["同一模拟摘要，条件和数值待查"],
+                            )
+                            for s in OBS
+                        ]
+                    ),
+                )
+            ],
+            selections=[],
+        ),
+    )
+
+
+async def test_empty_selection_and_replay(study):
+    from research.controllers.work_item_routes import research_execution, selection_materializer
+
+    client, factory, stage, calls, owner = study
+    await source(factory)
+    await stage(0, READ, screen())
+    task, ops = await stage(1, selection())
+    assert ops[-1]["status"] == "succeeded", ops[-1]["result"]
+    context = await research_execution.agent_tasks.load_for_execution(
+        task_id=task, user_id=owner
+    )
+    before = list(calls)
+    assert await selection_materializer.materialize(context=context, user_id=owner) == ()
+    assert calls == before
+    detail = (await client.get(ITEM)).json()["data"]
+    assert (detail["current_stage"], detail["revision"]) == ("synthesizing_findings", 2), detail
+    async with factory() as db:
+        row = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        assert row.status == "running" and row.payload["selection_task_id"] == task
+        assert row.payload["selection_ids"] == []
+        notes = row.payload["coverage"][0]["observations"]
+        assert [n["statement"] for n in notes] == OBS
+        assert {n["source_refs"][0]["source_ref"] for n in notes} == {"abstract"}
+
+
+@pytest.mark.parametrize("mistake", ["excluded", "wrong_label", "duplicate"])
+async def test_unverified_review(study, mistake):
+    client, factory, stage, _, _ = study
+    await source(factory)
+    await stage(0, READ, screen())
+    name, proposal = selection()
+    row = proposal["coverage"][0]
+    if mistake == "excluded":
+        row["status"] = "excluded"
+    elif mistake == "duplicate":
+        proposal["coverage"].append(row)
+    else:
+        row["observations"][1]["source_label"] = "S999"
+    await stage(1, (name, proposal))
+    detail = (await client.get(ITEM)).json()["data"]
+    assert detail["revision"] == 1
+    assert detail["blocked_reason"] == (
+        "research_selection_reference_invalid"
+        if mistake == "wrong_label"
+        else "research_coverage_invalid"
+    )
+    async with factory() as db:
+        row = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        assert "coverage" not in row.payload and "selection_task_id" not in row.payload

@@ -20,8 +20,10 @@ class ProposeObjectiveSelectionCapability:
         return ToolSpec(
             name="propose_objective_selection",
             description=(
-                "Submit one or more source-grounded selections from the complete "
-                "Objective and PaperExperiment state. Use only response-local "
+                "Submit coverage for each document, including the reason, and zero or more "
+                "selections. Quote an exact passage for each screening observation or "
+                "cite a measurement with its experiment key. Preserve limitations. "
+                "Use only response-local "
                 "experiment, measurement and comparison keys. Explain why each "
                 "selection answers the Objective and record missing context or "
                 "limitations. Do not submit formal IDs. This creates a recoverable "
@@ -45,11 +47,7 @@ class ProposeObjectiveSelectionCapability:
         digest = data["proposal_digest"]
         for _name, result in reversed(prior_results):
             prior_data = result.get("data")
-            if (
-                isinstance(prior_data, dict)
-                and prior_data.get("proposal_digest") == digest
-                and prior_data.get("selections") == data["selections"]
-            ):
+            if prior_data == data:
                 return ChatToolResult(
                     tool_call_id=context.tool_call_id,
                     status=ToolResultStatus.SUCCEEDED,

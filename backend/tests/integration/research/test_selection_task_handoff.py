@@ -1,6 +1,15 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from dataclasses import asdict
+from hashlib import sha256
+from document.domain.source import SourceBlock, SourceDocument
+from document.repositories.source_repository import SourceRepo
+from research.application.results.evidence_review import CONTRACT
+from research.application.results.selection_proposal_contract import (
+    SelectionProposalArguments,
+    selection_proposal_data,
+)
 
 import pytest
 from sqlalchemy import select, update
@@ -56,7 +65,7 @@ async def test_selection_task_materializes_and_replays(
     source = SourceReference(
         document_id="selection-paper",
         source_fingerprint="f" * 64,
-        source_kind="table",
+        source_kind="text_window",
         source_ref="table-1",
         quote="Tensile elongation was 12% without heat treatment and 18% after annealing.",
     )
@@ -162,6 +171,8 @@ async def test_selection_task_materializes_and_replays(
                 parser_name="fixture",
                 parser_version="1",
                 source_fingerprint="f" * 64,
+                status="ready",
+                preparation_fingerprint="f" * 64,
                 artifact_json={},
                 profile_json={},
                 paper_map_payload={},
@@ -188,13 +199,44 @@ async def test_selection_task_materializes_and_replays(
             )
         )
         await db.flush()
+        snapshot = dict(
+            objective_id="objective-1",
+            question="How does heat treatment affect elongation?",
+            variables=["heat treatment"],
+            outcomes=["elongation"],
+            material_scope=[],
+            constraints=[],
+            requested_comparator=None,
+        )
+        inputs = [dict(document_id=source.document_id, preparation_fingerprint="f" * 64)]
+        await SourceRepo.replace_document(
+            "selection-workspace",
+            SourceDocument(
+                document_id=source.document_id,
+                document_order=0,
+                title="Treatment",
+                text=source.quote,
+                metadata={"source_fingerprint": "f" * 64},
+                blocks=(
+                    SourceBlock(
+                        source.source_ref, source.document_id, "paragraph", source.quote, 0
+                    ),
+                ),
+            ),
+            db=db,
+        )
         db.add(
             ObjectiveAnalysisORM(
                 workspace_id="selection-workspace",
                 objective_id="objective-1",
                 analysis_version=1,
-                status="succeeded",
-                payload={},
+                status="running",
+                payload=dict(
+                    analysis_contract_version=CONTRACT,
+                    objective_snapshot=snapshot,
+                    work_item_id="selection-work-item",
+                    document_inputs=inputs,
+                ),
                 created_at=now,
                 updated_at=now,
             )
@@ -206,7 +248,7 @@ async def test_selection_task_materializes_and_replays(
                 title="Select experiment results",
                 kind="objective_research",
                 status="active",
-                current_stage="selecting_experiments",
+                current_stage="reconstructing_experiments",
                 objective_id="objective-1",
                 document_ids=["selection-paper"],
                 input_revision_ids=[],
@@ -235,9 +277,49 @@ async def test_selection_task_materializes_and_replays(
         task_repository = AgentTaskRepository()
         await task_repository.insert_research_task(
             db,
-            task_id="selection-task",
+            task_id="reconstructed",
             work_item_id="selection-work-item",
             work_item_revision=0,
+            stage="reconstructing_experiments",
+            action="reconstruct_experiments",
+            user_id="selection-owner",
+        )
+        batch = dict(
+            document_id=source.document_id,
+            experiments=[{"label": revision.label}],
+            draft={"source_labels": ["S001"]},
+            source_labels={"S001": asdict(source)},
+            source_version="f" * 64,
+            source_fingerprint="f" * 64,
+            read_digests={"S001": sha256(source.quote.encode()).hexdigest()},
+        )
+        await db.execute(
+            update(AgentTaskORM)
+            .where(AgentTaskORM.task_id == "reconstructed")
+            .values(
+                status="completed",
+                checkpoint=dict(
+                    research_state=dict(
+                        document_ids=[source.document_id], objective_snapshot=snapshot
+                    ),
+                    paper_experiment_drafts=[batch],
+                ),
+            )
+        )
+        await WorkItemRepository().commit_task_revisions(
+            db,
+            work_item_id="selection-work-item",
+            user_id="selection-owner",
+            task_id="reconstructed",
+            expected_revision=0,
+            revision_ids=(("paper_experiment", str(paper_revision.revision_id)),),
+            next_stage="selecting_experiments",
+        )
+        await task_repository.insert_research_task(
+            db,
+            task_id="selection-task",
+            work_item_id="selection-work-item",
+            work_item_revision=1,
             stage="selecting_experiments",
             action="select_objective_experiments",
             user_id="selection-owner",
@@ -260,7 +342,9 @@ async def test_selection_task_materializes_and_replays(
                 status="completed",
                 checkpoint={
                     "research_state": {
-                        "objective_snapshot": {"analysis_version": 1},
+                        "proposal_version": CONTRACT,
+                        "document_inputs": inputs,
+                        "objective_snapshot": dict(snapshot, analysis_version=1),
                         "paper_experiment_revisions": [
                             {
                                 "experiment_key": "experiment-1",
@@ -280,27 +364,37 @@ async def test_selection_task_materializes_and_replays(
                             "tool_call_id": "selection-call",
                             "result": {
                                 "status": "succeeded",
-                                "data": {
-                                    "status": "draft",
-                                    "selections": [
+                                "data": selection_proposal_data(
+                                    SelectionProposalArguments.model_validate(
                                         {
-                                            "experiment_key": "experiment-1",
-                                            "outcome": "elongation",
-                                            "measurement_keys": [
-                                                "elongation-base",
-                                                "elongation-annealed",
+                                            "coverage": [
+                                                dict(
+                                                    document_id=source.document_id,
+                                                    status="selected",
+                                                    reason="Matched",
+                                                )
                                             ],
-                                            "comparison_keys": [
-                                                "heat-treatment-to-elongation"
-                                            ],
-                                            "reason": "The comparison changes heat treatment and reports elongation.",
-                                            "missing_context": [],
-                                            "limitations": [
-                                                "Only the reported treatment conditions are covered."
+                                            "selections": [
+                                                {
+                                                    "experiment_key": "experiment-1",
+                                                    "outcome": "elongation",
+                                                    "measurement_keys": [
+                                                        "elongation-base",
+                                                        "elongation-annealed",
+                                                    ],
+                                                    "comparison_keys": [
+                                                        "heat-treatment-to-elongation"
+                                                    ],
+                                                    "reason": "The comparison changes heat treatment and reports elongation.",
+                                                    "missing_context": [],
+                                                    "limitations": [
+                                                        "Only the reported treatment conditions are covered."
+                                                    ],
+                                                }
                                             ],
                                         }
-                                    ],
-                                },
+                                    )
+                                ),
                             },
                         }
                     ],
@@ -312,7 +406,7 @@ async def test_selection_task_materializes_and_replays(
     assert await research_execution.create_task(
         work_item_id="selection-work-item",
         user_id="selection-owner",
-        expected_revision=0,
+        expected_revision=1,
     ) == ("selection-task", "completed")
     context = await AgentTaskRepository().load_for_execution(
         task_id="selection-task",
@@ -361,8 +455,11 @@ async def test_selection_task_materializes_and_replays(
 
     assert item is not None
     assert item.current_stage == "synthesizing_findings"
-    assert item.revision == 1
-    assert item.output_revision_ids == [selections[0].selection_id]
+    assert item.revision == 2
+    assert item.output_revision_ids == [
+        str(paper_revision.revision_id),
+        selections[0].selection_id,
+    ]
     assert row is not None
     assert row.limitations_json == [
         "Only the reported treatment conditions are covered."

@@ -19,6 +19,7 @@ def anyio_backend() -> str:
 
 def _payload() -> dict[str, object]:
     return {
+        "coverage": [{"document_id": "doc", "status": "selected", "reason": "Matches"}],
         "selections": [
             {
                 "experiment_key": "series-1",
@@ -28,7 +29,7 @@ def _payload() -> dict[str, object]:
                 "reason": "The comparison changes heat treatment and reports elongation.",
                 "limitations": ["Test temperature is not reported."],
             }
-        ]
+        ],
     }
 
 
@@ -105,6 +106,7 @@ async def test_capability_reuses_same_successful_digest() -> None:
         "data": {
             "status": "draft",
             "proposal_digest": selection_proposal_digest(arguments),
+            "coverage": arguments.model_dump(mode="json")["coverage"],
             "selection_count": 1,
             "selections": arguments.model_dump(mode="json")["selections"],
         }

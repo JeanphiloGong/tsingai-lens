@@ -17,7 +17,17 @@ from infra.persistence.postgres.models.work_item import (
     ResearchWorkItemTaskORM,
     WorkItemORM,
 )
+from infra.persistence.postgres.models.workspace import WorkspaceORM
+from research.application.results.evidence_review import (
+    CONTRACT,
+    check_links,
+    conflict,
+    invalid,
+    review,
+    review_inputs,
+)
 from research.application.results.selection_proposal_contract import (
+    selection_proposal_digest,
     SelectionProposalArguments,
     latest_selection_proposal,
 )
@@ -147,20 +157,18 @@ class SelectionMaterializationService:
             raise RequestInvalidException(
                 data={"code": "research_selection_proposal_invalid"}
             )
-        try:
-            proposal = SelectionProposalArguments.model_validate(
-                {"selections": raw["selections"]}
-            )
-        except ValidationError as exc:
-            raise RequestInvalidException(
-                data={"code": "research_selection_proposal_invalid"}
-            ) from exc
         materialization_input = _materialization_input(context.checkpoint)
+        state = context.checkpoint["research_state"]
+        version = materialization_input.analysis_version
 
         async with database.AsyncSessionLocal() as db, db.begin():
             item = await db.scalar(
                 select(WorkItemORM)
-                .where(WorkItemORM.work_item_id == context.work_item_id)
+                .join(WorkspaceORM)
+                .where(
+                    WorkItemORM.work_item_id == context.work_item_id,
+                    WorkspaceORM.owner_user_id == user_id,
+                )
                 .with_for_update()
             )
             if item is None or item.workspace_id != context.workspace_id:
@@ -177,8 +185,10 @@ class SelectionMaterializationService:
                     work_item_id=context.work_item_id,
                     task_id=context.task_id,
                     workspace_id=context.workspace_id,
+                    objective_id=item.objective_id,
+                    version=version,
                 )
-                if existing is not None and item.current_stage == "synthesizing_findings":
+                if existing is not None:
                     return existing
                 raise ResourceConflictException(
                     "research Work Item revision is stale",
@@ -189,48 +199,70 @@ class SelectionMaterializationService:
                     data={"code": "research_stage_invalid"}
                 )
 
-            analysis = await db.scalar(
-                select(ObjectiveAnalysisORM).where(
-                    ObjectiveAnalysisORM.workspace_id == item.workspace_id,
-                    ObjectiveAnalysisORM.objective_id == item.objective_id,
-                    ObjectiveAnalysisORM.analysis_version
-                    == materialization_input.analysis_version,
-                )
-            )
+            await self.work_items.lock_stage(db, context, user_id)
             objective = await db.get(
                 ObjectiveResearchORM, (item.workspace_id, item.objective_id), with_for_update=True,
             )
-            if (analysis is None or objective is None
-                    or objective.payload.get("active_analysis_version") != materialization_input.analysis_version
-                    or objective.payload.get("published_analysis_version") == materialization_input.analysis_version
-                    or analysis.payload.get("finding_task_id")):
-                raise ResourceConflictException(
-                    "research analysis snapshot is stale",
-                    data={"code": "research_revision_conflict"},
+            analysis = await db.get(
+                ObjectiveAnalysisORM,
+                (item.workspace_id, item.objective_id, version),
+                with_for_update=True,
+            )
+            if (
+                not objective
+                or not analysis
+                or analysis.status != "running"
+                or objective.payload.get("active_analysis_version") != version
+                or objective.payload.get("published_analysis_version") == version
+                or analysis.payload.get("work_item_id") != item.work_item_id
+                or analysis.payload.get("selection_task_id")
+                or analysis.payload.get("finding_task_id")
+            ):
+                conflict()
+            snapshot, reviewed = await review_inputs(db, item, objective.payload, item.revision)
+            inputs = [
+                dict(document_id=d, preparation_fingerprint=r["preparation_fingerprint"])
+                for d, r in reviewed.items()
+            ]
+            ids = await self.work_items.reconstruction_outputs(
+                db, item.work_item_id, "paper_experiment"
+            )
+            expected = {f"experiment-{i}": int(v) for i, v in enumerate(ids, 1)}
+            if expected != materialization_input.revision_ids_by_key:
+                invalid("research_selection_experiment_unknown")
+            revisions = {}
+            for key, revision_id in expected.items():
+                stored = await self.paper_experiments.read_revision_by_id(db, revision_id)
+                if stored is None:
+                    invalid("research_selection_experiment_unknown")
+                revisions[key] = stored.revision
+            check_links(reviewed, revisions)
+            if (
+                analysis.payload.get("analysis_contract_version") != CONTRACT
+                or state.get("proposal_version") != CONTRACT
+                or analysis.payload.get("document_inputs") != inputs
+                or state.get("document_inputs") != inputs
+                or state["objective_snapshot"] != dict(snapshot, analysis_version=version)
+                or analysis.payload.get("objective_snapshot") != snapshot
+            ):
+                conflict()
+            try:
+                proposal = SelectionProposalArguments.model_validate(
+                    {"selections": raw["selections"], "coverage": raw.get("coverage")}
                 )
+            except ValidationError as exc:
+                raise RequestInvalidException(
+                    data={"code": "research_selection_proposal_invalid"}
+                ) from exc
+            if selection_proposal_digest(proposal) != raw.get("proposal_digest"):
+                invalid("research_selection_proposal_invalid")
+            coverage = review(proposal, reviewed, revisions)
 
             formal: list[ObjectiveExperimentSelection] = []
             try:
                 for entry in proposal.selections:
-                    revision_id = materialization_input.revision_ids_by_key.get(
-                        entry.experiment_key
-                    )
-                    if revision_id is None:
-                        raise RequestInvalidException(
-                            data={"code": "research_selection_experiment_unknown"}
-                        )
-                    stored_revision = await self.paper_experiments.read_revision_by_id(
-                        db, revision_id
-                    )
-                    if stored_revision is None:
-                        raise RequestInvalidException(
-                            data={"code": "research_selection_experiment_unknown"}
-                        )
-                    revision = stored_revision.revision
-                    if revision.binding_status not in {"bound", "partial"}:
-                        raise RequestInvalidException(
-                            data={"code": "research_selection_binding_incomplete"}
-                        )
+                    revision_id = expected[entry.experiment_key]
+                    revision = revisions[entry.experiment_key]
                     selection = ObjectiveExperimentSelection(
                         selection_id=_stable_selection_id(
                             workspace_id=item.workspace_id,
@@ -265,6 +297,16 @@ class SelectionMaterializationService:
                     data={"code": "research_selection_reference_invalid"}
                 ) from exc
 
+            analysis.payload = dict(
+                analysis.payload,
+                selection_task_id=context.task_id,
+                objective_snapshot=snapshot,
+                coverage=coverage,
+                selection_revision=item.revision,
+                selection_ids=sorted(s.selection_id for s in formal),
+                revision_ids=ids,
+                source_versions={d: r["source_version"] for d, r in reviewed.items()},
+            )
             await self.work_items.commit_task_revisions(
                 db,
                 work_item_id=context.work_item_id,
@@ -286,7 +328,17 @@ class SelectionMaterializationService:
         work_item_id: str,
         task_id: str,
         workspace_id: str,
+        objective_id: str,
+        version: int,
     ) -> tuple[ObjectiveExperimentSelection, ...] | None:
+        analysis = await db.get(ObjectiveAnalysisORM, (workspace_id, objective_id, version))
+        if (
+            not analysis
+            or analysis.payload.get("work_item_id") != work_item_id
+            or analysis.payload.get("selection_task_id") != task_id
+            or not analysis.payload.get("coverage")
+        ):
+            return None
         task_link = await db.scalar(
             select(ResearchWorkItemTaskORM.task_id).where(
                 ResearchWorkItemTaskORM.work_item_id == work_item_id,
@@ -309,7 +361,7 @@ class SelectionMaterializationService:
                 .order_by(ResearchWorkItemRevisionORM.created_at)
             )
         )
-        if not selection_ids:
+        if sorted(selection_ids) != analysis.payload.get("selection_ids"):
             return None
         selections = []
         for selection_id in selection_ids:

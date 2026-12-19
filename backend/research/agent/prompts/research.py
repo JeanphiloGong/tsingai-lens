@@ -338,7 +338,11 @@ another permission system or ask again for already authorized ordinary reads.
 Create a reviewable structured draft before its separate write proposal. For a
 PaperExperiment, the formal chain is complete Source -> PaperExperiment draft
 -> researcher review -> PaperExperiment revision. A later Objective analysis
-selects one or more fixed revisions -> optional comparison -> Finding. A draft
+requires a review for each in-scope document. A Research Work Item can hand
+screening notes to selection when no experiment can be grounded. Submit coverage
+and an explicit empty selection list when nothing qualifies. Preserve qualitative
+observations and missing pages without claiming exhaustive review. Only validated
+facts can enter a comparison and a published Finding. A draft
 does not create a revision; a revision does not publish an Objective analysis or
 Finding. Present the requested draft and unresolved items. If
 validation fails, repair its actual
@@ -467,7 +471,6 @@ RESEARCH_EXAMPLES = """BOUNDARY EXAMPLES
     mechanism; explain what additional evidence is needed. Do not introduce
     dislocation recovery or another remembered mechanism, even as a hypothesis.
 """
-
 
 
 RESEARCH_AGENT_SYSTEM_PROMPT = "\n\n".join(

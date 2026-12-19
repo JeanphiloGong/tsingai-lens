@@ -10,16 +10,17 @@ result reads.
   the link to Objective summaries.
 - /workspaces/{workspace_id}/objectives reads Objective summaries from the
   workspace Objective endpoint.
-- /workspaces/{workspace_id}/objectives/{objective_id} reads Objective detail
-  and, when a published version exists, the fixed experiment-analysis
-  projection.
+- /workspaces/{workspace_id}/objectives/{objective_id} reads Objective detail,
+  the completed review and the published result by their fixed versions. Each
+  version can be exported as JSON or CSV. Observations, gaps and comparisons
+  retain their paper references and quotes when the preparation changes.
 - /workspaces/{workspace_id}/assistant owns Conversation Agent interaction.
 - /workspaces/{workspace_id}/graph provides a read-only Svelte Flow view of the
   current published evidence graph. It consumes the Workspace Graph API,
   expands neighbors on demand, and opens node details without creating graph
   records or modifying research facts.
 
-The Objective list and detail routes show the current linked Research Work Item when one exists. They expose one explicit action for the current stage. The browser can start a new stage, reconnect to an accepted or running Task, revalidate a completed draft, or retry a failed or Research-rejected attempt. It never writes Findings directly, chooses a Work Item ID from an Objective ID, or submits a second Task for an existing active attempt. Published results remain fixed-version reads from the analysis snapshot.
+The Objective list and detail routes show the current linked Research Work Item when one exists. Each click handles one stage. A rejected Selection can be rechecked against the original Task or replaced by an explicit retry. The browser can start a new stage, reconnect to an accepted or running Task, revalidate a completed draft, or retry a failed or Research-rejected attempt. It never writes Findings directly, chooses a Work Item ID from an Objective ID, or submits a second Task for an existing active attempt. Published results remain fixed-version reads from the analysis snapshot.
 
 The Graph route starts at the Workspace node. Select a node to read its details.
 Each expandable node shows a count button before selection. The number excludes

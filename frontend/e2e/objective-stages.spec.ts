@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { ObjectiveWorkItem } from '../src/routes/_shared/researchWorkItems';
 
@@ -6,6 +7,76 @@ const detail = `${list}/power`;
 const tasks = '/api/v1/research-work-items/study/tasks';
 const question = 'How does laser power affect the porosity of LPBF 316L?';
 const finding = 'Porosity fell at higher laser power under matched conditions.';
+
+const observations = [
+	'Stress varies with scan strategy.',
+	'The largest component follows the scan vector.',
+	'Thermal history is associated with the distribution.'
+];
+const quote = observations.join(' ');
+const source = {
+	document_id: 'paper-b',
+	source_kind: 'text_window',
+	source_ref: 'abstract',
+	quote,
+	source_digest: 'd'.repeat(64),
+	source_fingerprint: 'f'.repeat(64)
+};
+const completed = {
+	current_stage: 'completed',
+	status: 'completed',
+	revision: 3,
+	analysis_version: 2
+};
+function review(complete = false) {
+	return {
+		workspace_id: 'lab',
+		objective_id: 'power',
+		analysis_version: 2,
+		projection_version: 'objective-evidence.v2',
+		status: 'succeeded',
+		phase: 'abstained',
+		disposition: complete ? 'insufficient_evidence' : 'coverage_incomplete',
+		reasons: [
+			complete
+				? 'No thin-wall specimens were studied.'
+				: 'Obtain methods and results before comparing paths.'
+		],
+		coverage: [
+			{
+				document_id: 'paper-b',
+				status: complete ? 'excluded' : 'incomplete',
+				reason: complete ? 'Only a single track was studied.' : 'Only the first page is available.',
+				screening_note: complete ? 'Single track' : 'Simulation abstract',
+				experiments: [],
+				source_refs: [source],
+				observations: complete
+					? []
+					: observations.map((statement) => ({
+							statement,
+							limitations: ['No quantitative stress values.'],
+							result_kind: 'reported',
+							source_refs: [source]
+						}))
+			}
+		],
+		gaps: complete
+			? [
+					{
+						gap_id: 'gap_1',
+						document_ids: ['paper-b'],
+						missing_evidence: 'Matched thin-wall measurements',
+						why_it_matters: 'Layer count affects thermal history.',
+						resolution_criteria: 'Compare two currents at 1000 W.'
+					}
+				]
+			: [],
+		findings: [],
+		selections: [],
+		comparison_groups: [],
+		experiments: []
+	};
+}
 
 async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 	const workspace = { workspace_id: 'lab', name: 'LPBF 316L', documents: [] };
@@ -44,6 +115,8 @@ async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 		objective,
 		requests,
 		linked: true,
+		analysis: review() as unknown,
+		fingerprint: source.source_fingerprint,
 		reject: false,
 		disconnect: false,
 		hold: Promise.resolve()
@@ -65,13 +138,89 @@ async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 		const meta = state.linked ? { objective_work_items: { power: item } } : null;
 		if (path === '/api/v1/workspaces') return reply({ items: [workspace] });
 		if (path === '/api/v1/workspaces/lab') return reply(workspace);
-		if (path === '/api/v1/workspaces/lab/documents') return reply({ items: [], count: 0 });
+		if (path === '/api/v1/workspaces/lab/documents')
+			return reply({
+				items: [
+					{
+						document_id: 'paper-b',
+						filename: 'paper-b.pdf',
+						status: 'ready',
+						preparation_fingerprint: state.fingerprint
+					}
+				],
+				count: 1
+			});
+		if (path === '/api/v1/workspaces/lab/documents/paper-b/preparation')
+			return reply({
+				workspace_id: 'lab',
+				document_id: 'paper-b',
+				status: 'ready',
+				progress_percent: 100,
+				preparation_fingerprint: state.fingerprint,
+				errors: [],
+				warnings: []
+			});
+		const paper = {
+			workspace_id: 'lab',
+			document_id: 'paper-b',
+			title: 'Paper B',
+			source_filename: 'paper-b.pdf',
+			warnings: []
+		};
+		if (path === '/api/v1/workspaces/lab/documents/paper-b/content')
+			return reply({
+				...paper,
+				content_text: quote,
+				blocks: [
+					{
+						block_id: 'abstract',
+						block_type: 'paragraph',
+						heading_path: 'Abstract',
+						order: 1,
+						text: quote,
+						text_unit_ids: ['tu-1'],
+						page: 1
+					}
+				]
+			});
+		if (path === '/api/v1/workspaces/lab/documents/paper-b/markdown')
+			return reply({
+				...paper,
+				parser: 'docling',
+				markdown: `# Paper B\n\n## Abstract\n\n${quote}`,
+				source_map: [
+					{
+						markdown_anchor: 'block-abstract',
+						artifact_type: 'block',
+						artifact_id: 'abstract',
+						block_id: 'abstract',
+						block_type: 'paragraph',
+						page: 1,
+						heading_path: 'Abstract',
+						text_unit_ids: ['tu-1']
+					}
+				]
+			});
+		if (path === `/api/v1${detail}/experiment-analysis/export`) {
+			expect(url.searchParams.get('analysis_version')).toBe('2');
+			if (url.searchParams.get('format') === 'json') return reply(state.analysis);
+			return route.fulfill({
+				contentType: 'text/csv',
+				body: 'analysis_version,record_type\n2,coverage\n2,gap\n'
+			});
+		}
 		if (path === `/api/v1${list}`)
 			return reply({ workspace_id: 'lab', objectives: [objective] }, meta);
 		if (path === `/api/v1${detail}`) return reply({ workspace_id: 'lab', ...objective }, meta);
 		if (path === `/api/v1${detail}/experiment-analysis`) {
 			requests.versions.push(url.search);
+			if (
+				url.searchParams.get('analysis_version') === '2' &&
+				objective.published_analysis_version !== 2
+			)
+				return reply(state.analysis);
 			return reply({
+				projection_version: 'paper-experiment-analysis.v1',
 				workspace_id: 'lab',
 				objective_id: 'power',
 				analysis_version: objective.published_analysis_version,
@@ -97,7 +246,10 @@ async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 		}
 		if (path === tasks && request.method() === 'POST') {
 			requests.starts.push(request.postDataJSON());
-			if (item.task_status === 'completed' && !item.blocked_reason) {
+			if (
+				item.task_status === 'completed' &&
+				(!item.blocked_reason || request.postDataJSON().revalidate_task_id === item.task_id)
+			) {
 				if (state.reject) {
 					item.blocked_reason = 'research_selection_reference_invalid';
 					return reply({ code: item.blocked_reason }, null, 200100);
@@ -127,6 +279,7 @@ async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 		return route.abort();
 	});
 	function advance() {
+		item.blocked_reason = null;
 		item.revision++;
 		item.task_id = item.task_status = null;
 		item.current_stage = [
@@ -138,6 +291,7 @@ async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 		if (item.revision >= 2) objective.active_analysis_version = 2;
 		if (item.revision === 3) {
 			item.status = 'completed';
+			item.analysis_version = 2;
 			objective.published_analysis_version = 2;
 		}
 	}
@@ -214,7 +368,7 @@ test('saved selection fails validation before explicit retry names the rejected 
 	state.reject = true;
 	await page.goto(list);
 	await page.getByRole('button', { name: 'Continue analysis' }).click();
-	await expect(page.getByText(/could not be linked/)).toBeVisible();
+	await expect(page.getByText(/cited result or source is missing/)).toBeVisible();
 	expect(state.requests.starts).toEqual([{ expected_revision: 1 }]);
 	expect(state.requests.streams).toEqual([]);
 	await page.reload();
@@ -306,15 +460,256 @@ test('abstention preserves access to the previous published version', async ({ p
 	const { objective, requests } = await study(page, {
 		current_stage: 'completed',
 		status: 'completed',
-		revision: 3
+		revision: 3,
+		analysis_version: 2
 	});
 	objective.active_analysis_version = 2;
 	objective.published_analysis_version = 1;
 	await page.goto(detail);
 	await expect(page.getByText(/without a new published finding/)).toBeVisible();
+	await expect(page.getByText('Materials incomplete')).toBeVisible();
+	await expect(page.locator('.paper-review li')).toHaveCount(3);
+	await expect(page.getByRole('link', { name: /Open source/ })).toHaveCount(1);
 	await expect(page.getByText(finding)).toBeVisible();
-	expect(requests.versions).toEqual(['?analysis_version=1']);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await page.locator('.finding-card').click();
+	await expect(page.locator('.finding-detail')).toContainText('Matched conditions only.');
+	expect(requests.versions).toEqual(['?analysis_version=2', '?analysis_version=1']);
 	expect(requests.starts).toEqual([]);
+});
+
+test('a rejected selection can be rechecked without a new attempt or stream', async ({ page }) => {
+	const { requests } = await study(page, {
+		current_stage: 'selecting_experiments',
+		revision: 1,
+		task_id: 'saved',
+		task_status: 'completed',
+		blocked_reason: 'research_selection_outcome_mismatch'
+	});
+	await page.goto(detail);
+	await expect(page.getByText(/different outcome/)).toBeVisible();
+	await page.getByRole('button', { name: 'Recheck saved draft' }).press('Enter');
+	await expect(page.getByText('3/3 · Synthesize findings')).toBeVisible();
+	expect(requests.starts).toEqual([{ expected_revision: 1, revalidate_task_id: 'saved' }]);
+	expect(requests.streams).toEqual([]);
+});
+
+test('a completed review without publication opens its only source and returns to the Objective', async ({
+	page
+}) => {
+	const { requests } = await study(page, completed);
+	await page.goto(list);
+	await page.getByRole('link', { name: 'View results' }).press('Enter');
+	await expect(page.getByText('Materials incomplete')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Retry analysis' })).toHaveCount(0);
+	await expect(page.locator('.gap,.finding-card,.experiment-results')).toHaveCount(0);
+	for (const statement of observations)
+		await expect(page.locator('.paper-review li').filter({ hasText: statement })).toBeVisible();
+	const link = page.getByRole('link', { name: 'Open source 1' });
+	await link.press('Enter');
+	await expect(page).toHaveURL(/documents\/paper-b\?/);
+	const params = new URL(page.url()).searchParams;
+	expect(params.get('return_to')).toBe(detail);
+	expect(params.get('source_ref')).toBe('abstract');
+	expect(params.get('quote')).toBe(quote);
+	await expect(page.getByRole('heading', { name: 'Abstract' })).toBeVisible();
+	await page.locator('a.reader-back').click();
+	await expect(page.getByText('Materials incomplete')).toBeVisible();
+	expect(requests.versions).toEqual(['?analysis_version=2', '?analysis_version=2']);
+	expect(requests.starts).toEqual([]);
+	expect(requests.unexpected).toEqual([]);
+});
+
+test('an updated paper leaves the original quote visible without a stale link', async ({
+	page
+}) => {
+	await page.addInitScript(() => localStorage.setItem('retrieval.lang', 'zh'));
+	const state = await study(page, completed);
+	state.fingerprint = 'updated';
+	await page.setViewportSize({ width: 320, height: 844 });
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await page.goto(detail);
+	await expect(page.getByText('材料未查全')).toBeVisible();
+	await expect(page.getByText(/原件不可用或已变更/)).toBeVisible();
+	await expect(page.getByText(quote)).toBeVisible();
+	await expect(page.getByRole('link', { name: /打开原文/ })).toHaveCount(0);
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+	).toBeLessThanOrEqual(0);
+});
+
+test('a completed exclusion shows its basis and resolution and exports the same round', async ({
+	page
+}) => {
+	const state = await study(page, completed);
+	state.analysis = review(true);
+	await page.goto(detail);
+	await expect(page.getByText('Insufficient evidence')).toBeVisible();
+	await expect(page.locator('.gap')).toContainText('paper-b.pdf');
+	await expect(page.locator('.gap')).toContainText('Compare two currents at 1000 W.');
+	await expect(page.getByRole('link', { name: 'Open source 1' })).toBeVisible();
+	for (const format of ['JSON', 'CSV']) {
+		const pending = page.waitForEvent('download');
+		await page.getByRole('button', { name: `Download ${format} v2` }).click();
+		const file = await pending;
+		const data = await readFile(await file.path(), 'utf8');
+		if (format === 'JSON') expect(JSON.parse(data)).toEqual(state.analysis);
+		else expect(data).toContain('2,gap');
+	}
+	expect(state.requests.unexpected).toEqual([]);
+});
+
+test('a failed current read preserves the published finding and only retries the failed read', async ({
+	page
+}) => {
+	const state = await study(page, completed);
+	state.objective.published_analysis_version = 1;
+	state.analysis = { ...review(), analysis_version: 1 };
+	await page.goto(detail);
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(page.getByText(finding)).toBeVisible();
+	state.analysis = review();
+	await page.getByRole('alert').getByRole('button').click();
+	await expect(page.getByText('Materials incomplete')).toBeVisible();
+	expect(state.requests.versions).toEqual([
+		'?analysis_version=2',
+		'?analysis_version=1',
+		'?analysis_version=2'
+	]);
+});
+
+test('the published thin-wall comparison uses percentage points for the difference', async ({
+	page
+}) => {
+	const state = await study(page, completed);
+	state.objective.published_analysis_version = 2;
+	state.objective.question = 'How does current affect the alpha phase fraction at 1000 W?';
+	state.objective.variables = ['Current'];
+	state.objective.outcomes = ['Alpha phase fraction'];
+	state.objective.material_scope = ['Multi-layer thin walls'];
+	const revision = { experiment_id: 'F21', experiment_version: 1 };
+	const outcome = 'Alpha phase fraction';
+	const values = [85.9, 88.5];
+	const table = {
+		...source,
+		source_kind: 'table',
+		source_ref: 'table-2',
+		quote: '1000 W: 0 A, 85.9%. 200 A, 88.5%.'
+	};
+	const observation = 'The reported fractions differ under matched power.';
+	const limit = 'Independent manufacturing replicates are unknown.';
+	await page.route(`**/api/v1${detail}/experiment-analysis?analysis_version=2`, (route) =>
+		route.fulfill({
+			json: {
+				code: 200,
+				message: 'success',
+				meta: null,
+				data: {
+					...review(),
+					phase: 'published',
+					disposition: 'conclusion',
+					reasons: [observation],
+					coverage: [
+						{
+							...review().coverage[0],
+							status: 'selected',
+							reason: 'Matched power',
+							experiments: [revision],
+							screening_note: null,
+							observations: [],
+							source_refs: [table]
+						}
+					],
+					selections: [
+						{
+							...revision,
+							selection_id: 's',
+							outcome,
+							measurement_keys: ['m0', 'm1'],
+							comparison_keys: ['current'],
+							missing_context: []
+						}
+					],
+					experiments: [
+						{
+							...revision,
+							document_id: 'paper-b',
+							label: 'F21',
+							variants: [
+								{ variant_key: 'v0', variant_label: '0 A' },
+								{ variant_key: 'v1', variant_label: '200 A' }
+							],
+							test_conditions: [],
+							measurements: values.map((value, i) => ({
+								measurement_key: `m${i}`,
+								variant_key: `v${i}`,
+								test_key: 'SEM',
+								outcome,
+								value,
+								unit: '%',
+								result_kind: 'measured',
+								binding_status: 'direct',
+								source_refs: [table],
+								statistics: {}
+							})),
+							comparisons: [
+								{
+									comparison_key: 'current',
+									outcome,
+									baseline_variant_key: 'v0',
+									target_variant_key: 'v1',
+									baseline_measurement_keys: ['m0'],
+									target_measurement_keys: ['m1'],
+									status: 'ready',
+									relation_status: 'direct',
+									changed_variables: [
+										{ name: 'Current', baseline_value: 0, target_value: 200, unit: 'A' }
+									],
+									matched_conditions: [],
+									source_refs: [table]
+								}
+							]
+						}
+					],
+					findings: [
+						{
+							finding_id: 'f21',
+							statement: observation,
+							outcome,
+							synthesis_status: 'single_study',
+							certainty: 0.8,
+							factors: ['Current'],
+							selection_ids: ['s'],
+							comparison_group_ids: [],
+							limitations: [limit],
+							mechanisms: []
+						}
+					]
+				}
+			}
+		})
+	);
+	await page.goto(detail);
+	await expect(page.getByRole('table')).toContainText('+2.6 percentage points');
+	await page.locator('.finding-card').click();
+	await expect(page.locator('.finding-detail')).toContainText(limit);
+	await expect(page.getByRole('table')).toContainText('85.9 %');
+	await expect(page.getByRole('table')).toContainText('88.5 %');
+	expect(state.requests.unexpected).toEqual([]);
+});
+
+test('unfinished abstention does not fetch an incomplete fixed projection', async ({ page }) => {
+	const { objective, requests } = await study(page, {
+		current_stage: 'synthesizing_findings',
+		revision: 2,
+		task_id: 'finding-task',
+		task_status: 'running'
+	});
+	objective.active_analysis_version = 2;
+	objective.published_analysis_version = 1;
+	await page.goto(detail);
+	await expect(page.getByText('3/3 · Synthesize findings')).toBeVisible();
+	expect(requests.versions).toEqual(['?analysis_version=1']);
 });
 
 test('only saved and newly completed operations for the active task count towards progress', async ({

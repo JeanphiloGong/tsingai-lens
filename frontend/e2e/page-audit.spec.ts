@@ -3040,6 +3040,7 @@ async function mockApis(page: Page) {
 				json({
 					workspace_id: workspaceId,
 					objective_id: objectiveId,
+					projection_version: 'paper-experiment-analysis.v1',
 					analysis_version: 1,
 					selections: [],
 					comparison_groups: [],

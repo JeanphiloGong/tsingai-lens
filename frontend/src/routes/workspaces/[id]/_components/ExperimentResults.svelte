@@ -1,12 +1,7 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import {
-		ChartNoAxesCombined,
-		Table2,
-		ExternalLink,
-		ChevronLeft,
-		ChevronRight
-	} from '@lucide/svelte';
+	import ExperimentSourceLink from './ExperimentSourceLink.svelte';
+	import type { WorkspaceDocument } from '../../../_shared/workspaceDocuments';
+	import { ChartNoAxesCombined, Table2, ChevronLeft, ChevronRight } from '@lucide/svelte';
 	import { t } from '../../../_shared/i18n';
 	import {
 		experimentResultRows,
@@ -16,14 +11,13 @@
 	} from '../../../_shared/experimentResults';
 	import type {
 		ExperimentAnalysisProjection,
-		ExperimentMeasurement,
-		ExperimentSource
+		ExperimentMeasurement
 	} from '../../../_shared/researchView';
 
 	export let projection: ExperimentAnalysisProjection;
 	export let workspaceId: string;
 	export let objectiveId: string;
-	export let documentTitles: Record<string, string> = {};
+	export let documents: Record<string, WorkspaceDocument> | null;
 	export let findingId = '';
 	export let selectionIds: string[] | undefined = undefined;
 	let outcome = '';
@@ -76,25 +70,6 @@
 		return value
 			? `${value}${item.unit ? ` ${item.unit}` : ''}`
 			: item.result_text || $t('objectiveWorkspace.notReported');
-	}
-	function sourceHref(source: ExperimentSource) {
-		const returnTo =
-			resolve('/workspaces/[id]/objectives/[objective_id]', {
-				id: workspaceId,
-				objective_id: objectiveId
-			}) + (findingId ? `?${new URLSearchParams({ finding_id: findingId })}` : '');
-		const query = new URLSearchParams({
-			view: 'parsed-paper',
-			source_ref: source.source_ref,
-			quote: source.quote,
-			return_to: returnTo
-		});
-		return (
-			resolve('/workspaces/[id]/documents/[document_id]', {
-				id: workspaceId,
-				document_id: source.document_id
-			}) + `?${query}`
-		);
 	}
 	function tests(row: ExperimentResultRow) {
 		const keys = new Set([...row.before, ...row.after].map((item) => item.test_key));
@@ -170,7 +145,7 @@
 						<tr>
 							<td
 								><strong
-									>{documentTitles[row.experiment.document_id] ||
+									>{documents?.[row.experiment.document_id]?.filename ||
 										$t('objectiveWorkspace.untitledPaper')}</strong
 								><small>{row.experiment.label}</small></td
 							>
@@ -199,7 +174,10 @@
 							{/each}
 							<td
 								>{#if pair}<strong class="value"
-										>{pair.delta > 0 ? '+' : ''}{number(pair.delta)} {pair.unit}</strong
+										>{pair.delta > 0 ? '+' : ''}{number(pair.delta)}
+										{pair.unit === '%'
+											? $t('objectiveWorkspace.percentagePoints')
+											: pair.unit}</strong
 									><small>{$t('objectiveWorkspace.calculated')}</small>{:else}{row.comparison
 										?.reported_statement || $t('objectiveWorkspace.notReported')}{/if}</td
 							>
@@ -235,11 +213,15 @@
 							</td>
 							<td>
 								{#each row.sources as source, index (index)}
-									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- The route helper resolves its pathname before adding query parameters. -->
-									<a class="source" href={sourceHref(source)} title={source.quote}
-										><ExternalLink size={14} />{$t('objectiveWorkspace.sources')} {index + 1}</a
-									>{:else}<span class="muted">{$t('objectiveWorkspace.notReported')}</span
-									>{/each}</td
+									<ExperimentSourceLink
+										{workspaceId}
+										{objectiveId}
+										{findingId}
+										{source}
+										{documents}
+										{index}
+									/>
+								{:else}<span class="muted">{$t('objectiveWorkspace.notReported')}</span>{/each}</td
 							>
 						</tr>
 					{/each}
@@ -252,7 +234,7 @@
 				<figure>
 					<figcaption>
 						<strong
-							>{documentTitles[row.experiment.document_id] ||
+							>{documents?.[row.experiment.document_id]?.filename ||
 								$t('objectiveWorkspace.untitledPaper')}</strong
 						><span>{label(row, 'before')} → {label(row, 'after')}</span><small
 							>{row.comparison?.changed_variables
@@ -290,10 +272,16 @@
 						{pair.unit} · {label(row, 'after')}: {number(pair.after)}
 						{pair.unit}
 					</p>
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- The route helper resolves its pathname before adding query parameters. -->
-					{#each row.sources as source, index (index)}<a href={sourceHref(source)}
-							>{$t('objectiveWorkspace.sources')} {index + 1}<ExternalLink size={14} /></a
-						>{/each}
+					{#each row.sources as source, index (index)}
+						<ExperimentSourceLink
+							{workspaceId}
+							{objectiveId}
+							{findingId}
+							{source}
+							{documents}
+							{index}
+						/>
+					{/each}
 				</figure>
 			{:else}<p class="empty">{$t('objectiveWorkspace.noPairs')}</p>{/each}
 			{#if visible.length > chartRows.length}<p class="muted">
@@ -448,15 +436,6 @@
 	.variable + .variable {
 		margin-top: 8px;
 	}
-	a {
-		color: var(--brand-primary);
-	}
-	.source {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		margin-bottom: 8px;
-	}
 	summary {
 		cursor: pointer;
 		margin-block: 8px;
@@ -516,12 +495,6 @@
 	figure p {
 		font-size: 12px;
 		color: var(--text-secondary);
-	}
-	figure a {
-		display: inline-flex;
-		gap: 5px;
-		margin-right: 12px;
-		font-size: 12px;
 	}
 	nav {
 		justify-content: flex-end;

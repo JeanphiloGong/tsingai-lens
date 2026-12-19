@@ -32,13 +32,15 @@ This node owns browser-side helpers shared across frontend routes.
   request contracts. Preparation progress is read from the document-owned
   preparation row. Objective discovery returns a Work Item scope and is polled
   through that Work Item. Objective stage actions use the linked Work Item
-  projection, open its same-origin event stream, and name an exact
-  `retry_task_id` for an explicit retry. Clients reject invalid response
+  projection and open its same-origin event stream for active Tasks. They name
+  the exact current attempt in `retry_task_id` for replacement or
+  `revalidate_task_id` for a saved Selection check. Clients reject invalid response
   identities and required containers at the request boundary.
 - `researchView.ts`
   Shared read clients for Objective summaries/details, their optional linked
   Work Item projections, Objective scope previews, and fixed-version
-  PaperExperiment analysis projections. It does not write Findings, load
+  historical experiment results and `objective-evidence.v2` reviews. It checks
+  coverage, observation sources, gaps and publication state. It does not write Findings, load
   Evidence maps, or expose review/curation endpoints. Stage execution remains
   in `researchWorkItems.ts`.
 

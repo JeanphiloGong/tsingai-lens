@@ -63,7 +63,8 @@ describe('objective stage execution', () => {
 				blocked_reason: status === 'completed' ? 'research_selection_reference_invalid' : null
 			},
 			signal,
-			vi.fn()
+			vi.fn(),
+			'retry'
 		);
 		expect(requestJson).toHaveBeenCalledWith(path, {
 			method: 'POST',
@@ -75,6 +76,39 @@ describe('objective stage execution', () => {
 			signal,
 			expect.any(Function)
 		);
+	});
+
+	it('only revalidates the exact rejected attempt and never opens its stream', async () => {
+		const item = {
+			...stage,
+			task_id: 'draft',
+			task_status: 'completed',
+			blocked_reason: 'research_selection_reference_invalid'
+		};
+		vi.mocked(requestJson).mockResolvedValue({ task_id: 'draft', status: 'completed' });
+		await expect(runObjectiveStage(item, signal, vi.fn())).rejects.toThrow();
+		await runObjectiveStage(item, signal, vi.fn(), 'revalidate');
+		expect(requestJson).toHaveBeenCalledTimes(1);
+		expect(requestJson).toHaveBeenCalledWith(path, {
+			method: 'POST',
+			signal,
+			body: JSON.stringify({ expected_revision: 1, revalidate_task_id: 'draft' })
+		});
+		vi.mocked(requestJson).mockResolvedValue({ task_id: 'replacement', status: 'accepted' });
+		await expect(runObjectiveStage(item, signal, vi.fn(), 'revalidate')).rejects.toThrow();
+		expect(readTaskEvents).not.toHaveBeenCalled();
+	});
+
+	it('preserves operations that need reconciliation', async () => {
+		const item = {
+			...stage,
+			task_id: 'draft',
+			task_status: 'failed',
+			error_code: 'needs_reconciliation'
+		};
+		await expect(runObjectiveStage(item, signal, vi.fn(), 'retry')).rejects.toThrow();
+		expect(requestJson).not.toHaveBeenCalled();
+		expect(readTaskEvents).not.toHaveBeenCalled();
 	});
 
 	it('validates a saved draft without asking for another attempt or opening a stream', async () => {

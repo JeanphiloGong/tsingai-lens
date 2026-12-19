@@ -47,6 +47,7 @@ export type ObjectiveWorkItem = Pick<
 	| 'requires_user_confirmation'
 	| 'blocked_reason'
 > & {
+	analysis_version?: number | null;
 	document_count: number;
 	task_id: string | null;
 	task_status: string | null;
@@ -66,6 +67,11 @@ export function objectiveWorkItem(
 		!item.work_item_id.trim() ||
 		!Number.isSafeInteger(item.revision) ||
 		item.revision < 0 ||
+		(item.analysis_version != null &&
+			(item.status !== 'completed' ||
+				item.current_stage !== 'completed' ||
+				!Number.isSafeInteger(item.analysis_version) ||
+				item.analysis_version < 1)) ||
 		!Number.isSafeInteger(item.document_count) ||
 		item.document_count < 0 ||
 		typeof item.current_stage !== 'string' ||
@@ -83,7 +89,20 @@ export function objectiveWorkItem(
 	return item;
 }
 
+export function canRevalidateSelection(item: ObjectiveWorkItem) {
+	return (
+		item.status === 'active' &&
+		item.current_stage === 'selecting_experiments' &&
+		item.task_status === 'completed' &&
+		!!item.task_id &&
+		!!item.blocked_reason &&
+		!item.requires_user_confirmation &&
+		item.error_code !== 'needs_reconciliation'
+	);
+}
+
 export function canRetryObjectiveStage(item: ObjectiveWorkItem) {
+	if (item.error_code === 'needs_reconciliation' || !item.task_id) return false;
 	return (
 		item.task_status === 'failed' ||
 		item.task_status === 'cancelled' ||
@@ -94,14 +113,23 @@ export function canRetryObjectiveStage(item: ObjectiveWorkItem) {
 export async function runObjectiveStage(
 	item: ObjectiveWorkItem,
 	signal: AbortSignal,
-	onEvent: (event: TaskExecutionEvent) => void
+	onEvent: (event: TaskExecutionEvent) => void,
+	mode: 'advance' | 'revalidate' | 'retry' = 'advance'
 ) {
+	const revalidate = mode === 'revalidate';
+	const retry = mode === 'retry';
+	if (
+		item.status !== 'active' ||
+		item.requires_user_confirmation ||
+		item.error_code === 'needs_reconciliation' ||
+		(revalidate && !canRevalidateSelection(item)) ||
+		(retry && !canRetryObjectiveStage(item)) ||
+		(mode === 'advance' && !!item.blocked_reason)
+	)
+		throw new Error('error.requestFailed');
 	const path = `/research-work-items/${encodeURIComponent(item.work_item_id)}/tasks`;
 	let taskId = item.task_id;
-	if (item.status !== 'active' || item.requires_user_confirmation)
-		throw new Error('error.requestFailed');
 	if (item.task_status !== 'accepted' && item.task_status !== 'running') {
-		const retry = canRetryObjectiveStage(item);
 		if (!retry && item.task_status !== null && item.task_status !== 'completed')
 			throw new Error('error.requestFailed');
 		const result = await requestJson(path, {
@@ -109,6 +137,7 @@ export async function runObjectiveStage(
 			signal,
 			body: JSON.stringify({
 				expected_revision: item.revision,
+				revalidate_task_id: revalidate ? taskId : undefined,
 				retry_task_id: retry ? taskId : undefined
 			})
 		});

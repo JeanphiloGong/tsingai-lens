@@ -12,7 +12,7 @@ frontend/src/routes/_shared/api.ts。
 - Objective 详情使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}。
 - Objective 范围预览使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/scope。
 - 固定版本实验结果使用 GET /api/v1/workspaces/{workspace_id}/objectives/{objective_id}/experiment-analysis?analysis_version={n}。
-- Work Item Task 使用 POST /api/v1/research-work-items/{work_item_id}/tasks，事件流使用 GET /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events。新阶段发送 `expected_revision`，重试失败、取消或研究校验拒绝的当前阶段任务时还要发送精确的 `retry_task_id`。
+- Work Item Task 使用 POST /api/v1/research-work-items/{work_item_id}/tasks，事件流使用 GET /api/v1/research-work-items/{work_item_id}/tasks/{task_id}/events。每次点击只处理一个阶段。新阶段发送 `expected_revision`。复核被拒的筛选稿时附上当前 `revalidate_task_id`，复用原任务和已保存的操作。明确重试时附上 `retry_task_id`，新建一次尝试。两者互斥。仅活动任务需要连接事件流。
 
 Objective 页面负责读取 Objective、当前关联的 Research Work Item 投影和 PaperExperiment 投影。用户可在当前阶段明确启动、继续、恢复、校验已保存草稿或重试失败任务。Research 执行由 Work Item Task 负责，前端按事件流显示运行进度。页面不创建旧的 Objective Analysis 记录，不写 Finding，也不提供旧的 Evidence Map 或 review 页面。
 
@@ -23,7 +23,7 @@ Objective 页面负责读取 Objective、当前关联的 Research Work Item 投�
 
 /workspaces/{workspace_id}/objectives 展示候选和已发布 Objective 摘要。
 /workspaces/{workspace_id}/objectives/{objective_id} 展示 Objective 详情和
-固定版本 PaperExperiment 分析结果。
+工作项的本轮完成版本和 Objective 的已发布版本。两者相同时只请求一次。材料未查全时显示带出处的观察和限制，全部核查后证据不足时显示缺口、影响及补齐条件。上一版结论及其对比仍可打开。每一版的 JSON 和 CSV 都使用对应版本号导出。引用按当前工作区文稿和准备指纹核对，原件已变时保留当时的引文。
 
 `/workspaces/{workspace_id}/graph` 是只读图谱。首次请求同源
 `GET /api/v1/workspaces/{workspace_id}/graph`，只加载工作区根节点。

@@ -10,7 +10,11 @@
 		type ObjectiveDetail,
 		type ObjectiveSummary
 	} from '../../../_shared/researchView';
-	import { canRetryObjectiveStage, runObjectiveStage } from '../../../_shared/researchWorkItems';
+	import {
+		canRetryObjectiveStage,
+		canRevalidateSelection,
+		runObjectiveStage
+	} from '../../../_shared/researchWorkItems';
 
 	export let workspaceId: string;
 	export let objective: ObjectiveSummary;
@@ -22,6 +26,15 @@
 		reconstructing_experiments: 'reconstruct',
 		selecting_experiments: 'select',
 		synthesizing_findings: 'synthesize'
+	};
+	const diagnostics: Record<string, string> = {
+		research_selection_binding_incomplete: 'binding',
+		research_selection_experiment_unknown: 'reference',
+		research_selection_reference_invalid: 'reference',
+		research_selection_outcome_mismatch: 'outcome',
+		research_finding_selection_unknown: 'reference',
+		research_coverage_invalid: 'coverage',
+		prepared_document_input_stale: 'input'
 	};
 	const prefix = 'objectiveWorkspace.stage.';
 	let request: AbortController | undefined;
@@ -39,11 +52,14 @@
 	$: resume = task === 'accepted' || task === 'running';
 	$: pendingDraft = task === 'completed' && !item?.blocked_reason;
 	$: retry = item && canRetryObjectiveStage(item);
+	$: revalidate = item && canRevalidateSelection(item);
+	$: hasResults = published || item?.analysis_version;
 	$: gated = item?.requires_user_confirmation || task === 'approval_required';
 	$: canRun =
 		item?.status === 'active' &&
 		stage &&
 		!gated &&
+		item.error_code !== 'needs_reconciliation' &&
 		(task === null || resume || retry || pendingDraft);
 	$: action = refreshOnly
 		? prefix + 'refresh'
@@ -64,22 +80,14 @@
 		if (warning) return $t(prefix + warning);
 		if (!item) return published ? '' : $t('objectiveWorkspace.analysisMissing');
 		if (item.status === 'completed')
-			return published && objective.active_analysis_version === published
+			return published && (item.analysis_version ?? objective.active_analysis_version) === published
 				? ''
 				: $t(prefix + 'noPublication');
 		if (gated) return $t(prefix + 'approval');
+		if (item.error_code === 'needs_reconciliation') return $t(prefix + 'reconcile');
 		if (task === 'interrupted') return $t(prefix + 'interrupted');
 		if (!canRun) return $t(prefix + 'blocked');
-		if (item.blocked_reason)
-			return $t(
-				prefix +
-					([
-						'research_selection_binding_incomplete',
-						'research_selection_reference_invalid'
-					].includes(item.blocked_reason)
-						? 'binding'
-						: 'invalid')
-			);
+		if (item.blocked_reason) return $t(prefix + (diagnostics[item.blocked_reason] ?? 'invalid'));
 		if (task === 'failed')
 			return $t(
 				item.error_code === 'provider_timeout' ? prefix + 'timeout' : 'objectiveWorkspace.failed'
@@ -89,15 +97,16 @@
 		return resume ? $t(prefix + 'resumeHint') : '';
 	})();
 
-	async function advance() {
-		if (busy || (!refreshOnly && (!item || !canRun))) return;
+	async function advance(checkDraft = false) {
+		if (busy || (!refreshOnly && (!item || !canRun)) || (checkDraft && !revalidate)) return;
+		const mode = checkDraft ? 'revalidate' : retry ? 'retry' : 'advance';
 		const controller = new AbortController();
 		request = controller;
 		const { signal } = controller;
 		const read = () => fetchObjectiveDetail(workspaceId, objective.objective_id, signal);
 		busy = true;
 		completed = 0;
-		validating = pendingDraft;
+		validating = checkDraft || pendingDraft;
 		warning = '';
 		try {
 			const latest = await read();
@@ -113,6 +122,7 @@
 				current.task_id !== item.task_id ||
 				current.task_status !== item.task_status ||
 				current.blocked_reason !== item.blocked_reason ||
+				current.error_code !== item.error_code ||
 				current.current_stage !== item.current_stage ||
 				current.status !== 'active' ||
 				current.requires_user_confirmation
@@ -123,12 +133,17 @@
 				return;
 			}
 			try {
-				await runObjectiveStage(current, signal, (event) => {
-					if (event.event === 'task.snapshot' && Array.isArray(event.operations))
-						completed = event.operations.filter((op) => op?.status === 'succeeded').length;
-					if (event.event === 'operation.completed') completed++;
-					if (event.event === 'message.completed') validating = true;
-				});
+				await runObjectiveStage(
+					current,
+					signal,
+					(event) => {
+						if (event.event === 'task.snapshot' && Array.isArray(event.operations))
+							completed = event.operations.filter((op) => op?.status === 'succeeded').length;
+						if (event.event === 'operation.completed') completed++;
+						if (event.event === 'message.completed') validating = true;
+					},
+					mode
+				);
 			} catch (error) {
 				if (signal.aborted) return;
 				const reason = getApiErrorReason(error);
@@ -162,7 +177,7 @@
 	}
 </script>
 
-{#if stage || message || (inList && published)}
+{#if stage || message || (inList && hasResults)}
 	<div class="analysis-actions">
 		<div class="analysis-state" role="status">
 			{#if stage && item}
@@ -171,7 +186,7 @@
 			{/if}
 			{#if message}<p class:warning={!busy && (warning || retry || !canRun)}>{message}</p>{/if}
 		</div>
-		{#if inList && published}
+		{#if inList && hasResults}
 			<a
 				class="btn btn--ghost"
 				href={resolve('/workspaces/[id]/objectives/[objective_id]', {
@@ -183,8 +198,16 @@
 				<ArrowRight size={16} aria-hidden="true" />
 			</a>
 		{/if}
+		{#if revalidate && !refreshOnly}
+			<Button label={$t(prefix + 'revalidate')} disabled={busy} onClick={() => advance(true)} />
+		{/if}
 		{#if canRun || refreshOnly}
-			<Button label={$t(action)} {busy} onClick={advance}>
+			<Button
+				label={$t(action)}
+				{busy}
+				variant={revalidate && !refreshOnly ? 'quiet' : 'primary'}
+				onClick={() => advance()}
+			>
 				{#if !busy}
 					{#if refreshOnly || retry}<RefreshCw size={15} aria-hidden="true" />
 					{:else if resume || pendingDraft || stage !== 'reconstruct'}<ArrowRight

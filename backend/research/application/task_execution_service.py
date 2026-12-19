@@ -54,7 +54,9 @@ def _jsonable(value):
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
 
 
-async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
+async def _selection_task_state(
+    db, item: WorkItemORM, *, retry_task_id: str | None = None
+) -> tuple[dict, dict]:
     if item.objective_id is None:
         raise RequestInvalidException(
             data={"code": "research_selection_proposal_invalid"}
@@ -81,6 +83,7 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         )
         .order_by(ObjectiveAnalysisORM.analysis_version.desc())
         .limit(1)
+        .with_for_update()
     )
     if (
         latest is not None
@@ -101,6 +104,31 @@ async def _selection_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             )
             + 1
         )
+        if (
+            retry_task_id is not None
+            and latest is not None
+            and latest.status == "running"
+            and latest.analysis_version == payload.get("active_analysis_version")
+            and latest.analysis_version != payload.get("published_analysis_version")
+            and latest.payload.get("phase") == "selection_ready"
+            and latest.payload.get("work_item_id") == item.work_item_id
+            and not latest.payload.get("selection_task_id")
+            and not latest.payload.get("finding_task_id")
+        ):
+            # Share the transaction with the new Task and version. A failed
+            # admission rolls back the old status and the active pointer too.
+            latest.status = "failed"
+            latest.updated_at = now
+            latest.payload = dict(
+                latest.payload,
+                status="failed",
+                phase="failed",
+                completed_at=now.isoformat(),
+                error_code="research_analysis_superseded",
+                error_message="A new screening attempt replaced this analysis.",
+                superseded_by_analysis_version=analysis_version,
+                superseded_task_id=retry_task_id,
+            )
         analysis_payload = {
             "workspace_id": item.workspace_id,
             "objective_id": item.objective_id,
@@ -563,7 +591,9 @@ class ResearchTaskExecution:
             task_id = f"task_{uuid4().hex}"
             initial_checkpoint = None
             if action == "select_objective_experiments":
-                research_state, model_state = await _selection_task_state(db, item)
+                research_state, model_state = await _selection_task_state(
+                    db, item, retry_task_id=retry_task_id
+                )
                 initial_checkpoint = {"research_state": research_state}
                 content = (
                     "Select the PaperExperiment measurements and comparisons that "

@@ -104,6 +104,12 @@ ComparisonGroups and Findings, and the completed Work Item together.
 - A late result for an older Work Item revision returns `research_revision_conflict`.
 - A failed, cancelled, or Research-rejected Task can be replaced only when the
   client names its exact `retry_task_id` and the Work Item revision is unchanged.
+- If an explicit screening retry needs a new analysis version, the same
+  transaction closes its own active, unpublished `running / selection_ready`
+  version as `failed` with `research_analysis_superseded`. Keep the original
+  inputs, prior Task ID and replacement version for audit. Reusing a compatible
+  version, revalidating a draft or rolling back admission leaves the earlier
+  version in place. Supersession has no scientific disposition.
 - An old retry button or a retry for another Work Item attempt returns
   `research_revision_conflict`.
 - A technical failure records Task error and checkpoint state while leaving the

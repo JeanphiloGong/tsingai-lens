@@ -781,6 +781,50 @@ async def test_revalidate(study, case):
         ), result
 
 
+async def test_explicit_screening_retry_retires_only_a_committed_replacement(study, monkeypatch):
+    from research.controllers.work_item_routes import research_execution
+
+    client, factory, stage, calls, owner = study
+    await source(factory)
+    await stage(0, READ, screen())
+    name, proposal = selection()
+    proposal["coverage"][0]["status"] = "excluded"
+    rejected, _ = await stage(1, (name, proposal))
+    async with factory.begin() as db:
+        previous = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        frozen = dict(previous.payload, analysis_contract_version="research-work-item.v1")
+        previous.payload = frozen
+    before = await counts(factory), list(calls)
+    request = dict(work_item_id="item", user_id=owner, expected_revision=1, retry_task_id=rejected)
+
+    async def fail_admission(db, **kwargs):
+        await db.flush()
+        raise RuntimeError("admission failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(research_execution.agent_tasks, "insert_research_task", fail_admission)
+        with pytest.raises(RuntimeError, match="admission failed"):
+            await research_execution.create_task(**request)
+    assert (await counts(factory), calls) == before
+    async with factory() as db:
+        assert (await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))).payload == frozen
+        assert await db.get(ObjectiveAnalysisORM, ("lab", "question", 2)) is None
+        assert (await db.get(ObjectiveResearchORM, ("lab", "question"))).payload["active_analysis_version"] == 1
+    replacement, status = await research_execution.create_task(**request)
+    assert replacement != rejected and status == "accepted" and calls == before[1]
+    async with factory() as db:
+        previous = await db.get(ObjectiveAnalysisORM, ("lab", "question", 1))
+        assert previous.status == previous.payload["status"] == previous.payload["phase"] == "failed"
+        assert previous.payload["error_code"] == "research_analysis_superseded"
+        assert previous.payload["superseded_task_id"] == rejected
+        assert previous.payload["superseded_by_analysis_version"] == 2
+        assert previous.payload["document_inputs"] == frozen["document_inputs"]
+        assert (await db.get(ObjectiveAnalysisORM, ("lab", "question", 2))).status == "running"
+        objective = await db.get(ObjectiveResearchORM, ("lab", "question"))
+        assert objective.payload["active_analysis_version"] == 2
+        assert not objective.payload.get("published_analysis_version")
+
+
 async def test_published_comparison_survives_incomplete_followup(study):
     import csv
     import io

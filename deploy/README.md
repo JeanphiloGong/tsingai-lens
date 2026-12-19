@@ -206,24 +206,57 @@ preserving private runtime configuration. The candidate upgrade then:
 1. Rejects an unsafe tag or remaining legacy identity tables and pulls the
    candidate images before interrupting the running stack.
 2. Stops all application/worker write sources. Saves both databases, runtime
-   configuration/keys and file resources in a private `backups/` directory;
-   checks that database archives can be read before starting migrations.
+   configuration and keys, the complete `data/backend` tree, a protected
+   inventory of old backups, role and database metadata, and the selected
+   image configuration in a private `backups/` directory. It checks that
+   database archives can be read before starting migrations.
 3. Installs the selected bundle's maintained files, preserves secrets, prepares
-   the identity role if needed, then explicitly runs Goose and Alembic.
-4. Starts the selected image version, waits for health and runs the HTTPS,
-   migration-head, worker and mTLS doctor checks. Only then persists the new
-   `LENS_VERSION`.
+   the identity role if needed, then explicitly runs Goose and the staged
+   Alembic migrations through `b71000000006`.
+4. Backfills only verified Conversation paths and Agent links. It creates an
+   independently restorable intermediate database and pauses for the historical
+   Chat write review before retiring Chat storage. It pauses again after the
+   PipelineRun comparison before retiring PipelineRun storage.
+5. Restores `collections/` into `workspaces/`, compares every path, runs strict
+   database and resource verification, starts the selected image version, waits
+   for health and runs the HTTPS, migration-head, worker and mTLS doctor checks.
+   Only then persists the new `LENS_VERSION`.
+
+The preservation gates require private operator inputs. Set
+`LENS_UPGRADE_BACKUP` to resume a staged backup after a failure. Set
+`LENS_AGENT_BACKFILL_REVIEWED=true` after reviewing unresolved Agent links.
+Set `LENS_CHAT_WRITE_REVIEWED=true` and provide
+`LENS_CHAT_WRITE_REVIEW_ACK_FILE` with the recorded decision for every
+historical Chat write, then set `LENS_CHAT_HISTORY_ARCHIVED=true`. Provide
+`LENS_PIPELINE_HISTORY_ACK_FILE` for the PipelineRun comparison and set
+`LENS_PIPELINE_HISTORY_ARCHIVED=true` after accepting it. These values belong in
+an operator shell or secret manager. They must not be committed or copied into
+`.env`.
 
 A pull failure leaves the old stack running. A backup failure starts no
 migration. A later failure stops candidate application services in maintenance
 mode, retains the old version setting and backup location, and returns failure.
 It never treats an old image tag as a schema rollback. Applications may accept
-new writes during final public smoke checks; preserve the failure state and
+new writes during final public smoke checks. Preserve the failure state and
 consider those writes before restoring a backup.
 
 Before using this on real data, rehearse it with a restored copy. A readable
 archive is not proof that every scientific resource has been restored correctly.
 
+When the script stops at a preservation gate, keep every application and worker
+stopped. The backup contains `state.env`, the two database dumps, the
+independently restored intermediate dump, `agents.json`, the write review,
+PipelineRun comparison, file inventories, role/database metadata, runtime
+bundle, certificates, model master key and resource archive. Copy this
+protected directory to independent encrypted storage before continuing.
+
+After recording the operator decision, resume with the same release tag and
+backup path. The script reuses the staged database and reports. It does not
+rerun a completed source capture or invent missing Task, Operation or scientific
+links. If a restore or verification fails, restore both original databases,
+resources, configuration, certificates, model key and old images together from
+the same recovery point. Capture and reconcile any writes made after candidate
+services passed a public smoke check before rolling back.
 ## CI, image publication and production deployment
 
 - [CI](../.github/workflows/ci.yml) runs on PRs, main pushes and reusable calls.
@@ -265,10 +298,14 @@ distinct from a successful hosted Actions run.
 
 ## Backup and restore
 
-Routine upgrades retain `lens.dump`, `lens_users.dump`, `runtime.tgz` and
-`resources.tgz` together. Move copies to independent protected storage and
+Routine upgrades retain `lens.dump`, `lens_users.dump`, `runtime.tgz`,
+`resources.tgz`, `globals.sql`, the complete file inventories and the
+intermediate archive database dump together. The `resources.tgz` archive covers
+the complete installation `data/` tree, including workspaces, legacy
+collections, generated artifacts, logs, empty directories and the historical
+SQLite file when present. Move copies to independent protected storage and
 exercise recovery before relying on them. Runtime archives contain credentials
-and keys; do not upload them to Actions artifacts or Git.
+and keys. Do not upload them to Actions artifacts or Git.
 
 For recovery, stop all application and worker containers. Keep PostgreSQL
 running. Restore the matching old bundle/configuration from `runtime.tgz` and

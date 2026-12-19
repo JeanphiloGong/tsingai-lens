@@ -14,7 +14,23 @@ SERVICES = ['postgres', 'frontend', 'backend', 'user-service',
             'training-data-worker']
 DOCKER = r'''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
 args = sys.argv[1:]
+mounts = {}
+for index, arg in enumerate(args[:-1]):
+    if arg == '-v':
+        spec = args[index + 1].split(':', 2)
+        if len(spec) >= 2:
+            mounts[spec[1]] = Path(spec[0])
+
+def host_path(value):
+    for container, host in sorted(mounts.items(), key=lambda item: len(item[0]), reverse=True):
+        if value == container:
+            return host
+        if value.startswith(container + '/'):
+            return host / value[len(container) + 1:]
+    return Path(value)
+
 with open(os.environ['DOCKER_LOG'], 'a') as log:
     log.write(json.dumps({'args': args, 'version': os.getenv('LENS_VERSION')}) + '\n')
 failure = os.getenv('FAIL_AT', '')
@@ -28,8 +44,23 @@ elif 'pg_dump' in args:
     print('test-archive')
 elif 'pg_restore' in args:
     assert sys.stdin.read().strip() == 'test-archive'
-elif 'psql' in args or ('python' in args and '-' in args):
-    sys.stdin.read()
+elif 'psql' in args:
+    joined = ' '.join(args)
+    if 'version_num' in joined:
+        print('20261118_0103')
+    elif 'version_id' in joined:
+        print('6')
+elif 'python' in args:
+    if 'backfill_conversations.py' in args:
+        print(json.dumps({'unresolved': []}))
+    elif 'backfill_agent_tasks.py' in args:
+        print(json.dumps({'unresolved': []}))
+    if '--report' in args:
+        report = host_path(args[args.index('--report') + 1])
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text('{}\n')
+    if '-' in args:
+        sys.stdin.read()
 '''
 
 
@@ -67,10 +98,17 @@ class DeployScripts(unittest.TestCase):
         for path in tools.iterdir():
             path.chmod(0o755)
         self.log = self.base / 'docker.jsonl'
+        self.ack = self.base / 'chat-review-ack.txt'
+        self.ack.write_text('Reviewed unresolved historical writes and pipeline archive.\n')
         self.environment = os.environ | {
             'PATH': str(tools) + os.pathsep + os.environ['PATH'],
             'LENS_DEPLOY_DIR': str(self.runtime), 'DOCKER_LOG': str(self.log),
             'FAKE_SERVICES': '\n'.join(SERVICES),
+            'LENS_CHAT_WRITE_REVIEWED': 'true',
+            'LENS_CHAT_HISTORY_ARCHIVED': 'true',
+            'LENS_CHAT_WRITE_REVIEW_ACK_FILE': str(self.ack),
+            'LENS_PIPELINE_HISTORY_ARCHIVED': 'true',
+            'LENS_PIPELINE_HISTORY_ACK_FILE': str(self.ack),
         }
 
     def upgrade(self, version='v1.1.0', **environment):
@@ -98,7 +136,18 @@ class DeployScripts(unittest.TestCase):
         self.assertFalse(any('stop' in call for call in self.calls()))
         self.assertFalse((self.runtime / 'backups').exists())
 
-    def test_success_backs_up_all_writes_before_migration_and_persists_version(self):
+    def test_chat_review_requires_private_acknowledgement(self):
+        result = self.upgrade(
+            LENS_CHAT_WRITE_REVIEWED='false',
+            LENS_CHAT_WRITE_REVIEW_ACK_FILE='',
+            LENS_CHAT_HISTORY_ARCHIVED='true',
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LENS_CHAT_WRITE_REVIEWED=true', result.stderr)
+        self.assertIn('maintenance', result.stderr)
+        self.assertIn('LENS_VERSION=v1.0.0', (self.runtime / '.env').read_text())
+
+
         result = self.upgrade()
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()

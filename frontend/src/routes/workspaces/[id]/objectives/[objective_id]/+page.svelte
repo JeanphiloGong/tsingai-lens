@@ -238,13 +238,52 @@
 				{:else if !projection}
 					<p aria-busy="true">{$t('objectiveWorkspace.loading')}</p>
 				{:else}
+					{#if projection.projection_version === 'legacy-objective-analysis.v1'}
+						<div class="decision decision--legacy" role="status">
+							<strong>{$t('objectiveWorkspace.legacySnapshot')}</strong>
+							<p>{$t('objectiveWorkspace.legacySnapshotNotice')}</p>
+						</div>
+						{#each projection.findings as finding (finding.finding_id)}
+							<article class="decision">
+								<h3>{finding.statement}</h3>
+								{#each finding.limitations as limitation, index (index)}<p>{limitation}</p>{/each}
+							</article>
+						{/each}
+						{#if projection.legacy_evidence?.length}
+							<section class="legacy-evidence" aria-labelledby={`legacy-evidence-${read.version}`}>
+								<h3 id={`legacy-evidence-${read.version}`}>
+									{$t('objectiveWorkspace.legacyEvidence')}
+								</h3>
+								{#each projection.legacy_evidence as evidence, position (position)}
+									<article class="legacy-evidence__item">
+										{#if evidence.source_refs.length}
+											{#each evidence.source_refs as source, index (index)}
+												<div class="sources">
+													<ExperimentSourceLink
+														{workspaceId}
+														{objectiveId}
+														{source}
+														{documents}
+														{index}
+													/>
+												</div>
+											{/each}
+										{:else}
+											<p>{evidence.source_excerpt || evidence.evidence_id}</p>
+											<small>{$t('objectiveWorkspace.legacyEvidenceUnavailable')}</small>
+										{/if}
+									</article>
+								{/each}
+							</section>
+						{/if}
+					{/if}
 					{#if projection.phase === 'abstained'}
 						<div class="decision" role="status">
 							<strong>{$t(`objectiveWorkspace.stage.${projection.disposition}`)}</strong>
 							{#each projection.reasons ?? [] as reason, index (index)}<p>{reason}</p>{/each}
 						</div>
 					{/if}
-					{#if projection.findings.length}
+					{#if projection.findings.length && projection.projection_version !== 'legacy-objective-analysis.v1'}
 						<FindingResults
 							findings={projection.findings}
 							{selectedFindingId}
@@ -416,8 +455,26 @@
 		max-width: 80ch;
 	}
 	.decision {
-		border-inline-start: 3px solid var(--warning-text);
-		padding-inline-start: 14px;
+		border-inline-start: 3px solid var(--brand-primary);
+		padding-inline-start: 12px;
+	}
+	.decision--legacy {
+		border-inline-start-color: var(--info-text);
+	}
+	.legacy-evidence {
+		display: grid;
+		gap: 12px;
+		max-width: 80ch;
+	}
+	.legacy-evidence__item {
+		padding: 14px;
+		border: 1px solid var(--border-default);
+		border-radius: 8px;
+		background: var(--bg-subtle);
+	}
+	.legacy-evidence__item p {
+		margin: 0 0 10px;
+		line-height: 1.6;
 	}
 	.decision p,
 	.paper-review p {

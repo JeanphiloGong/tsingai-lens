@@ -111,6 +111,46 @@ describe('fixed objective evidence projections', () => {
 		);
 	});
 
+	it('accepts a preserved legacy Objective projection', async () => {
+		request.mockResolvedValue({
+			workspace_id: 'lab',
+			objective_id: 'question',
+			analysis_version: 1,
+			projection_version: 'legacy-objective-analysis.v1',
+			status: 'succeeded',
+			phase: 'historical',
+			selections: [],
+			comparison_groups: [],
+			experiments: [],
+			findings: [
+				{
+					finding_id: 'legacy-finding-1',
+					statement: 'The historical result remains available.',
+					factors: [],
+					outcome: '',
+					direction: '',
+					assertion_strength: 'descriptive',
+					attribution_scope: 'historical_snapshot',
+					synthesis_status: 'historical',
+					certainty: null,
+					display_rank: 0,
+					mechanisms: [],
+					scientific_context: {},
+					limitations: [],
+					selection_ids: [],
+					comparison_group_ids: [],
+					origin: 'legacy_snapshot',
+					parent_finding_id: null
+				}
+			],
+			legacy_evidence: []
+		});
+		await expect(fetchExperimentAnalysis('lab', 'question', 1)).resolves.toMatchObject({
+			projection_version: 'legacy-objective-analysis.v1',
+			findings: [{ statement: 'The historical result remains available.' }]
+		});
+	});
+
 	it('keeps the legacy projection contract separate', async () => {
 		request.mockResolvedValue({
 			...base,

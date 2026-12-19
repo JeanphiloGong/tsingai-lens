@@ -74,6 +74,17 @@
 						state={feedbackState}
 						onSave={(input) => onFeedback(message.message_id, input)}
 					/>
+				{:else if feedbackState?.feedback}
+					<small class="task-policy">
+						{$t('researchAgent.feedback.historical')}
+						{$t(
+							feedbackState.feedback.rating === 'helpful'
+								? 'researchAgent.feedback.helpful'
+								: 'researchAgent.feedback.notHelpful'
+						)}
+						{#if feedbackState.feedback.comment}
+							· {feedbackState.feedback.comment}{/if}
+					</small>
 				{/if}
 			</div>
 		{/if}

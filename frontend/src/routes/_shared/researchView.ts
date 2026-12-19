@@ -218,9 +218,19 @@ export type EvidenceGap = {
 	resolution_criteria: string;
 };
 
+export type LegacyEvidenceRecord = {
+	evidence_id: string;
+	document_id: string | null;
+	evidence_role: string | null;
+	selection_status: string | null;
+	source_excerpt: string | null;
+	source_refs: ExperimentSource[];
+	record: Record<string, unknown>;
+};
+
 export type ExperimentAnalysisProjection = {
 	status?: 'succeeded';
-	phase?: 'published' | 'abstained';
+	phase?: 'published' | 'abstained' | 'historical' | 'completed';
 	disposition?:
 		| 'conclusion'
 		| 'coverage_incomplete'
@@ -232,11 +242,17 @@ export type ExperimentAnalysisProjection = {
 	workspace_id: string;
 	objective_id: string;
 	analysis_version: number;
-	projection_version: string;
+	projection_version:
+		| 'objective-evidence.v2'
+		| 'paper-experiment-analysis.v1'
+		| 'legacy-objective-analysis.v1';
 	selections: ExperimentSelection[];
 	comparison_groups: ComparisonGroup[];
 	experiments: PaperExperimentRevision[];
 	findings: ExperimentFinding[];
+	legacy_evidence?: LegacyEvidenceRecord[];
+	source?: string;
+	archive_digest?: string | null;
 };
 
 export async function fetchWorkspaceObjectives(
@@ -431,6 +447,29 @@ export async function fetchExperimentAnalysis(
 	const data = (await requestJson(
 		path + '?analysis_version=' + encodeURIComponent(String(analysisVersion))
 	)) as ExperimentAnalysisProjection;
+	const validProjection =
+		data.projection_version === 'legacy-objective-analysis.v1'
+			? data.status === 'succeeded' &&
+				(data.phase === 'historical' || data.phase === 'completed') &&
+				Array.isArray(data.legacy_evidence) &&
+				data.legacy_evidence.every(
+					(item) => typeof item?.evidence_id === 'string' && Array.isArray(item.source_refs)
+				) &&
+				data.selections?.length === 0 &&
+				data.comparison_groups?.length === 0 &&
+				data.experiments?.length === 0 &&
+				data.disposition === undefined &&
+				data.coverage === undefined &&
+				data.gaps === undefined &&
+				data.reasons === undefined
+			: data.projection_version === 'objective-evidence.v2'
+				? validReview(data)
+				: data.projection_version === 'paper-experiment-analysis.v1' &&
+					data.phase === undefined &&
+					data.reasons === undefined &&
+					data.coverage === undefined &&
+					data.disposition === undefined &&
+					data.gaps === undefined;
 	if (
 		data.workspace_id !== workspaceId ||
 		data.objective_id !== objectiveId ||
@@ -440,14 +479,7 @@ export async function fetchExperimentAnalysis(
 		![data.selections, data.experiments, data.comparison_groups, data.findings].every(
 			Array.isArray
 		) ||
-		(data.projection_version === 'objective-evidence.v2'
-			? !validReview(data)
-			: data.projection_version !== 'paper-experiment-analysis.v1' ||
-				data.phase !== undefined ||
-				data.reasons !== undefined ||
-				data.coverage !== undefined ||
-				data.disposition !== undefined ||
-				data.gaps !== undefined)
+		!validProjection
 	) {
 		throw new Error('Experiment analysis response does not match the requested analysis.');
 	}

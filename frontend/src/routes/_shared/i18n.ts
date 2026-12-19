@@ -346,6 +346,11 @@ const translations: Record<Language, Translations> = {
 			noComparisons: 'No experiment records in this analysis.',
 			noFindingData: 'No fixed experiment selections for this finding.',
 			unavailable: 'Experiment data could not be loaded.',
+			legacySnapshot: 'Historical snapshot',
+			legacySnapshotNotice:
+				'This result is preserved from the legacy Objective pipeline. It remains readable and is not a V5 experiment graph.',
+			legacyEvidence: 'Historical evidence',
+			legacyEvidenceUnavailable: 'The original source location is unavailable in the current preparation.',
 			noPairs: 'No matched numeric pairs with compatible units and test conditions.',
 			excludedPairs: '{count} records remain available in the table.',
 			calculated: 'Calculated from the two reported values',
@@ -973,6 +978,7 @@ const translations: Record<Language, Translations> = {
 				resume: 'Send revision'
 			},
 			feedback: {
+				historical: 'Saved rating (read only)',
 				helpful: 'Helpful',
 				notHelpful: 'Not helpful',
 				edit: 'Edit feedback',
@@ -3818,6 +3824,10 @@ const translations: Record<Language, Translations> = {
 			noComparisons: '本次分析没有实验记录。',
 			noFindingData: '这条发现没有绑定固定的实验选择。',
 			unavailable: '实验数据加载失败。',
+			legacySnapshot: '历史快照',
+			legacySnapshotNotice: '此结果来自旧版 Objective 流程，已保留为只读历史记录，不代表 V5 实验图。',
+			legacyEvidence: '历史证据',
+			legacyEvidenceUnavailable: '当前文献准备中无法定位原始来源。',
 			noPairs: '暂无单位和测试条件一致的成对数值。',
 			excludedPairs: '另有 {count} 条记录保留在表格中。',
 			calculated: '由两组报告值计算',
@@ -4427,6 +4437,7 @@ const translations: Record<Language, Translations> = {
 				resume: '发送修改'
 			},
 			feedback: {
+				historical: '历史评分（只读）',
 				helpful: '有帮助',
 				notHelpful: '没有帮助',
 				edit: '编辑评价',

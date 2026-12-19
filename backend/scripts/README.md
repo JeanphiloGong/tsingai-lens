@@ -7,6 +7,15 @@ Benchmark and probe scripts live under [`benchmarks/`](benchmarks/). Keep
 general local debugging helpers at this level instead of adding them to the
 benchmark-only directory.
 
+## Existing installations
+
+Follow the [staged cutover runbook](../docs/runbooks/chat-retirement.md).
+`verify_migration.py` compares isolated PostgreSQL restores using read-only
+transactions. `backfill_conversations.py` and `backfill_agent_tasks.py` run
+at `b71000000006`. `migrate_legacy_research.py` inspects one confirmed
+historical Objective after the cutover and writes only with `--apply`.
+Keep reports and archives outside Git.
+
 ## Research Workers
 
 HTTP and Agent calls enqueue work; run these independent processes to execute it:

@@ -222,9 +222,10 @@ budget, allow at least 60 additional seconds for persistence and UI settling.
 
 ## Initialize Or Upgrade The Schema
 
-Existing Chat databases with historical records follow the
-[Chat retirement procedure](chat-retirement.md) before upgrading through
-`b71000000007`.
+For a populated `20261118_0103` database, use the staged
+[Conversation and Research cutover](chat-retirement.md) for both databases,
+resources, archive validation and rollback. It includes separate checks before
+`b71000000007` and `20261211_0122`.
 
 Alembic is the only schema authority. Application startup never creates or
 changes tables. Existing model registries with environment references require

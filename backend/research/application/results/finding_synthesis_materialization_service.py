@@ -28,7 +28,14 @@ from pydantic import ValidationError
 from research.repositories.comparison_group_repository import ComparisonGroupRepository
 from research.repositories.experiment_finding_repository import ExperimentFindingRepository
 from research.repositories.paper_experiment_repository import PaperExperimentRepository
+from research.application.results.evidence_review import (
+    CONTRACT,
+    conflict,
+    invalid,
+    verify_review,
+)
 from research.application.results.finding_synthesis_proposal_contract import (
+    finding_synthesis_digest,
     FindingSynthesisArguments,
     latest_finding_synthesis,
 )
@@ -84,7 +91,7 @@ class FindingSynthesisMaterializationService:
             )
         try:
             proposal = FindingSynthesisArguments.model_validate(
-                {"syntheses": raw["syntheses"]}
+                {k: raw[k] for k in FindingSynthesisArguments.model_fields if k in raw}
             )
         except ValidationError as exc:
             raise RequestInvalidException(
@@ -157,13 +164,16 @@ class FindingSynthesisMaterializationService:
                     )
                 raise ResourceConflictException("Stale Work Item",
                                                data={"code": "research_revision_conflict"})
+            await self.work_items.lock_stage(db, context, user_id)
             if item.current_stage != "synthesizing_findings":
                 raise RequestInvalidException(data={"code": "research_stage_invalid"})
-            if (objective_row.payload.get("active_analysis_version") != analysis_version
-                    or objective_row.payload.get("published_analysis_version") == analysis_version
-                    or analysis.status not in {"running", "succeeded"}
-                    or analysis.payload.get("finding_task_id")
-                    or analysis.payload.get("work_item_id", item.work_item_id) != item.work_item_id):
+            if (
+                objective_row.payload.get("active_analysis_version") != analysis_version
+                or objective_row.payload.get("published_analysis_version") == analysis_version
+                or analysis.status != "running"
+                or analysis.payload.get("finding_task_id")
+                or analysis.payload.get("work_item_id") != item.work_item_id
+            ):
                 raise ResourceConflictException("Stale analysis",
                                                data={"code": "research_revision_conflict"})
 
@@ -180,6 +190,67 @@ class FindingSynthesisMaterializationService:
                 )
             )
 
+            stored = await self.selections.list_selections(
+                db, item.workspace_id, item.objective_id, analysis_version
+            )
+            if sorted(linked_selection_ids) != sorted(
+                s.selection_id for s in stored
+            ) or selection_ids_by_key != {
+                f"selection-{i}": key for i, key in enumerate(sorted(linked_selection_ids), 1)
+            }:
+                invalid("research_finding_selection_unknown")
+            data = analysis.payload
+            snapshot, accepted_task_id = await verify_review(
+                db, item, objective_row.payload, data, linked_selection_ids
+            )
+            if (
+                "proposal_version" not in research_state
+                and data["analysis_contract_version"] == "research-work-item.v1"
+                and "coverage" not in data
+            ):
+                original = {
+                    key: snapshot[key]
+                    for key in ("objective_id", "question", "variables", "outcomes")
+                }
+                if objective_snapshot != dict(original, analysis_version=analysis_version):
+                    conflict()
+                digest = finding_synthesis_digest(proposal, legacy=True)
+            else:
+                if (
+                    research_state.get("proposal_version") != CONTRACT
+                    or research_state.get("selection_task_id") != accepted_task_id
+                    or research_state.get("coverage") != data.get("coverage", [])
+                    or objective_snapshot != dict(snapshot, analysis_version=analysis_version)
+                ):
+                    conflict()
+                digest = finding_synthesis_digest(proposal)
+            if raw.get("proposal_digest") != digest:
+                invalid("research_finding_proposal_invalid")
+            gaps = []
+            if not linked_selection_ids:
+                coverage = data["coverage"]
+                incomplete = any(c["status"] == "incomplete" for c in coverage)
+                expected = "coverage_incomplete" if incomplete else "insufficient_evidence"
+                if proposal.disposition != expected or proposal.syntheses:
+                    invalid("research_finding_proposal_invalid")
+                checked = {c["document_id"] for c in coverage if c["status"] == "excluded"}
+                for gap in proposal.gaps:
+                    ids = sorted(set(gap.document_ids))
+                    if not set(ids) <= checked or len(ids) != len(gap.document_ids):
+                        invalid()
+                    key = _stable_id(
+                        "gap",
+                        item.workspace_id,
+                        item.objective_id,
+                        analysis_version,
+                        ids,
+                        gap.missing_evidence.casefold(),
+                    )
+                    if any(g["gap_id"] == key for g in gaps):
+                        invalid()
+                    gaps.append(dict(gap.model_dump(), document_ids=ids, gap_id=key))
+            elif not proposal.syntheses:
+                invalid("research_finding_proposal_invalid")
             abstentions = []
             formal_findings: list[Finding] = []
             formal_groups: list[ComparisonGroup] = []
@@ -238,14 +309,19 @@ class FindingSynthesisMaterializationService:
                         }
                         for key in selection.comparison_keys:
                             comparison = selected_comparisons.get(key)
-                            if comparison is None:
+                            if (
+                                comparison is None
+                                or comparison.status != "ready"
+                                or comparison.relation_status not in {"direct", "derived"}
+                                or comparison.outcome != selection.outcome
+                            ):
                                 raise RequestInvalidException(
                                     data={"code": "research_finding_selection_invalid"}
                                 )
                             comparisons.append(comparison)
                         selections.append(selection)
                         experiment_ids.add(selection.experiment_id)
-                    if not comparisons:
+                    if not comparisons or any(not s.comparison_keys for s in selections):
                         raise RequestInvalidException(
                             data={"code": "research_finding_selection_invalid"}
                         )
@@ -349,6 +425,10 @@ class FindingSynthesisMaterializationService:
                 ) from exc
 
             now = datetime.now(UTC)
+            disposition = proposal.disposition or (
+                "conclusion" if formal_findings else "insufficient_confirmation"
+            )
+            reasons = proposal.reasons or [s.statement for s in proposal.syntheses]
             analysis.status = "succeeded"
             analysis.updated_at = now
             analysis.payload = {
@@ -357,6 +437,11 @@ class FindingSynthesisMaterializationService:
                 "phase": "published" if formal_findings else "abstained",
                 "completed_at": now.isoformat(),
                 "finding_task_id": context.task_id,
+                "disposition": disposition,
+                "reasons": reasons,
+                "gaps": gaps,
+                "abstention_reason": None if formal_findings else disposition,
+                "abstention_note": None if formal_findings else " ".join(reasons),
                 "abstentions": abstentions,
             }
             if formal_findings:
@@ -367,13 +452,9 @@ class FindingSynthesisMaterializationService:
                 user_id=user_id,
                 task_id=context.task_id,
                 expected_revision=context.work_item_revision,
-                revision_ids=tuple(
-                    ("comparison_group", group.group_id)
-                    for group in formal_groups
-                ) + tuple(
-                    ("finding", finding.finding_id)
-                    for finding in formal_findings
-                ),
+                revision_ids=(("objective_analysis", str(analysis_version)),)
+                + tuple(("comparison_group", group.group_id) for group in formal_groups)
+                + tuple(("finding", finding.finding_id) for finding in formal_findings),
                 next_stage="completed",
                 status="completed",
             )

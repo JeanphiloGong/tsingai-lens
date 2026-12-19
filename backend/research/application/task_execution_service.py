@@ -30,6 +30,7 @@ from research.application.paper_experiment_service import scope_for
 from research.application.results.evidence_review import (
     CONTRACT,
     review_inputs,
+    verify_review,
     invalid,
     check_links,
 )
@@ -268,13 +269,12 @@ async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
     objective_row = await db.get(
         ObjectiveResearchORM,
         (item.workspace_id, item.objective_id),
+        with_for_update=True,
     )
     if objective_row is None:
         raise ResourceNotFoundException(data={"code": "objective_not_found"})
     payload = objective_row.payload or {}
     analysis_version = payload.get("active_analysis_version")
-    if type(analysis_version) is not int or analysis_version < 1:
-        analysis_version = payload.get("published_analysis_version")
     if type(analysis_version) is not int or analysis_version < 1:
         raise ResourceConflictException(
             "research Objective has no active analysis snapshot",
@@ -283,10 +283,16 @@ async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
     analysis = await db.get(
         ObjectiveAnalysisORM,
         (item.workspace_id, item.objective_id, analysis_version),
+        with_for_update=True,
     )
-    if analysis is None or analysis.status not in {"running", "succeeded"}:
+    if (
+        analysis is None
+        or analysis.status != "running"
+        or analysis.payload.get("work_item_id") != item.work_item_id
+        or payload.get("published_analysis_version") == analysis_version
+    ):
         raise ResourceConflictException(
-            "research Objective analysis is not completed",
+            "research Objective has no matching running analysis",
             data={"code": "research_revision_conflict"},
         )
 
@@ -306,10 +312,9 @@ async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
             )
         )
     )
-    if not selection_ids:
-        raise RequestInvalidException(
-            data={"code": "research_finding_selection_unknown"}
-        )
+    snapshot, accepted_task_id = await verify_review(
+        db, item, payload, analysis.payload, selection_ids
+    )
 
     rows = tuple(
         await db.scalars(
@@ -363,6 +368,11 @@ async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
                 "outcome": selection.outcome,
                 "measurement_keys": list(selection.measurement_keys),
                 "comparison_keys": list(selection.comparison_keys),
+                "measurements": [
+                    _jsonable(asdict(m))
+                    for m in stored.revision.measurements
+                    if m.measurement_key in selection.measurement_keys
+                ],
                 "comparisons": comparisons,
                 "missing_context": list(selection.missing_context),
                 "limitations": list(selection.limitations),
@@ -370,25 +380,35 @@ async def _finding_task_state(db, item: WorkItemORM) -> tuple[dict, dict]:
         )
     state = {
         "stage": "synthesizing_findings",
-        "objective_snapshot": {
-            "objective_id": item.objective_id,
-            "analysis_version": analysis_version,
-            "question": payload.get("question", ""),
-            "variables": list(payload.get("variables", ())),
-            "outcomes": list(payload.get("outcomes", ())),
-        },
+        "proposal_version": CONTRACT,
+        "selection_task_id": accepted_task_id,
+        "coverage": analysis.payload.get("coverage", []),
+        "objective_snapshot": dict(snapshot, analysis_version=analysis_version),
         "finding_selection_refs": references,
         "finding_proposals": [],
         "current_step": "synthesize_findings",
-        "next_actions": ["Submit one complete synthesis for each Finding dimension"],
+        "next_actions": [
+            (
+                "Submit a synthesis for the selected dimensions"
+                if selection_ids
+                else "Report the coverage limit or document-backed evidence gaps"
+            )
+        ],
     }
     model_state = {
         "objective": state["objective_snapshot"],
+        "coverage": [
+            {k: v for k, v in row.items() if k != "experiments"} for row in state["coverage"]
+        ],
         "selections": model_selections,
         "instructions": (
             "Group only selections that describe the same changed variables and outcome. "
             "Derive factors, outcome and direction from the comparisons. Submit one "
-            "complete synthesis entry for each Finding dimension."
+            "complete synthesis entry for each Finding dimension. Use insufficient_confirmation "
+            "when a selected measurement lacks a supported comparison."
+            if selection_ids
+            else "Return syntheses=[] and reasons. Use coverage_incomplete with gaps=[] if any "
+            "document is incomplete, otherwise insufficient_evidence with grounded gaps."
         ),
     }
     return state, model_state
@@ -543,12 +563,12 @@ class ResearchTaskExecution:
                 research_state, model_state = await _finding_task_state(db, item)
                 initial_checkpoint = {"research_state": research_state}
                 content = (
-                    "Synthesize one Finding for each selected experiment dimension. "
-                    "Use only selection_key values from the state below. Derive "
-                    "factors, outcome and direction from the comparisons. Call "
-                    "propose_finding_synthesis with a statement, attribution scope, "
-                    "synthesis status, certainty and limitations. Do not submit "
-                    "formal IDs.\n\n" + json.dumps(model_state, ensure_ascii=False)
+                    "Call propose_finding_synthesis once with the complete result. "
+                    "Use only the local selection keys or reviewed document IDs provided. "
+                    "Keep the limitations of the selected evidence. For a percentage difference "
+                    "report target minus baseline in percentage points, without inferring "
+                    "statistical significance.\n\n"
+                    + json.dumps(model_state, ensure_ascii=False)
                 )
             else:
                 research_state = await _experiment_task_state(db, item)

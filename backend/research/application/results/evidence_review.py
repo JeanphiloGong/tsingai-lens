@@ -208,3 +208,57 @@ def review(proposal, reviewed, revisions):
             )
         )
     return result
+
+
+async def verify_review(db, item, objective, data, selection_ids):
+    """Validate the frozen selection and return the Objective scope for synthesis."""
+    repo = WorkItemRepository()
+    previous = item.revision - 1
+    accepted = await repo.accepted_selection_task(db, item.work_item_id, previous)
+    if not accepted:
+        invalid("research_finding_selection_unknown")
+    # A v1 handoff already committed before the upgrade only linked formal
+    # selections. Never infer an exclusion or an empty result from missing data.
+    if (
+        data.get("analysis_contract_version") == "research-work-item.v1"
+        and "coverage" not in data
+        and "selection_task_id" not in data
+    ):
+        if not selection_ids:
+            invalid("research_finding_selection_unknown")
+        snapshot, inputs = await review_inputs(db, item, objective, previous)
+        expected = {doc: record["preparation_fingerprint"] for doc, record in inputs.items()}
+        frozen = data.get("document_inputs") or []
+        if (
+            len(frozen) != len(expected)
+            or any(
+                expected.get(row["document_id"]) != row["preparation_fingerprint"]
+                for row in frozen
+            )
+            or len({row["document_id"] for row in frozen}) != len(expected)
+        ):
+            conflict()
+        return snapshot, accepted
+    if (
+        data.get("analysis_contract_version") not in {CONTRACT, "research-work-item.v1"}
+        or not data.get("selection_task_id")
+        or not data.get("coverage")
+        or data.get("selection_revision") != previous
+        or data.get("selection_task_id") != accepted
+        or data.get("selection_ids") != sorted(selection_ids)
+        or data.get("revision_ids")
+        != await repo.reconstruction_outputs(db, item.work_item_id, "paper_experiment")
+    ):
+        invalid("research_finding_selection_unknown")
+    snapshot, inputs = await review_inputs(db, item, objective, previous)
+    if (
+        snapshot != data.get("objective_snapshot")
+        or data.get("source_versions") != {d: r["source_version"] for d, r in inputs.items()}
+        or list(inputs) != [c["document_id"] for c in data["coverage"]]
+        or any(
+            list(inputs[c["document_id"]]["sources"].values()) != c["source_refs"]
+            for c in data["coverage"]
+        )
+    ):
+        conflict()
+    return snapshot, accepted

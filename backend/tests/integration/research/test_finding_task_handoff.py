@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
-
-from dataclasses import replace
+from hashlib import sha256
+import json
 
 import pytest
 from sqlalchemy import select, update
 
-from exceptions import ResourceConflictException
+from document.domain.source import SourceBlock, SourceDocument
+from document.repositories.source_repository import SourceRepo
+from exceptions import RequestInvalidException, ResourceConflictException
 from research.repositories.objective_repository import ObjectiveRepo
 from research.application.results.experiment_query_service import export_analysis_json
 from agent_core.repositories.agent_task_repository import AgentTaskRepository
@@ -23,7 +27,6 @@ from research.domain.scientific_fact import ScientificVariable
 from infra.persistence.postgres.models.chat import AgentTaskORM
 from infra.persistence.postgres.models.objective import (
     ObjectiveAnalysisORM,
-    ObjectiveExperimentSelectionORM,
     ObjectiveResearchORM,
 )
 from infra.persistence.postgres.models.work_item import (
@@ -131,7 +134,7 @@ async def test_finding_task_materializes_and_replays(
         suffix: SourceReference(
             document_id=f"finding-paper-{suffix}",
             source_fingerprint=f"{suffix}" * 64,
-            source_kind="table",
+            source_kind="text_window",
             source_ref=f"table-{suffix}",
             quote="Laser power increased and porosity decreased.",
         )
@@ -159,6 +162,13 @@ async def test_finding_task_materializes_and_replays(
             )
         )
         await db.flush()
+        batches = []
+        snapshot = dict(
+            objective_id="objective-1",
+            question="How does laser power affect porosity?",
+            variables=["laser power"],
+            outcomes=["porosity"],
+        )
         for suffix in ("a", "b"):
             document_id = f"finding-paper-{suffix}"
             db.add(
@@ -183,12 +193,41 @@ async def test_finding_task_materializes_and_replays(
                     source_format="pdf",
                     parser_name="fixture",
                     parser_version="1",
+                    status="ready",
+                    preparation_fingerprint=sources[suffix].source_fingerprint,
                     source_fingerprint=sources[suffix].source_fingerprint,
                     artifact_json={},
                     profile_json={},
                     paper_map_payload={},
                     created_at=now,
                     updated_at=now,
+                )
+            )
+            await db.flush()
+            ref = sources[suffix]
+            await SourceRepo.replace_document(
+                "finding-workspace",
+                SourceDocument(
+                    document_id=document_id,
+                    document_order=len(batches),
+                    title="Power",
+                    text=ref.quote,
+                    metadata={"source_fingerprint": ref.source_fingerprint},
+                    blocks=(
+                        SourceBlock(ref.source_ref, document_id, "paragraph", ref.quote, 0),
+                    ),
+                ),
+                db=db,
+            )
+            batches.append(
+                dict(
+                    document_id=document_id,
+                    experiments=[{"label": revisions[suffix].label}],
+                    draft={"source_labels": ["S001"]},
+                    source_labels={"S001": asdict(ref)},
+                    source_version=ref.source_fingerprint,
+                    source_fingerprint=ref.source_fingerprint,
+                    read_digests={"S001": sha256(ref.quote.encode()).hexdigest()},
                 )
             )
         db.add(
@@ -215,15 +254,19 @@ async def test_finding_task_materializes_and_replays(
                 workspace_id="finding-workspace",
                 objective_id="objective-1",
                 analysis_version=1,
-                status="succeeded",
+                status="running",
                 payload={
                     "workspace_id": "finding-workspace",
                     "objective_id": "objective-1",
                     "analysis_version": 1,
-                    "pipeline_version": "research-work-item.v1",
+                    "analysis_contract_version": "research-work-item.v1",
+                    "work_item_id": "finding-work-item",
                     "phase": "selection_ready",
                     "document_inputs": [
-                        {"document_id": ref.document_id, "preparation_fingerprint": ref.source_fingerprint}
+                        {
+                            "document_id": ref.document_id,
+                            "preparation_fingerprint": ref.source_fingerprint,
+                        }
                         for ref in sources.values()
                     ],
                     "total_document_count": 2,
@@ -239,18 +282,19 @@ async def test_finding_task_materializes_and_replays(
                 title="Synthesize findings",
                 kind="objective_research",
                 status="active",
-                current_stage="synthesizing_findings",
+                current_stage="defining_scope",
                 objective_id="objective-1",
                 document_ids=["finding-paper-a", "finding-paper-b"],
                 input_revision_ids=[],
                 output_revision_ids=[],
-                revision=1,
+                revision=0,
                 created_at=now,
                 updated_at=now,
             )
         )
         paper_repository = PaperExperimentRepository()
         selection_repository = ObjectiveExperimentSelectionRepository()
+        revision_ids = []
         selections: list[ObjectiveExperimentSelection] = []
         for suffix in ("a", "b"):
             stored = await paper_repository.add_revision(
@@ -258,6 +302,7 @@ async def test_finding_task_materializes_and_replays(
                 revisions[suffix],
                 created_by="finding-owner",
             )
+            revision_ids.append(("paper_experiment", str(stored.revision_id)))
             selection = ObjectiveExperimentSelection(
                 selection_id=f"selection-{suffix}",
                 objective_id="objective-1",
@@ -279,22 +324,67 @@ async def test_finding_task_materializes_and_replays(
                 revision_id=stored.revision_id,
             )
             selections.append(selection)
-            db.add(
-                ResearchWorkItemRevisionORM(
-                    work_item_id="finding-work-item",
-                    stage="selecting_experiments",
-                    revision_kind="objective_experiment_selection",
-                    revision_id=selection.selection_id,
-                    role="output",
-                )
-            )
 
         task_repository = AgentTaskRepository()
+        work_items = WorkItemRepository()
+        reconstruction = dict(
+            research_state=dict(
+                document_ids=[ref.document_id for ref in sources.values()],
+                objective_snapshot=dict(
+                    snapshot, material_scope=[], constraints=[], requested_comparator=None
+                ),
+            ),
+            paper_experiment_drafts=batches,
+        )
+        for revision, stage, action, checkpoint, outputs, next_stage in (
+            (
+                0,
+                "defining_scope",
+                "reconstruct_experiments",
+                reconstruction,
+                revision_ids,
+                "selecting_experiments",
+            ),
+            (
+                1,
+                "selecting_experiments",
+                "select_objective_experiments",
+                {},
+                [("objective_experiment_selection", s.selection_id) for s in selections],
+                "synthesizing_findings",
+            ),
+        ):
+            await task_repository.insert_research_task(
+                db,
+                task_id=action,
+                work_item_id="finding-work-item",
+                work_item_revision=revision,
+                stage=stage,
+                action=action,
+                user_id="finding-owner",
+                initial_checkpoint=checkpoint,
+            )
+            await db.flush()
+            await db.execute(
+                update(AgentTaskORM)
+                .where(AgentTaskORM.task_id == action)
+                .values(status="completed")
+            )
+            await work_items.commit_task_revisions(
+                db,
+                work_item_id="finding-work-item",
+                user_id="finding-owner",
+                task_id=action,
+                expected_revision=revision,
+                revision_ids=tuple(outputs),
+                next_stage=next_stage,
+            )
+
         await task_repository.insert_research_task(
             db,
             task_id="finding-task",
             work_item_id="finding-work-item",
-            work_item_revision=1,
+            work_item_revision=2,
             stage="synthesizing_findings",
             action="synthesize_findings",
             user_id="finding-owner",
@@ -311,6 +401,24 @@ async def test_finding_task_materializes_and_replays(
                 }
             },
         )
+        await db.flush()
+        proposal = {
+            "syntheses": [
+                dict(
+                    selection_keys=["selection-1", "selection-2"],
+                    statement="Higher laser power was associated with lower porosity.",
+                    attribution_scope="association_only",
+                    synthesis_status=status,
+                    certainty=0.8,
+                    limitations=["The comparison covers the reported power range."],
+                )
+            ]
+        }
+        digest = sha256(
+            json.dumps(
+                proposal, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode()
+        ).hexdigest()
         await db.execute(
             update(AgentTaskORM)
             .where(AgentTaskORM.task_id == "finding-task")
@@ -318,7 +426,7 @@ async def test_finding_task_materializes_and_replays(
                 status="completed",
                 checkpoint={
                     "research_state": {
-                        "objective_snapshot": {"analysis_version": 1},
+                        "objective_snapshot": dict(snapshot, analysis_version=1),
                         "finding_selection_refs": [
                             {
                                 "selection_key": f"selection-{index}",
@@ -339,26 +447,7 @@ async def test_finding_task_materializes_and_replays(
                             "tool_call_id": "finding-call",
                             "result": {
                                 "status": "succeeded",
-                                "data": {
-                                    "status": "draft",
-                                    "syntheses": [
-                                        {
-                                            "selection_keys": [
-                                                "selection-1",
-                                                "selection-2",
-                                            ],
-                                            "statement": (
-                                                "Higher laser power was associated with lower porosity."
-                                            ),
-                                            "attribution_scope": "association_only",
-                                            "synthesis_status": status,
-                                            "certainty": 0.8,
-                                            "limitations": [
-                                                "The comparison covers the reported power range."
-                                            ],
-                                        }
-                                    ],
-                                },
+                                "data": dict(proposal, status="draft", proposal_digest=digest),
                             },
                         }
                     ],
@@ -387,8 +476,23 @@ async def test_finding_task_materializes_and_replays(
         objective = await db.get(ObjectiveResearchORM, ("finding-workspace", "objective-1"))
         assert objective.payload.get("published_analysis_version") is None
         item = await db.get(WorkItemORM, "finding-work-item")
-        assert (item.current_stage, item.revision) == ("synthesizing_findings", 1)
+        assert (item.current_stage, item.revision) == ("synthesizing_findings", 2)
         objective.payload = {**objective.payload, "active_analysis_version": 1}
+
+    modified = deepcopy(context.checkpoint)
+    modified["operations"][0]["result"]["data"]["syntheses"][0][
+        "statement"
+    ] = "Changed after validation"
+    with pytest.raises(RequestInvalidException) as rejected:
+        await materializer.materialize(
+            context=replace(context, checkpoint=modified), user_id="finding-owner"
+        )
+    assert rejected.value.data["code"] == "research_finding_proposal_invalid"
+    async with postgres_session_factory() as db:
+        assert (await db.get(WorkItemORM, "finding-work-item")).revision == 2
+        assert (
+            await db.get(ObjectiveResearchORM, ("finding-workspace", "objective-1"))
+        ).payload.get("published_analysis_version") is None
 
     findings = await materializer.materialize(
         context=context,
@@ -445,7 +549,7 @@ async def test_finding_task_materializes_and_replays(
     assert item is not None
     assert item.status == "completed"
     assert item.current_stage == "completed"
-    assert item.revision == 2
+    assert item.revision == 3
     assert len(group_links) == 1
     assert len(finding_links) == 1
 

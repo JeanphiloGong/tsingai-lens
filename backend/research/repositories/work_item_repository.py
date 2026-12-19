@@ -851,6 +851,23 @@ class WorkItemRepository:
             )
         ).one_or_none()
 
+    async def accepted_selection_task(self, db, work_item_id, revision):
+        link = ResearchWorkItemTaskORM
+        return await db.scalar(
+            select(link.task_id)
+            .join(AgentTaskORM, AgentTaskORM.task_id == link.task_id)
+            .where(
+                link.work_item_id == work_item_id,
+                link.work_item_revision == revision,
+                link.stage == "selecting_experiments",
+                link.action == "select_objective_experiments",
+                AgentTaskORM.work_item_id == work_item_id,
+                AgentTaskORM.status == "completed",
+            )
+            .order_by(link.created_at.desc(), link.task_id.desc())
+            .limit(1)
+        )
+
     async def commit_task_revisions(
         self,
         db,

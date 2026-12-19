@@ -20,7 +20,10 @@ class ProposeFindingSynthesisCapability:
         return ToolSpec(
             name="propose_finding_synthesis",
             description=(
-                "Synthesize one Finding for each selected experiment dimension. "
+                "With no selections, submit syntheses=[], disposition and reasons. Use "
+                "coverage_incomplete for missing material, otherwise insufficient_evidence "
+                "with gaps grounded in reviewed documents. For selected evidence, "
+                "synthesize one Finding for each supported comparison dimension. "
                 "Use only response-local selection keys from the provided state. "
                 "Do not repeat factors, outcomes, directions or formal IDs. "
                 "Explain the conclusion and preserve attribution limits."
@@ -42,11 +45,7 @@ class ProposeFindingSynthesisCapability:
         )
         for _name, result in reversed(prior_results):
             prior_data = result.get("data")
-            if (
-                isinstance(prior_data, dict)
-                and prior_data.get("proposal_digest") == data["proposal_digest"]
-                and prior_data.get("syntheses") == data["syntheses"]
-            ):
+            if prior_data == data:
                 return ChatToolResult(
                     tool_call_id=context.tool_call_id,
                     status=ToolResultStatus.SUCCEEDED,

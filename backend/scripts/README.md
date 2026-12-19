@@ -10,6 +10,8 @@ benchmark-only directory.
 ## Existing installations
 
 Follow the [staged cutover runbook](../docs/runbooks/chat-retirement.md).
+`verify_installation_files.py` compares a restored directory against its
+protected file inventory, including empty directories and file modes.
 `verify_migration.py` compares isolated PostgreSQL restores using read-only
 transactions. `backfill_conversations.py` and `backfill_agent_tasks.py` run
 at `b71000000006`. `migrate_legacy_research.py` inspects one confirmed

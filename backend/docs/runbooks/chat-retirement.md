@@ -18,8 +18,11 @@ operator before reopening access. Never replay a tool as part of migration.
 Take custom-format dumps of **both** databases from the same maintenance
 window. Keep role definitions and grants under separate access controls.
 Independently back up the deployment bundle, environment files, identity CA,
-client/server certificates and private keys, public TLS, and all of `data/backend`
-including extra collections, derived objects, historical exports and logs.
+client/server certificates and private keys, public TLS, and the full `data/`
+tree, including extra collections, derived objects, historical exports, logs,
+empty directories and any old `lens.sqlite` file. Inventory existing `backups/`
+separately so the capture cannot recursively include its own output. Preserve
+previous recovery points under their original access controls.
 Back up `model-secrets/model-key` separately under the installation's secret
 controls. Follow [model credential recovery](model-key-operations.md). A running
 installation's separate dumps only establish rehearsal inputs. A dump at `0099`
@@ -33,6 +36,49 @@ size and SHA-256 at both ends. A readable `pg_restore --list` covers the
 catalog only. Restore the entire dump with error checking. Do not reuse a
 populated target or overwrite an earlier backup or report.
 
+### Check the complete file restore
+
+Use Python 3.11 or later on Linux. Set `DEPLOY` to the original deployment,
+`CAPTURE` to a new private directory outside it and `RESTORED` to an empty
+restore directory on the isolated server. Create the file inventory during the
+same write freeze as both dumps. Keep paths and manifests private. For example,
+with `CAPTURE` on encrypted storage, run the following from `backend/`.
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+mkdir -m 700 "$CAPTURE"
+python scripts/verify_installation_files.py "$DEPLOY/data" --report "$CAPTURE/data.json"
+python scripts/verify_installation_files.py "$DEPLOY/backups" --report "$CAPTURE/old-backups.json"
+tar --acls --xattrs --numeric-owner -C "$DEPLOY" -cf - data > "$CAPTURE/data.tar"
+(cd "$CAPTURE" && sha256sum data.json data.tar old-backups.json > files.sha256)
+```
+
+Copy the archive and inventories to independently protected storage, verify
+checksums against a trusted copy and restore with the appropriate account.
+Keep the runtime bundle, role definitions, certificates and separately
+controlled master-key backup with their own checksums and access records.
+Run the following on the restore server with `CAPTURE` pointing at the copy.
+
+```bash
+set -euo pipefail
+umask 077
+(cd "$CAPTURE" && sha256sum -c files.sha256)
+mkdir -m 700 "$RESTORED"
+tar --acls --xattrs --same-permissions -C "$RESTORED" -xf "$CAPTURE/data.tar"
+python scripts/verify_installation_files.py "$RESTORED/data" \
+  --compare "$CAPTURE/data.json" --report "$RESTORED/data-diff.json"
+export RESTORED_DATA="$RESTORED/data/backend"
+```
+
+Require zero missing, extra and changed paths. The comparison covers directory
+and file modes, file sizes and content digests. Check owners, ACLs, extended
+attributes and container mount access separately. Review hard links, symbolic
+links and special files separately if the utility stops. Any drift requires a
+new stable capture. A valid SQLite integrity check on a copy confirms file
+readability. Identify the active database from the running configuration.
+
 ## 2. Restore and inventory both databases
 
 Use a private PostgreSQL server with peer authentication or an equivalently
@@ -41,17 +87,22 @@ mail, model calls, workers and outbound writes. The examples use `PGHOST`,
 `PGPORT` and `PGUSER` for this server. Set `BACKUP` to the verified backup,
 `REPORTS` to a new private directory, and `RESTORED_DATA` to an independent
 restore of `data/backend`. Keep these directories outside the checkout.
+Record each source database's owner, encoding, locale provider, collation,
+character classification and collation version. Set `APP_LOCALE` and
+`USER_LOCALE` to the recorded values for a libc deployment where `datcollate`
+and `datctype` agree. For other configurations reproduce the source provider
+and individual settings. Restore the owning roles before the databases.
 
 ```bash
 set -euo pipefail
 umask 077
 mkdir -m 700 "$REPORTS"
-createdb baseline
-createdb identity
+createdb -T template0 --locale="$APP_LOCALE" --encoding=UTF8 -O lens baseline
+createdb -T template0 --locale="$USER_LOCALE" --encoding=UTF8 -O lens_users identity
 pg_restore --single-transaction --exit-on-error -d baseline "$BACKUP/lens.dump"
 pg_restore --single-transaction --exit-on-error -d identity "$BACKUP/lens_users.dump"
-createdb -T baseline candidate
-createdb -T identity users_candidate
+createdb -T baseline -O lens candidate
+createdb -T identity -O lens_users users_candidate
 psql -XAt -d candidate -c 'SELECT current_database(),version_num FROM alembic_version'
 psql -XAt -d users_candidate -c 'SELECT version_id FROM goose_db_version ORDER BY id DESC LIMIT 1'
 ```
@@ -73,7 +124,7 @@ alembic upgrade b71000000006
 python scripts/verify_migration.py intermediate baseline candidate --report "$REPORTS/before-retirement.json"
 pg_dump -Fc -f "$REPORTS/intermediate.dump" candidate
 sha256sum "$REPORTS/intermediate.dump" > "$REPORTS/intermediate.sha256"
-createdb intermediate
+createdb -T template0 --locale="$APP_LOCALE" --encoding=UTF8 -O lens intermediate
 pg_restore --single-transaction --exit-on-error -d intermediate "$REPORTS/intermediate.dump"
 python scripts/verify_migration.py restore candidate intermediate --report "$REPORTS/archive-restore.json"
 ```
@@ -111,8 +162,13 @@ rating author and response digest. Investigate every unresolved path before
 retirement. Review `unresolved_response_ids`, `unlinked_tool_call_ids`,
 `unlinked_model_call_ids`, `unresolved` and `reconciliation_operation_ids`.
 Check unlinked calls against `chat_tool_calls` for pending approvals, unknown
-outcomes and external side effects. Keep the full intermediate dump and the
-review decisions with the reports. ModelCall and tool histories without a
+outcomes and external side effects. Match queued analysis requests to the
+original Workspace, Objective ID and version. Record the resulting status,
+including any failure. For each pending approval record the tool call ID,
+argument digest, decision, execution timestamps and result state. Where no
+decision or execution occurred, keep the proposal unexecuted and have its
+owner decide whether to submit a fresh action after cutover. Keep the full
+intermediate dump and the review decisions with the reports. ModelCall and tool histories without a
 verified final answer stay unassigned. A matching historical rating remains
 readable by its author. A missing Task never grants rating write permission.
 
@@ -170,6 +226,10 @@ Run authenticated API and browser checks for ownership, denied access, paths,
 ratings, source reads, historical and current Findings, and fixed-version
 JSON/CSV. Verify both restored services with their matched mTLS certificates,
 TLS endpoint, login/session validation, model assignments and master key.
+Test an owner and an unrelated account. Verify logout revokes the original
+cookie over HTTP and gRPC. Validate the public HTTPS chain and hostname, then
+check the origin with its own configured trust anchor. A rehearsal using test
+accounts or temporary certificates must record those substitutions.
 Restore-test a post-migration dump independently. Record any remaining gaps.
 
 ## 5. Continue one historical Objective

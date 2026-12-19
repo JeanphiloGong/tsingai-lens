@@ -7,7 +7,14 @@ import { workspaces } from '$lib/workspace/workspaces';
 import { language } from '../../../_shared/i18n';
 
 import type { ConversationMessage } from '$lib/conversation/api';
-import type { TaskSnapshot, Operation, ChatToolResult, TaskState, AgentTurn } from '$lib/agent/api';
+import type {
+	TaskSnapshot,
+	Operation,
+	ChatToolResult,
+	TaskState,
+	AgentTurn,
+	TaskTranscriptEntry
+} from '$lib/agent/api';
 
 type AssistantPageState = {
 	params: { id: string };
@@ -185,6 +192,7 @@ function installApi({
 	messageDeltas = [],
 	messageDelayMs = 0,
 	decisionTurn,
+	transcriptEntries = [],
 	uploadDocument,
 	prepareDocument
 }: {
@@ -196,9 +204,197 @@ function installApi({
 	messageDeltas?: string[];
 	messageDelayMs?: number;
 	decisionTurn?: AgentTurn;
+	transcriptEntries?: TaskTranscriptEntry[];
 	uploadDocument?: (file: File) => Response | Promise<Response>;
 	prepareDocument?: (documentId: string) => Response | Promise<Response>;
 } = {}) {
+	let taskSequence = 0;
+	let taskAccepted = Boolean(
+		trajectory.pending_approval || trajectory.response || transcriptEntries.length
+	);
+	let taskStatus: TaskSnapshot['status'] =
+		trajectory.response?.status ??
+		(trajectory.pending_approval
+			? 'approval_required'
+			: messageTurn?.status === 'rejected'
+				? 'failed'
+				: (messageTurn?.status ?? 'completed'));
+	let taskMessages = [
+		...(trajectory.response
+			? (messageTurn?.messages ?? trajectory.items)
+			: (trajectory.items ?? messageTurn?.messages ?? []))
+	];
+	let taskTranscript = transcriptEntries.length
+		? [...transcriptEntries]
+		: (() => {
+				const messages = messageTurn?.messages ?? [];
+				const entries: TaskTranscriptEntry[] = [];
+				let sequence = 0;
+				for (const item of messages) {
+					for (const call of item.tool_calls) {
+						sequence += 1;
+						entries.push({
+							entry_id: `fixture-use-${call.tool_call_id}`,
+							task_id: 'task_test_1',
+							sequence,
+							checkpoint_revision: 1,
+							kind: 'tool_use',
+							operation_id: `fixture-op-${call.tool_call_id}`,
+							tool_call_id: call.tool_call_id,
+							tool_name: call.name
+						});
+					}
+					if (item.tool_result) {
+						sequence += 1;
+						const result = item.tool_result;
+						const data = result.data;
+						const draft =
+							Array.isArray(data.drafts) && data.drafts[0] && typeof data.drafts[0] === 'object'
+								? (data.drafts[0] as Record<string, unknown>)
+								: null;
+						const process =
+							data.process && typeof data.process === 'object'
+								? (data.process as Record<string, unknown>)
+								: null;
+						entries.push({
+							entry_id: `fixture-result-${result.tool_call_id}`,
+							task_id: 'task_test_1',
+							sequence,
+							checkpoint_revision: 1,
+							kind: 'tool_result',
+							operation_id: `fixture-op-${result.tool_call_id}`,
+							tool_call_id: result.tool_call_id,
+							tool_name:
+								messages
+									.flatMap((candidate) => candidate.tool_calls)
+									.find((call) => call.tool_call_id === result.tool_call_id)?.name ?? null,
+							summary:
+								result.status === 'queued'
+									? 'Run queued. You can continue while it executes.'
+									: Array.isArray(data.drafts)
+										? 'Objective drafts ready for review'
+										: null,
+							safe_output:
+								draft && typeof draft.question === 'string'
+									? `Question: ${draft.question}\nProposal context: ${typeof draft.support_status === 'string' ? draft.support_status : 'unclassified'}`
+									: typeof data.table_markdown === 'string'
+										? `${data.table_markdown}\nShowing part of the tool output.`
+										: process && typeof process.summary === 'string'
+											? process.summary
+											: typeof data.content === 'string'
+												? `${data.content}${data.content_truncated ? '\\nThis Source is bounded; ask the Agent to continue from the returned offset before treating it as complete.' : ''}`.slice(
+														0,
+														420
+													)
+												: null,
+							artifacts: result.resource_refs.map((resource, index) => ({
+								artifact_id: `fixture-artifact-${result.tool_call_id}-${index}`,
+								kind: 'text' as const,
+								title: resource.resource_type,
+								href: resource.href,
+								image_url: null,
+								alt: null,
+								page: null,
+								heading_path: null,
+								caption: null,
+								summary: null
+							}))
+						});
+					}
+				}
+				return entries;
+			})();
+	let taskTriggerMessageId: string | null = taskAccepted
+		? ((messageTurn?.messages ?? taskMessages).find((item) => item.role === 'user')?.message_id ??
+			null)
+		: null;
+	let taskFinalMessageId: string | null = trajectory.response?.message_id ?? null;
+	let taskErrorCode: string | null =
+		trajectory.response?.error_code ?? messageTurn?.error_code ?? null;
+	let decisionApplied = false;
+	const taskExecutionPlan =
+		trajectory.response?.progress?.execution_plan ??
+		messageTurn?.execution_plan ??
+		(messageTurn?.completion_reason === 'resource_budget'
+			? { plan_id: 'task-plan', plan_version: 1, status: 'resource_limited', steps: [] }
+			: messageTurn?.completion_reason === 'no_progress'
+				? { plan_id: 'task-plan', plan_version: 1, status: 'stalled', steps: [] }
+				: messageTurn?.completion_reason === 'emergency_ceiling'
+					? { plan_id: 'task-plan', plan_version: 1, status: 'resource_limited', steps: [] }
+					: null);
+	const taskId = () => `task_test_${taskSequence || 1}`;
+	const finalMessage = () =>
+		[...(messageTurn?.messages ?? taskMessages)]
+			.reverse()
+			.find((item) => item.role === 'assistant' && !item.tool_calls.length);
+	function taskDetail() {
+		const operation = decisionApplied
+			? null
+			: (messageTurn?.pending_approval ?? trajectory.pending_approval ?? null);
+		return {
+			task_id: taskId(),
+			conversation_id: session.conversation_id,
+			trigger_message_id: taskTriggerMessageId,
+			final_message_id: taskFinalMessageId,
+			checkpoint_revision: 1,
+			status: taskStatus,
+			permission_mode: 'confirm',
+			permission_revision: 0,
+			started_at: createdAt,
+			updated_at: createdAt,
+			error_code: taskErrorCode,
+			execution_plan: taskExecutionPlan,
+			active_operation: operation ? { ...operation, task_id: taskId() } : null
+		};
+	}
+	function taskEvents() {
+		const encoder = new TextEncoder();
+		const frame = (event: string, data: unknown) =>
+			encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+		return new Response(
+			new ReadableStream({
+				start(controller) {
+					const [first, ...remaining] = messageDeltas;
+					if (first !== undefined)
+						controller.enqueue(
+							frame('message.delta', {
+								task_id: taskId(),
+								sequence: 1,
+								message_id: taskFinalMessageId ?? 'answer',
+								text: first
+							})
+						);
+					const finish = () => {
+						remaining.forEach((text, index) =>
+							controller.enqueue(
+								frame('message.delta', {
+									task_id: taskId(),
+									sequence: index + 2,
+									message_id: taskFinalMessageId ?? 'answer',
+									text
+								})
+							)
+						);
+						controller.enqueue(
+							frame('task.snapshot', {
+								task_id: taskId(),
+								status: taskStatus,
+								checkpoint_revision: 1,
+								execution_plan: taskExecutionPlan
+							})
+						);
+						controller.close();
+					};
+					if (first !== undefined && messageDelayMs > 0) setTimeout(finish, messageDelayMs);
+					else finish();
+				}
+			}),
+			{ headers: { 'Content-Type': 'text/event-stream' } }
+		);
+	}
+	function persistedMessages() {
+		return taskMessages;
+	}
 	fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
 		const path = requestPath(input);
 		const method = requestMethod(input, init);
@@ -225,11 +421,150 @@ function installApi({
 		if (path === `/api/v1/conversations/${session.conversation_id}` && method === 'GET') {
 			return Promise.resolve(jsonResponse(session));
 		}
-		if (path === `/api/v1/conversations/${session.conversation_id}/messages` && method === 'GET') {
-			return Promise.resolve(jsonResponse(trajectory));
+		if (path === `/api/v1/conversations/${session.conversation_id}/tasks` && method === 'GET')
+			return Promise.resolve(
+				jsonResponse({
+					items: taskAccepted ? [taskDetail()] : [],
+					limit: 100,
+					offset: 0
+				})
+			);
+		const taskMatch = path.match(
+			new RegExp(
+				`/api/v1/conversations/${session.conversation_id}/tasks/([^/]+)(?:/(events|transcript))?$`
+			)
+		);
+		if (taskMatch) {
+			if (taskMatch[2] === 'events') return Promise.resolve(taskEvents());
+			if (taskMatch[2] === 'transcript')
+				return Promise.resolve(
+					jsonResponse({
+						task_id: taskMatch[1],
+						permission_mode: 'confirm',
+						permission_revision: 0,
+						checkpoint_revision: Math.max(
+							1,
+							...taskTranscript.map((entry) => entry.checkpoint_revision)
+						),
+						items: taskTranscript
+					})
+				);
+			return Promise.resolve(jsonResponse(taskDetail()));
 		}
+		if (path === `/api/v1/conversations/${session.conversation_id}/messages` && method === 'GET')
+			return Promise.resolve(
+				jsonResponse({
+					conversation: { ...session, current_task_id: taskAccepted ? taskId() : null },
+					items: persistedMessages(),
+					feedback: trajectory.feedback ?? [],
+					pending_approval: decisionApplied
+						? null
+						: taskAccepted
+							? (messageTurn?.pending_approval ?? trajectory.pending_approval ?? null)
+							: (trajectory.pending_approval ?? null),
+					active_tasks:
+						taskAccepted && ['accepted', 'running', 'approval_required'].includes(taskStatus)
+							? [
+									{
+										task_id: taskId(),
+										status: taskStatus,
+										checkpoint_revision: 1,
+										execution_plan: taskExecutionPlan,
+										active_operation: (() => {
+											const operation = decisionApplied
+												? null
+												: (messageTurn?.pending_approval ?? trajectory.pending_approval ?? null);
+											return operation ? { ...operation, task_id: taskId() } : null;
+										})()
+									}
+								]
+							: []
+				})
+			);
 		if (path === `/api/v1/conversations/${session.conversation_id}/messages` && method === 'POST') {
-			return Promise.resolve(streamResponse(messageTurn!, messageDeltas, messageDelayMs));
+			taskSequence += 1;
+			taskAccepted = true;
+			taskStatus =
+				trajectory.response?.status ??
+				(messageTurn?.status === 'rejected' ? 'failed' : (messageTurn?.status ?? 'completed'));
+			const body = requestBody(input, init);
+			const requestedMessage = typeof body?.message === 'string' ? body.message : '';
+			const existingMessage = [...taskMessages, ...(messageTurn?.messages ?? [])].find(
+				(item) => item.role === 'user' && item.content === requestedMessage
+			);
+			if (existingMessage) {
+				taskTriggerMessageId = existingMessage.message_id;
+				if (messageTurn?.messages.some((item) => item.message_id === existingMessage.message_id))
+					taskMessages = [...messageTurn.messages];
+			} else {
+				const trigger = message(`task_question_${taskSequence}`, 'user', requestedMessage);
+				taskTriggerMessageId = trigger.message_id;
+				taskMessages = [...taskMessages, trigger];
+			}
+			const final = finalMessage();
+			taskFinalMessageId = final?.message_id ?? null;
+			return Promise.resolve(
+				jsonResponse({
+					task_id: taskId(),
+					trigger_message_id: taskTriggerMessageId ?? 'question',
+					status: 'accepted'
+				})
+			);
+		}
+		const operationMatch = path.match(
+			new RegExp(
+				`/api/v1/conversations/${session.conversation_id}/tasks/([^/]+)/operations/([^/]+)/decision$`
+			)
+		);
+		if (operationMatch && method === 'POST') {
+			const decision = requestBody(input, init)?.decision === 'rejected' ? 'rejected' : 'approved';
+			decisionApplied = true;
+			if (decisionTurn) {
+				taskStatus = decisionTurn.status === 'rejected' ? 'failed' : decisionTurn.status;
+				taskMessages = [...taskMessages, ...decisionTurn.messages];
+				taskErrorCode = decisionTurn.error_code;
+				const final = [...decisionTurn.messages]
+					.reverse()
+					.find((item) => item.role === 'assistant' && !item.tool_calls.length);
+				taskFinalMessageId = final?.message_id ?? null;
+				taskTranscript = decisionTurn.messages.flatMap((item, index) => {
+					const result = item.tool_result;
+					if (!result) return [];
+					return [
+						{
+							entry_id: `decision-result-${result.tool_call_id}`,
+							task_id: taskId(),
+							sequence: index + 1,
+							checkpoint_revision: 1,
+							kind: 'tool_result' as const,
+							operation_id: operationMatch[2],
+							tool_call_id: result.tool_call_id,
+							tool_name:
+								(messageTurn?.pending_approval ?? trajectory.pending_approval)?.name ?? null,
+							summary: result.status === 'succeeded' ? 'Succeeded' : result.status,
+							artifacts: result.resource_refs.map((resource, artifactIndex) => ({
+								artifact_id: `decision-artifact-${artifactIndex}`,
+								kind: 'text' as const,
+								title: resource.resource_type,
+								summary: null,
+								href: resource.href,
+								image_url: null,
+								alt: null,
+								page: null,
+								heading_path: null,
+								caption: null
+							}))
+						}
+					];
+				});
+			}
+			return Promise.resolve(
+				jsonResponse({
+					operation_id: operationMatch[2],
+					task_id: operationMatch[1],
+					status: decision
+				})
+			);
 		}
 		if (
 			path ===
@@ -1027,14 +1362,35 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			installApi();
 			const fallback = fetchMock.getMockImplementation()!;
 			fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-				if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST') {
+				if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST')
 					return Promise.resolve(
-						new Response(
-							'event: error\ndata: {"code":"model_unavailable","message":"The model service is temporarily unavailable. Please try again later."}\n\n',
-							{ headers: { 'Content-Type': 'text/event-stream' } }
-						)
+						jsonResponse({
+							task_id: 'task_model_failed',
+							trigger_message_id: 'question',
+							status: 'accepted'
+						})
 					);
-				}
+				if (requestPath(input).endsWith('/tasks/task_model_failed'))
+					return Promise.resolve(
+						jsonResponse({
+							task_id: 'task_model_failed',
+							conversation_id: session.conversation_id,
+							trigger_message_id: 'question',
+							final_message_id: null,
+							checkpoint_revision: 1,
+							status: 'failed',
+							permission_mode: 'confirm',
+							permission_revision: 0,
+							started_at: createdAt,
+							updated_at: createdAt,
+							error_code: 'model_unavailable',
+							active_operation: null
+						})
+					);
+				if (requestPath(input).endsWith('/tasks/task_model_failed/events'))
+					return Promise.resolve(
+						new Response('', { headers: { 'Content-Type': 'text/event-stream' } })
+					);
 				return fallback(input, init);
 			});
 			render(Conversation, { embedded });
@@ -1237,123 +1593,147 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		).toBe(false);
 	});
 
-	it.each([true, false])(
-		'keeps received text through a failed stream and failed recovery read, then resumes once (snapshot=%s)',
-		async (withSnapshot) => {
-			installApi();
-			const fallback = fetchMock.getMockImplementation()!;
-			const question = message('question-1', 'user', 'Compare matched LPBF tensile conditions');
-			const partial = 'Match test temperature, specimen orientation, and heat treatment.';
-			const snapshot: TaskSnapshot = {
-				permission_mode: 'confirm',
-				permission_revision: 3,
-				task_id: 'response-1',
-				checkpoint_revision: 1,
-				started_at: createdAt,
-				updated_at: createdAt,
-				status: 'running',
-				message_id: 'answer-1',
-				message_created_at: createdAt,
-				content: '',
-				progress: { phase: 'responding' },
-				checkpoint_message_id: question.message_id,
-				completion_reason: null,
-				error_code: null,
-				warnings: []
-			};
-			const trajectory: TaskState = {
-				items: [question],
-				feedback: [],
-				pending_approval: null,
-				branches: [],
-				branch_draft: null,
-				running: true,
-				response: withSnapshot ? snapshot : undefined
-			};
-			let offline = false;
-			let recovering = false;
-			let posts = 0;
-			let output!: ReadableStreamDefaultController<Uint8Array>;
-			const event = (name: string, data: unknown) =>
-				new TextEncoder().encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-			fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-				const path = requestPath(input);
-				if (path.endsWith('/messages') && requestMethod(input, init) === 'POST') {
-					posts++;
-					return Promise.resolve(
-						new Response(
-							new ReadableStream({
-								start(controller) {
-									output = controller;
-									controller.enqueue(event('trajectory', trajectory));
-									controller.enqueue(event('text_delta', { content: partial }));
-								}
-							}),
-							{ headers: { 'Content-Type': 'text/event-stream' } }
-						)
-					);
-				}
-				if (offline) return Promise.reject(new TypeError('Network unavailable'));
-				if (recovering && path.endsWith('/messages')) {
-					return Promise.resolve(
-						jsonResponse({
-							...trajectory,
-							response: { ...snapshot, checkpoint_revision: 2, content: partial }
-						})
-					);
-				}
-				if (path.endsWith('/events')) {
-					return Promise.resolve(
-						new Response(
-							event('trajectory', {
-								...trajectory,
-								running: false,
-								items: [
-									question,
-									message('answer-1', 'assistant', partial + ' Keep mismatches explicit.')
-								],
-								response: {
-									...snapshot,
-									checkpoint_revision: 3,
-									status: 'completed',
-									message_id: null,
-									content: ''
-								}
-							}),
-							{ headers: { 'Content-Type': 'text/event-stream' } }
-						)
-					);
-				}
-				return fallback(input, init);
-			});
-			await send(question.content);
-			const answer = browserPage.getByTestId('assistant-message');
-			await expect.element(answer).toHaveTextContent(partial);
-			offline = true;
-			output.error(new TypeError('Connection lost'));
-			await expect
-				.element(browserPage.getByTestId('research-recovery'))
-				.toHaveTextContent('Connection lost.');
-			expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
-			expect(document.querySelectorAll('[data-testid="research-recovery"]')).toHaveLength(1);
-			await expect.element(answer).toHaveTextContent(partial);
-			offline = false;
-			recovering = true;
-			await browserPage.getByRole('button', { name: 'Check result', exact: true }).click();
-			await expect.element(answer).toHaveTextContent('Keep mismatches explicit.');
-			await expect.element(answer).toHaveAttribute('data-message-id', 'answer-1');
-			await expect.element(browserPage.getByRole('alert')).not.toBeInTheDocument();
-			await expect.element(browserPage.getByLabelText('Message', { exact: true })).toBeEnabled();
-			expect(posts).toBe(1);
-		}
-	);
+	it('keeps received text through a failed stream and failed recovery read, then resumes once', async () => {
+		installApi();
+		const fallback = fetchMock.getMockImplementation()!;
+		const question = message('question-1', 'user', 'Compare matched LPBF tensile conditions');
+		const partial = 'Match test temperature, specimen orientation, and heat treatment.';
+		let offline = false;
+		let recovering = false;
+		let posts = 0;
+		let output!: ReadableStreamDefaultController<Uint8Array>;
+		const event = (name: string, data: unknown) =>
+			new TextEncoder().encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+		fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+			const path = requestPath(input);
+			if (path.endsWith('/messages') && requestMethod(input, init) === 'POST') {
+				posts++;
+				return Promise.resolve(
+					jsonResponse({
+						task_id: 'response-1',
+						trigger_message_id: 'question-1',
+						status: 'accepted'
+					})
+				);
+			}
+			if (offline) return Promise.reject(new TypeError('Network unavailable'));
+			if (path.endsWith('/tasks/response-1'))
+				return Promise.resolve(
+					jsonResponse({
+						task_id: 'response-1',
+						conversation_id: session.conversation_id,
+						trigger_message_id: 'question-1',
+						final_message_id: recovering ? 'answer-1' : null,
+						checkpoint_revision: recovering ? 3 : 1,
+						status: recovering ? 'completed' : 'running',
+						permission_mode: 'confirm',
+						permission_revision: 3,
+						started_at: createdAt,
+						updated_at: createdAt,
+						error_code: null,
+						active_operation: null
+					})
+				);
+			if (path.endsWith('/tasks/response-1/events'))
+				return Promise.resolve(
+					new Response(
+						new ReadableStream({
+							start(controller) {
+								output = controller;
+								controller.enqueue(
+									event('message.delta', {
+										task_id: 'response-1',
+										sequence: 1,
+										message_id: 'answer-1',
+										text: partial
+									})
+								);
+								controller.enqueue(
+									event('task.snapshot', {
+										task_id: 'response-1',
+										status: 'running',
+										checkpoint_revision: 1
+									})
+								);
+							}
+						}),
+						{ headers: { 'Content-Type': 'text/event-stream' } }
+					)
+				);
+			if (recovering && path.endsWith('/messages')) {
+				return Promise.resolve(
+					jsonResponse({
+						conversation: session,
+						items: [
+							question,
+							message('answer-1', 'assistant', partial + ' Keep mismatches explicit.')
+						],
+						feedback: [],
+						pending_approval: null,
+						active_tasks: []
+					})
+				);
+			}
+			if (path.endsWith('/events')) {
+				return Promise.resolve(
+					new Response(
+						event('task.snapshot', {
+							task_id: 'response-1',
+							status: 'completed',
+							checkpoint_revision: 3
+						}),
+						{ headers: { 'Content-Type': 'text/event-stream' } }
+					)
+				);
+			}
+			return fallback(input, init);
+		});
+		await send(question.content);
+		const liveAnswer = browserPage
+			.getByTestId('assistant-message')
+			.filter({ hasText: 'Match test temperature' })
+			.first();
+		await expect.element(liveAnswer).toHaveTextContent(partial);
+		offline = true;
+		output.error(new TypeError('Connection lost'));
+		await expect
+			.element(browserPage.getByTestId('research-recovery'))
+			.toHaveTextContent('Connection lost.');
+		await expect
+			.element(
+				browserPage
+					.getByTestId('assistant-message')
+					.filter({ hasText: 'Match test temperature' })
+					.first()
+			)
+			.toHaveTextContent(partial);
+		offline = false;
+		recovering = true;
+		await browserPage.getByRole('button', { name: 'Check result', exact: true }).click();
+		await expect
+			.element(
+				browserPage
+					.getByTestId('assistant-message')
+					.filter({ hasText: 'Keep mismatches explicit.' })
+					.first()
+			)
+			.toHaveTextContent('Keep mismatches explicit.');
+		await expect
+			.element(
+				browserPage
+					.getByTestId('assistant-message')
+					.filter({ hasText: 'Keep mismatches explicit.' })
+					.first()
+			)
+			.toHaveAttribute('data-message-id', 'answer-1');
+		await expect.element(browserPage.getByRole('alert')).not.toBeInTheDocument();
+		await expect.element(browserPage.getByLabelText('Message', { exact: true })).toBeEnabled();
+		expect(posts).toBe(1);
+	});
 
 	for (const embedded of [false, true]) {
 		it(`starts another session during generation and recovers the original (embedded=${embedded})`, async () => {
 			let created = 0;
-			let controller: ReadableStreamDefaultController<Uint8Array>;
-			let originalSignal: AbortSignal | null | undefined;
-			let completed = false;
 			const originalQuestion = message('question-a', 'user', 'Compare the heat treatments');
 			const originalAnswer = message('answer-a', 'assistant', 'Original research completed');
 			const source = {
@@ -1377,94 +1757,190 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				JSON.stringify({ contexts: [source] })
 			);
 			const submitted: string[] = [];
+			let originalAccepted = false;
+			let secondAccepted = false;
+			let originalEventCalls = 0;
+			let originalController: ReadableStreamDefaultController<Uint8Array>;
+			const originalSignal: { value: AbortSignal | null | undefined } = { value: null };
+			let originalCompleted = false;
+			const sseEvent = (name: string, data: unknown) =>
+				`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+			const conversationFor = (id: string) => ({
+				...session,
+				conversation_id: id,
+				status: id === 'chat_1' && originalAccepted && !originalCompleted ? 'running' : 'idle',
+				current_task_id:
+					id === 'chat_1' && originalAccepted
+						? 'task_original'
+						: id === 'chat_2' && secondAccepted
+							? 'task_second'
+							: null
+			});
+			const originalMessages = () =>
+				originalAccepted
+					? originalCompleted
+						? [originalQuestion, originalAnswer]
+						: [originalQuestion]
+					: [];
+			const secondMessages = () =>
+				secondAccepted
+					? [
+							message('question-b', 'user', 'Check specimen counts', {
+								conversation_id: 'chat_2'
+							}),
+							message('answer-b', 'assistant', 'Second research completed', {
+								conversation_id: 'chat_2'
+							})
+						]
+					: [];
+			const taskDetail = (taskId: string) => ({
+				task_id: taskId,
+				conversation_id: taskId === 'task_original' ? 'chat_1' : 'chat_2',
+				trigger_message_id: taskId === 'task_original' ? 'question-a' : 'question-b',
+				final_message_id:
+					taskId === 'task_original' && originalCompleted
+						? 'answer-a'
+						: taskId === 'task_second' && secondAccepted
+							? 'answer-b'
+							: null,
+				checkpoint_revision: taskId === 'task_original' && originalCompleted ? 2 : 1,
+				status:
+					taskId === 'task_original' && originalCompleted
+						? 'completed'
+						: taskId === 'task_second'
+							? 'completed'
+							: 'running',
+				permission_mode: 'confirm',
+				permission_revision: 0,
+				started_at: createdAt,
+				updated_at: createdAt,
+				error_code: null,
+				active_operation: null
+			});
+			const taskList = (id: string) =>
+				id === 'chat_1' && originalAccepted
+					? [taskDetail('task_original')]
+					: id === 'chat_2' && secondAccepted
+						? [taskDetail('task_second')]
+						: [];
 			fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
 				const path = requestPath(input);
 				const method = requestMethod(input, init);
-				if (path === '/api/v1/conversations' && method === 'GET') {
+				if (path === '/api/v1/conversations' && method === 'GET')
 					return jsonResponse({
 						items: Array.from({ length: created }, (_, index) => ({
-							...session,
-							conversation_id: `chat_${index + 1}`,
-							title: index === 0 ? originalQuestion.content : 'Check specimen counts',
-							status: index === 0 && !completed ? 'running' : 'idle'
+							...conversationFor(`chat_${index + 1}`),
+							title: index === 0 ? originalQuestion.content : 'Check specimen counts'
 						})).reverse(),
 						limit: 12,
 						offset: 0
 					});
-				}
 				if (path === '/api/v1/conversations' && method === 'POST') {
-					return jsonResponse(
-						{ ...session, conversation_id: `chat_${++created}` },
-						200,
-						'Request failed.'
-					);
+					const id = `chat_${++created}`;
+					return jsonResponse(conversationFor(id), 200, 'Request failed.');
 				}
-				const id = path.split('/')[4];
-				if (!path.endsWith('/messages')) return jsonResponse({ ...session, conversation_id: id });
-				if (method === 'GET') {
+				const taskMatch = path.match(
+					/^\/api\/v1\/conversations\/(chat_[12])\/tasks\/(task_original|task_second)(?:\/(events|transcript))?$/
+				);
+				if (taskMatch) {
+					const taskId = taskMatch[2];
+					if (taskMatch[3] === 'transcript')
+						return jsonResponse({
+							task_id: taskId,
+							permission_mode: 'confirm',
+							permission_revision: 0,
+							checkpoint_revision: taskDetail(taskId).checkpoint_revision,
+							items: []
+						});
+					if (taskMatch[3] === 'events') {
+						if (taskId === 'task_original') {
+							originalEventCalls += 1;
+							if (originalEventCalls > 1)
+								return jsonResponse({ detail: 'Task events temporarily unavailable' }, 503);
+							return new Response(
+								new ReadableStream({
+									start(controller) {
+										originalController = controller;
+										controller.enqueue(
+											new TextEncoder().encode(
+												sseEvent('task.snapshot', {
+													task_id: taskId,
+													status: 'running',
+													checkpoint_revision: 1
+												})
+											)
+										);
+									}
+								}),
+								{ headers: { 'Content-Type': 'text/event-stream' } }
+							);
+						}
+						return new Response(
+							sseEvent('task.snapshot', {
+								task_id: taskId,
+								status: 'completed',
+								checkpoint_revision: 1
+							}),
+							{ headers: { 'Content-Type': 'text/event-stream' } }
+						);
+					}
+					return jsonResponse(taskDetail(taskId));
+				}
+				const taskListMatch = path.match(/^\/api\/v1\/conversations\/(chat_[12])\/tasks$/);
+				if (taskListMatch)
+					return jsonResponse({ items: taskList(taskListMatch[1]), limit: 100, offset: 0 });
+				const conversationMatch = path.match(/^\/api\/v1\/conversations\/(chat_[12])$/);
+				if (conversationMatch) return jsonResponse(conversationFor(conversationMatch[1]));
+				const messagesMatch = path.match(/^\/api\/v1\/conversations\/(chat_[12])\/messages$/);
+				if (messagesMatch) {
+					const id = messagesMatch[1];
+					if (method === 'GET') {
+						return jsonResponse({
+							conversation: conversationFor(id),
+							items: id === 'chat_1' ? originalMessages() : secondMessages(),
+							feedback: [],
+							pending_approval: null,
+							active_tasks: taskList(id).filter((task) => task.status === 'running')
+						});
+					}
+					submitted.push(id);
+					if (id === 'chat_1') {
+						originalAccepted = true;
+						originalQuestion.content = requestBody(input, init).message;
+						originalQuestion.source_contexts = [source];
+						originalSignal.value = init?.signal;
+						return jsonResponse({
+							task_id: 'task_original',
+							trigger_message_id: 'question-a',
+							status: 'accepted'
+						});
+					}
+					secondAccepted = true;
 					return jsonResponse({
-						items: completed ? [originalQuestion, originalAnswer] : [],
-						running: !completed,
-						pending_approval: null,
-						feedback: []
+						task_id: 'task_second',
+						trigger_message_id: 'question-b',
+						status: 'accepted'
 					});
 				}
-				submitted.push(id);
-				if (id === 'chat_1') {
-					originalQuestion.content = requestBody(input, init).message;
-					originalQuestion.source_contexts = [source];
-					originalSignal = init?.signal;
-					return new Response(
-						new ReadableStream({
-							start(value) {
-								controller = value;
-							}
-						}),
-						{
-							headers: { 'Content-Type': 'text/event-stream' }
-						}
-					);
-				}
-				expect(requestBody(input, init)).not.toHaveProperty('source_contexts');
-				return streamResponse({
-					status: 'completed',
-					completion_reason: 'model_answer',
-					warnings: [],
-					messages: [
-						message('question-b', 'user', 'Check specimen counts', { conversation_id: id }),
-						message('answer-b', 'assistant', 'Second research completed', { conversation_id: id })
-					],
-					pending_approval: null,
-					error_code: null
-				});
+				return jsonResponse({}, 200000, `Unexpected ${method} ${path}`);
 			});
 			const view = render(Conversation, { embedded });
 			const composer = browserPage.getByRole('textbox', { name: 'Message', exact: true });
 			const newSession = browserPage.getByRole('button', { name: 'New session', exact: true });
 			await expect.element(composer).toBeEnabled();
 			await send(originalQuestion.content, composer);
-			await expect.element(newSession).toBeDisabled();
-			await vi.waitFor(() => expect(controller).toBeDefined());
-			controller!.enqueue(
-				new TextEncoder().encode(
-					'event: progress\ndata: {"phase":"reading","cycle_index":1,"elapsed_ms":1}\n\n'
-				)
-			);
+			await vi.waitFor(() => expect(originalController).toBeDefined());
 			await expect.element(newSession).toBeEnabled();
 			await view.rerender({ sourceContextVersion: 1 });
 			await expect
 				.element(browserPage.getByTestId('pending-source-attachments'))
 				.not.toBeInTheDocument();
-			expect(
-				JSON.parse(sessionStorage.getItem('lens.chatSourceContext.researcher_1:col_123')!)
-			).toMatchObject({
-				contexts: [source],
-				submission: { conversation_id: 'chat_1' }
-			});
+			expect(originalQuestion.source_contexts).toEqual([source]);
+			expect(sessionStorage.getItem('lens.chatSourceContext.researcher_1:col_123')).toBeNull();
 			await newSession.click();
 			await expect.element(composer).toBeEnabled();
 			expect(created).toBe(2);
-			expect(originalSignal?.aborted).toBe(true);
+			expect(originalSignal.value?.aborted).toBe(true);
 			await expect
 				.element(browserPage.getByTestId('pending-source-context'))
 				.not.toBeInTheDocument();
@@ -1476,10 +1952,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			await browserPage.getByRole('button', { name: /Compare the heat treatments/ }).click();
 			await expect.element(composer).toBeDisabled();
 			await expect.element(newSession).toBeEnabled();
-			await expect
-				.element(browserPage.getByTestId('pending-source-attachments'))
-				.not.toBeInTheDocument();
-			completed = true;
+			await expect.element(browserPage.getByTestId('research-recovery')).toBeVisible();
+			originalCompleted = true;
+			await browserPage.getByRole('button', { name: 'Check result', exact: true }).click();
 			await expect.element(browserPage.getByText('Original research completed')).toBeVisible();
 			await expect.element(composer).toBeEnabled();
 			await expect
@@ -2276,6 +2751,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			await renderReady();
 			if (window.innerWidth <= 820)
 				await browserPage.getByRole('button', { name: 'Show history' }).click();
+			await browserPage.getByRole('button', { name: 'Conversation actions', exact: true }).click();
 			await browserPage.getByRole('button', { name: 'Delete conversation' }).click();
 			await expect
 				.element(browserPage.getByRole('alert'))
@@ -2313,11 +2789,39 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			let readFails = false;
 			let decisions = 0;
 			fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-				if (requestPath(input).endsWith('/decision')) {
+				const path = requestPath(input);
+				if (path.endsWith('/decision')) {
 					running = true;
 					decisions += 1;
 					return Promise.reject(new TypeError('Connection lost'));
 				}
+				if (running && path.endsWith('/tasks/task_test_1/events')) {
+					if (!completed)
+						return Promise.resolve(jsonResponse({ detail: 'Task stream unavailable' }, 503));
+					return Promise.resolve(
+						new Response(
+							'event: task.snapshot\ndata: {"task_id":"task_test_1","status":"completed","checkpoint_revision":2}\n\n',
+							{ headers: { 'Content-Type': 'text/event-stream' } }
+						)
+					);
+				}
+				if (running && path.endsWith('/tasks/task_test_1'))
+					return Promise.resolve(
+						jsonResponse({
+							task_id: 'task_test_1',
+							conversation_id: session.conversation_id,
+							trigger_message_id: request.message_id,
+							final_message_id: completed ? 'saved_write' : null,
+							checkpoint_revision: completed ? 2 : 1,
+							status: completed ? 'completed' : 'running',
+							permission_mode: 'confirm',
+							permission_revision: 0,
+							started_at: createdAt,
+							updated_at: createdAt,
+							error_code: null,
+							active_operation: null
+						})
+					);
 				if (
 					running &&
 					requestPath(input).endsWith('/messages') &&
@@ -2326,6 +2830,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					if (readFails) return Promise.reject(new TypeError('Recovery connection lost'));
 					return Promise.resolve(
 						jsonResponse({
+							conversation: { ...session, current_task_id: 'task_test_1' },
 							feedback: [],
 							pending_approval: null,
 							items: completed
@@ -2337,7 +2842,17 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 										}),
 										message('answer', 'assistant', 'The approved research question was created.')
 									]
-								: [request]
+								: [request],
+							active_tasks: completed
+								? []
+								: [
+										{
+											task_id: 'task_test_1',
+											status: 'running',
+											checkpoint_revision: 1,
+											active_operation: null
+										}
+									]
 						})
 					);
 				}
@@ -2345,7 +2860,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			});
 			render(Page);
 			await browserPage.getByRole('button', { name: 'Approve and create', exact: true }).click();
-			await browserPage.getByRole('button', { name: 'Retry conversation', exact: true }).click();
 			await expect.element(browserPage.getByTestId('research-recovery')).toBeVisible();
 			await expect.element(browserPage.getByLabelText('Message', { exact: true })).toBeDisabled();
 			if (mode === 'read failure') {
@@ -2377,34 +2891,56 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 	);
 
 	it('aborts recovery and ignores its saved result after logout', async () => {
-		const call = pendingCall();
-		const request = message('request', 'assistant', '', {
-			tool_calls: [
-				{ tool_call_id: call.tool_call_id, name: call.name, arguments: call.arguments, position: 0 }
-			]
-		});
+		const request = message('request', 'assistant', '');
+		const snapshot: TaskSnapshot = {
+			permission_mode: 'confirm',
+			permission_revision: 0,
+			task_id: 'task_test_1',
+			checkpoint_revision: 1,
+			started_at: createdAt,
+			updated_at: createdAt,
+			status: 'running',
+			message_id: null,
+			message_created_at: null,
+			content: '',
+			progress: { phase: 'model' },
+			checkpoint_message_id: null,
+			completion_reason: null,
+			error_code: null,
+			warnings: []
+		};
 		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
-		installApi({ trajectory: { feedback: [], items: [request], pending_approval: null } });
-		render(Page);
-		await expect.element(browserPage.getByTestId('research-recovery')).toBeVisible();
+		installApi({
+			trajectory: { feedback: [], items: [request], pending_approval: null, response: snapshot }
+		});
 		const original = fetchMock.getMockImplementation()!;
 		let finish!: (response: Response) => void;
 		let signal: AbortSignal | null | undefined;
+		let recoveryRead = false;
 		fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-			if (requestPath(input).endsWith('/messages')) {
+			const path = requestPath(input);
+			if (path.endsWith('/tasks/task_test_1/events'))
+				return Promise.reject(new TypeError('Task stream unavailable'));
+			if (recoveryRead && path.endsWith('/messages') && requestMethod(input, init) === 'GET') {
 				signal = init?.signal;
 				return new Promise<Response>((resolve) => {
 					finish = resolve;
 				});
 			}
+			if (path.endsWith('/user-api/v1/logout')) return Promise.resolve(jsonResponse({}));
 			return original(input, init);
 		});
+		render(Page);
+		await expect.element(browserPage.getByTestId('research-recovery')).toBeVisible();
+		recoveryRead = true;
 		await browserPage.getByRole('button', { name: 'Check result', exact: true }).click();
-		await logout().catch(() => undefined);
+		await vi.waitFor(() => expect(finish).toBeDefined());
+		await logout();
 		await expect.element(browserPage.getByTestId('research-recovery')).not.toBeInTheDocument();
 		expect(signal?.aborted).toBe(true);
 		finish(
 			jsonResponse({
+				conversation: { ...session, current_task_id: 'task_test_1' },
 				feedback: [],
 				pending_approval: null,
 				items: [message('private_answer', 'assistant', 'Private recovered research result')]
@@ -2430,44 +2966,61 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					}
 				]
 			});
+			const savedMessages = [
+				request,
+				message('saved_tool_result', 'tool', '', {
+					tool_call_id: call.tool_call_id,
+					tool_result: baseToolResult(call.tool_call_id)
+				}),
+				message('saved_write', 'assistant', 'The approved research question was created.')
+			];
 			localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 			installApi({ trajectory: { feedback: [], items: [request], pending_approval: call } });
 			const original = fetchMock.getMockImplementation()!;
 			let decisions = 0;
 			let saved = false;
+			const completedTask = () =>
+				jsonResponse({
+					task_id: 'task_test_1',
+					conversation_id: session.conversation_id,
+					trigger_message_id: request.message_id,
+					final_message_id: 'saved_write',
+					checkpoint_revision: 2,
+					status: 'completed',
+					permission_mode: 'confirm',
+					permission_revision: 0,
+					started_at: createdAt,
+					updated_at: createdAt,
+					error_code: null,
+					active_operation: null
+				});
+			const completedMessages = () =>
+				jsonResponse({
+					conversation: { ...session, current_task_id: 'task_test_1' },
+					feedback: [],
+					pending_approval: null,
+					active_tasks: [],
+					items: savedMessages
+				});
 			fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
 				const path = requestPath(input);
 				if (path.endsWith('/decision')) {
 					decisions += 1;
 					saved = true;
 					if (decisions === 1) return Promise.reject(new TypeError('Failed to fetch'));
-					return Promise.resolve(
-						jsonResponse({
-							status: 'completed',
-							messages: [],
-							pending_approval: null,
-							completion_reason: null,
-							warnings: [],
-							error_code: null
-						})
-					);
+					return Promise.resolve(jsonResponse({ status: 'accepted' }));
 				}
+				if (saved && path.endsWith('/tasks/task_test_1/events'))
+					return Promise.resolve(
+						new Response(
+							'event: task.snapshot\ndata: {"task_id":"task_test_1","status":"completed","checkpoint_revision":2}\n\n',
+							{ headers: { 'Content-Type': 'text/event-stream' } }
+						)
+					);
+				if (saved && path.endsWith('/tasks/task_test_1')) return completedTask();
 				if (saved && path.endsWith('/messages') && requestMethod(input, init) === 'GET') {
 					if (unavailable && decisions === 1) return Promise.reject(new TypeError('Offline'));
-					return Promise.resolve(
-						jsonResponse({
-							feedback: [],
-							items: [
-								request,
-								message('saved_tool_result', 'tool', '', {
-									tool_call_id: call.tool_call_id,
-									tool_result: baseToolResult(call.tool_call_id)
-								}),
-								message('saved_write', 'assistant', 'The approved research question was created.')
-							],
-							pending_approval: null
-						})
-					);
+					return Promise.resolve(completedMessages());
 				}
 				return original(input, init);
 			});
@@ -2511,9 +3064,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				return Promise.reject(new TypeError('Connection lost'));
 			}
 			if (running && requestPath(input).endsWith('/messages'))
-				return Promise.resolve(
-					jsonResponse({ feedback: [], items: [request], pending_approval: null })
-				);
+				return Promise.reject(new TypeError('Recovery connection lost'));
 			return original(input, init);
 		});
 		render(Page);
@@ -2605,10 +3156,22 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				}
 			});
 			const original = fetchMock.getMockImplementation()!;
+			const sourceTaskId = 'task_source_navigation';
+			let sourceAccepted = false;
+			let sourceBody: Record<string, unknown> | null = null;
+			let sourceEventsController: ReadableStreamDefaultController<Uint8Array> | undefined;
+			const savedItems = persisted
+				? [
+						message('saved_user', 'user', question, { source_contexts: [source] }),
+						message('saved_answer', 'assistant', 'Persisted answer after navigation')
+					]
+				: [];
 			fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
 				const path = requestPath(input);
+				const method = requestMethod(input, init);
 				if (
 					path === '/api/v1/conversations' &&
+					method === 'POST' &&
 					requestBody(input, init)?.workspace_id === 'col_456'
 				)
 					return Promise.resolve(
@@ -2618,20 +3181,73 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 							'Request failed.'
 						)
 					);
-				if (path.endsWith('/messages') && requestMethod(input, init) === 'POST')
+				if (
+					path === `/api/v1/conversations/${session.conversation_id}/messages` &&
+					method === 'POST'
+				) {
+					sourceAccepted = true;
+					sourceBody = requestBody(input, init);
+					return Promise.resolve(
+						jsonResponse({
+							task_id: sourceTaskId,
+							trigger_message_id: 'source-trigger',
+							status: 'accepted'
+						})
+					);
+				}
+				if (sourceAccepted && path.endsWith(`/tasks/${sourceTaskId}/events`)) {
+					const encoder = new TextEncoder();
 					return Promise.resolve(
 						new Response(
 							new ReadableStream({
 								start(controller) {
+									sourceEventsController = controller;
 									controller.enqueue(
-										new TextEncoder().encode(
-											'event: text_delta\ndata: {"content":"Reading source"}\n\n'
+										encoder.encode(
+											`event: message.delta\ndata: ${JSON.stringify({
+												task_id: sourceTaskId,
+												sequence: 1,
+												message_id: 'source-stream',
+												text: 'Reading source'
+											})}\n\n`
 										)
 									);
 								}
 							}),
 							{ headers: { 'Content-Type': 'text/event-stream' } }
 						)
+					);
+				}
+				if (sourceAccepted && path.endsWith(`/tasks/${sourceTaskId}`))
+					return Promise.resolve(
+						jsonResponse({
+							task_id: sourceTaskId,
+							conversation_id: session.conversation_id,
+							trigger_message_id: 'source-trigger',
+							final_message_id: null,
+							checkpoint_revision: 1,
+							status: 'running',
+							permission_mode: 'confirm',
+							permission_revision: 0,
+							started_at: createdAt,
+							updated_at: createdAt,
+							error_code: null,
+							active_operation: null
+						})
+					);
+				if (
+					sourceAccepted &&
+					path === `/api/v1/conversations/${session.conversation_id}/messages` &&
+					method === 'GET'
+				)
+					return Promise.resolve(
+						jsonResponse({
+							conversation: { ...session, current_task_id: null },
+							items: savedItems,
+							feedback: [],
+							pending_approval: null,
+							active_tasks: []
+						})
 					);
 				return original(input, init);
 			});
@@ -2640,6 +3256,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			await expect
 				.element(browserPage.getByText('Reading source', { exact: true }))
 				.toBeInTheDocument();
+			expect(sourceBody).toMatchObject({ message: question, source_contexts: [source] });
+			expect(sourceEventsController).toBeDefined();
 			setPage({
 				params: { id: 'col_456' },
 				url: new URL('http://localhost/workspaces/col_456/assistant')
@@ -2664,7 +3282,14 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 
 	it('keeps a saved rating when approval recovery returns an older feedback snapshot', async () => {
 		localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
-		const answer = message('answer', 'assistant', 'Review the test temperatures before comparing.');
+		const answer = message(
+			'answer',
+			'assistant',
+			'Review the test temperatures before comparing.',
+			{
+				can_rate: true
+			}
+		);
 		const call = pendingCall();
 		const request = message('request', 'assistant', '', {
 			tool_calls: [
@@ -2727,7 +3352,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 			installApi({
 				trajectory: {
-					items: [message('answer', 'assistant', 'Compare matching tensile test conditions.')],
+					items: [
+						message('answer', 'assistant', 'Compare matching tensile test conditions.', {
+							can_rate: true
+						})
+					],
 					pending_approval: null,
 					feedback: []
 				}
@@ -2980,7 +3609,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					([input, init]) =>
 						requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST'
 				);
-				expect(requestBody(posts[1][0], posts[1][1])).not.toHaveProperty('source_contexts');
+				expect(requestBody(posts[1][0], posts[1][1])).toMatchObject({ source_contexts: [] });
 			} else {
 				await expect.element(composer).toHaveValue(question);
 				await expect.element(browserPage.getByTestId('pending-source-attachments')).toBeVisible();
@@ -3024,8 +3653,21 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 							)
 						: pending;
 				}
-				if (path.endsWith('/messages') || stage === 'failure') return pending;
-				return Promise.resolve(jsonResponse(session));
+				if (path.endsWith('/chat_1'))
+					return stage === 'trajectory' ? Promise.resolve(jsonResponse(session)) : pending;
+				if (path.includes('/chat_1/')) return pending;
+				if (path.endsWith('/messages'))
+					return Promise.resolve(
+						jsonResponse({
+							conversation: { ...session, conversation_id: 'chat_2', workspace_id: 'col_456' },
+							items: [],
+							feedback: []
+						})
+					);
+				if (stage === 'failure') return Promise.reject(new TypeError('Old workspace unavailable'));
+				return Promise.resolve(
+					jsonResponse({ ...session, conversation_id: 'chat_2', workspace_id: 'col_456' })
+				);
 			});
 			render(Page);
 			await vi.waitFor(() =>
@@ -3076,11 +3718,40 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			});
 			const original = fetchMock.getMockImplementation()!;
 			fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-				if (requestPath(input) === '/api/v1/conversations')
+				const path = requestPath(input);
+				const method = requestMethod(input, init);
+				if (path === '/api/v1/conversations' && method === 'GET')
+					return Promise.resolve(jsonResponse({ items: [session], limit: 12, offset: 0 }));
+				if (path === '/api/v1/conversations' && method === 'POST') {
+					const body = requestBody(input, init);
+					return Promise.resolve(
+						jsonResponse(
+							body?.workspace_id === 'col_456'
+								? { ...session, conversation_id: 'chat_2', workspace_id: 'col_456' }
+								: session
+						)
+					);
+				}
+				if (path === '/api/v1/conversations/chat_2')
 					return Promise.resolve(
 						jsonResponse({ ...session, conversation_id: 'chat_2', workspace_id: 'col_456' })
 					);
-				if (requestMethod(input, init) === 'POST') return pending;
+				if (path === '/api/v1/conversations/chat_2/messages' && method === 'GET')
+					return Promise.resolve(
+						jsonResponse({
+							conversation: { ...session, conversation_id: 'chat_2', workspace_id: 'col_456' },
+							items: [],
+							feedback: [],
+							pending_approval: null,
+							active_tasks: []
+						})
+					);
+				const delayedRequest =
+					method === 'POST' &&
+					(operation === 'message'
+						? path.endsWith('/messages')
+						: path.endsWith('/operations/op_write_1/decision'));
+				if (delayedRequest) return pending;
 				return original(input, init);
 			});
 			render(Page);
@@ -3093,15 +3764,13 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			} else {
 				await browserPage.getByRole('button', { name: 'Approve and create', exact: true }).click();
 			}
-			const request = fetchMock.mock.calls.find(
-				([input, init]) => requestMethod(input, init) === 'POST'
-			);
 			setPage({
 				params: { id: 'col_456' },
 				url: new URL('http://localhost/workspaces/col_456/assistant')
 			});
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
 			await expect.element(browserPage.getByLabelText('Message', { exact: true })).toBeEnabled();
-			expect(request?.[1]?.signal.aborted).toBe(true);
 			const turn: AgentTurn = {
 				status: 'completed',
 				completion_reason: 'model_answer',
@@ -3110,7 +3779,14 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				pending_approval: null,
 				error_code: null
 			};
-			finish(operation === 'message' ? streamResponse(turn) : jsonResponse(turn));
+			finish(
+				operation === 'message'
+					? streamResponse(turn)
+					: jsonResponse({
+							status: 'accepted',
+							data: null
+						})
+			);
 			await new Promise(requestAnimationFrame);
 			await new Promise(requestAnimationFrame);
 			await expect.element(browserPage.getByText('Old workspace answer')).not.toBeInTheDocument();
@@ -3429,7 +4105,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				);
 				return call ? requestBody(call[0], call[1]) : null;
 			})
-			.toEqual({
+			.toMatchObject({
 				message: 'What does this result support?',
 				model_connection_id: 'lab-a',
 				source_contexts: [sourceContext]
@@ -3552,16 +4228,17 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 	});
 
 	it.each([
-		['completed', 'resource_budget', null, 'Run resource limit reached'],
+		['completed', 'resource_budget', null, 'Run resource limit reached', true],
 		[
 			'failed',
 			null,
 			'model_unavailable',
-			'The model service is temporarily unavailable. Contact an administrator or try again later.'
+			'The model service is temporarily unavailable. Contact an administrator or try again later.',
+			false
 		]
 	] as const)(
 		'restores %s recovery without an execution plan or warnings',
-		async (status, reason, errorCode, title) => {
+		async (status, reason, errorCode, title, canContinue) => {
 			localStorage.setItem('lens.chatSession.researcher_1:col_123', session.conversation_id);
 			installApi({
 				trajectory: {
@@ -3582,16 +4259,34 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						message_id: null,
 						message_created_at: null,
 						content: '',
-						progress: { phase: 'waiting' },
+						progress: {
+							phase: 'waiting',
+							execution_plan:
+								reason === 'resource_budget'
+									? {
+											plan_id: 'saved-plan',
+											plan_version: 2,
+											status: 'resource_limited',
+											steps: []
+										}
+									: null
+						},
 						checkpoint_message_id: 'saved-question'
 					}
 				}
 			});
 			await renderReady();
 			await expect.element(browserPage.getByText(title, { exact: true })).toBeVisible();
-			await expect
-				.element(browserPage.getByRole('button', { name: 'Continue research' }))
-				.toBeEnabled();
+			if (canContinue) {
+				await expect
+					.element(browserPage.getByRole('button', { name: 'Continue research' }))
+					.toBeEnabled();
+			} else {
+				await expect
+					.element(browserPage.getByRole('button', { name: 'Continue research' }))
+					.not.toBeInTheDocument();
+				await expect.element(browserPage.getByRole('alert')).toBeVisible();
+			}
 		}
 	);
 
@@ -3634,7 +4329,8 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					await expect.element(notice).toBeVisible();
 					await expect
 						.element(notice.getByRole('button', { name: 'Continue research' }))
-						.toBeEnabled();
+						.not.toBeInTheDocument();
+					await expect.element(notice).toHaveTextContent('The model service timed out.');
 					const bounds = notice.element().getBoundingClientRect();
 					expect(bounds.left).toBeGreaterThanOrEqual(0);
 					expect(bounds.right).toBeLessThanOrEqual(width);
@@ -3689,14 +4385,44 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						if (requestPath(input).endsWith('/messages') && requestMethod(input, init) === 'POST') {
 							submitted = true;
 							return Promise.resolve(
-								new Response(
-									'event: error\ndata: {"code":"provider_timeout","message":"Provider timeout details"}\n\n',
-									{ headers: { 'Content-Type': 'text/event-stream' } }
-								)
+								jsonResponse({
+									task_id: 'task_timeout',
+									trigger_message_id: 'question',
+									status: 'accepted'
+								})
 							);
 						}
-						if (submitted && unavailable && requestPath(input).endsWith('/messages'))
+						if (
+							submitted &&
+							unavailable &&
+							requestPath(input).endsWith('/messages') &&
+							requestMethod(input, init) === 'GET'
+						)
 							return Promise.reject(new TypeError('Offline'));
+						if (requestPath(input).endsWith('/tasks/task_timeout/events'))
+							return Promise.resolve(
+								new Response('', { headers: { 'Content-Type': 'text/event-stream' } })
+							);
+						if (
+							requestPath(input).endsWith('/tasks/task_timeout') &&
+							requestMethod(input, init) === 'GET'
+						)
+							return Promise.resolve(
+								jsonResponse({
+									task_id: 'task_timeout',
+									conversation_id: session.conversation_id,
+									trigger_message_id: 'question',
+									final_message_id: null,
+									checkpoint_revision: 1,
+									status: 'failed',
+									permission_mode: 'confirm',
+									permission_revision: 0,
+									started_at: createdAt,
+									updated_at: createdAt,
+									error_code: 'provider_timeout',
+									active_operation: null
+								})
+							);
 						return fallback(input, init);
 					});
 					render(Conversation, { embedded });
@@ -3708,11 +4434,21 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 					await browserPage
 						.getByRole('button', { name: locale === 'en' ? 'Send' : '发送', exact: true })
 						.click();
-					await expect
-						.element(browserPage.getByTestId(unavailable ? 'research-recovery' : 'turn-notice'))
-						.toHaveTextContent(
-							locale === 'en' ? 'The model service timed out.' : '模型服务响应超时'
-						);
+					if (unavailable) {
+						await expect
+							.element(browserPage.getByTestId('research-recovery'))
+							.toHaveTextContent(
+								locale === 'en'
+									? 'Connection lost. The background task may still be running. Check the saved result before sending again.'
+									: '连接已断开，后台任务可能仍在运行。请先检查已保存的结果，再发送问题。'
+							);
+					} else {
+						await expect
+							.element(browserPage.getByTestId('turn-notice'))
+							.toHaveTextContent(
+								locale === 'en' ? 'The model service timed out.' : '模型服务响应超时'
+							);
+					}
 					expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
 				}
 			);
@@ -3765,9 +4501,9 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 						installApi({
 							trajectory: { items, pending_approval: null, feedback: [], response },
 							messageTurn:
-								status === 'failed'
+								status === 'failed' || status === 'interrupted'
 									? {
-											status,
+											status: status === 'interrupted' ? 'failed' : status,
 											completion_reason: null,
 											error_code: errorCode,
 											warnings: [],
@@ -3776,21 +4512,6 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 										}
 									: undefined
 						});
-						if (!restored && status === 'interrupted') {
-							const fallback = fetchMock.getMockImplementation()!;
-							fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-								if (
-									requestPath(input).endsWith('/messages') &&
-									requestMethod(input, init) === 'POST'
-								)
-									return Promise.resolve(
-										new Response(`event: snapshot\ndata: ${JSON.stringify(response)}\n\n`, {
-											headers: { 'Content-Type': 'text/event-stream' }
-										})
-									);
-								return fallback(input, init);
-							});
-						}
 						render(Conversation, { embedded });
 						const composer = browserPage.getByLabelText(locale === 'en' ? 'Message' : '消息', {
 							exact: true
@@ -3983,144 +4704,167 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				requestPath(input as string | URL | Request).endsWith('/messages') &&
 				requestMethod(input as string | URL | Request, init as RequestInit) === 'POST'
 		);
-		expect(new Headers(post?.[1]?.headers).get('Accept')).toBe('text/event-stream');
+		expect(new Headers(post?.[1]?.headers).get('Content-Type')).toBe('application/json');
+		const events = fetchMock.mock.calls.find(
+			([input, init]) =>
+				requestPath(input as string | URL | Request).includes('/tasks/task_test_1/events') &&
+				requestMethod(input as string | URL | Request, init as RequestInit) === 'GET'
+		);
+		expect(new Headers(events?.[1]?.headers).get('Accept')).toBe('text/event-stream');
 	});
 
 	it('shows the active paper fragment during streamed reading and clears progress when the answer finishes', async () => {
 		installApi();
-		const composer = await renderReady();
-		const encoder = new TextEncoder();
+		const base = fetchMock.getMockImplementation()!;
+		let accepted = false;
+		let finished = false;
 		let output!: ReadableStreamDefaultController<Uint8Array>;
-		const body = new ReadableStream<Uint8Array>({
-			start(controller) {
-				output = controller;
+		fetchMock.mockImplementation((input, init) => {
+			const path = requestPath(input);
+			const method = requestMethod(input, init);
+			if (path.endsWith('/messages') && method === 'POST') {
+				accepted = true;
+				return jsonResponse({
+					task_id: 'task_reading',
+					trigger_message_id: 'reading-question',
+					status: 'accepted'
+				});
 			}
+			if (path.endsWith('/messages') && method === 'GET')
+				return jsonResponse({
+					conversation: { ...session, current_task_id: accepted ? 'task_reading' : null },
+					items:
+						accepted && finished
+							? [
+									message('reading-question', 'user', 'Check the heat-treatment evidence'),
+									message(
+										'reading-answer',
+										'assistant',
+										'The evidence needs separate HT and HIP comparisons.'
+									)
+								]
+							: accepted
+								? [message('reading-question', 'user', 'Check the heat-treatment evidence')]
+								: [],
+					feedback: [],
+					pending_approval: null,
+					active_tasks: []
+				});
+			if (path.endsWith('/tasks/task_reading'))
+				return jsonResponse({
+					task_id: 'task_reading',
+					conversation_id: session.conversation_id,
+					trigger_message_id: 'reading-question',
+					final_message_id: finished ? 'reading-answer' : null,
+					checkpoint_revision: finished ? 5 : 1,
+					status: finished ? 'completed' : 'running',
+					permission_mode: 'confirm',
+					permission_revision: 0,
+					started_at: createdAt,
+					updated_at: createdAt,
+					error_code: null,
+					active_operation: null
+				});
+			if (path.endsWith('/transcript'))
+				return jsonResponse({
+					task_id: 'task_reading',
+					permission_mode: 'confirm',
+					permission_revision: 0,
+					checkpoint_revision: 0,
+					items: []
+				});
+			if (path.endsWith('/events'))
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							output = controller;
+						}
+					}),
+					{ headers: { 'Content-Type': 'text/event-stream' } }
+				);
+			return base(input, init);
 		});
-		fetchMock.mockResolvedValueOnce(
-			new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
-		);
+		const composer = await renderReady();
 		await composer.fill('Check the heat-treatment evidence');
 		await browserPage.getByRole('button', { name: 'Send' }).click();
-		const progress = browserPage.getByTestId('research-progress');
-		try {
-			const question = message('reading-question', 'user', 'Check the heat-treatment evidence');
-			const navigation = message('navigation', 'tool', '', {
-				tool_call_id: 'search-1',
-				tool_result: {
-					tool_call_id: 'search-1',
-					status: 'succeeded',
-					data: {
-						matches: [
-							{
-								document_id: 'paper-1',
-								document_title: 'Ti6Al4V treatment study',
-								source_ref: 'source-results',
-								page: 7,
-								heading_path: '3.4 Tensile properties',
-								content: 'Elongation depends on the annealing condition.'
-							}
-						]
-					},
-					resource_refs: [],
-					warnings: [],
-					error_code: null,
-					error_message: null
-				}
-			});
-			const reading = message('reading', 'assistant', '', {
-				tool_calls: [
-					{
-						tool_call_id: 'read-1',
-						name: 'read_source',
-						position: 0,
-						arguments: {
-							document_id: 'paper-1',
-							source_ref: 'source-results',
-							source_kind: 'text_window'
-						}
-					}
-				]
-			});
-			const trajectory = {
-				items: [question, navigation, reading],
-				feedback: [],
-				pending_approval: null,
-				running: true
-			};
-			output.enqueue(encoder.encode(`event: trajectory\ndata: ${JSON.stringify(trajectory)}\n\n`));
-			const currentReading = browserPage.getByTestId('current-reading');
-			await expect.element(currentReading).toHaveTextContent('Reading');
-			await expect.element(currentReading).toHaveTextContent('Ti6Al4V treatment study');
-			await expect.element(currentReading).toHaveTextContent('Page 7');
-			await expect.element(currentReading).toHaveTextContent('3.4 Tensile properties');
-			await expect
-				.element(currentReading)
-				.toHaveTextContent('Elongation depends on the annealing condition.');
-			const received = message('read-result', 'tool', '', {
-				tool_call_id: 'read-1',
-				tool_result: {
-					tool_call_id: 'read-1',
-					status: 'succeeded',
-					data: {
-						document_id: 'paper-1',
-						source_ref: 'source-results',
-						page: 7,
-						heading_path: '3.4 Tensile properties',
-						content: 'The full result distinguishes each treatment condition.'
-					},
-					resource_refs: [],
-					warnings: [],
-					error_code: null,
-					error_message: null
-				}
-			});
+		await vi.waitFor(() => expect(output).toBeDefined());
+		const emit = (event: string, sequence: number, fields: object) =>
 			output.enqueue(
-				encoder.encode(
-					`event: trajectory\ndata: ${JSON.stringify({ ...trajectory, items: [...trajectory.items, received] })}\n\n`
+				new TextEncoder().encode(
+					`event: ${event}\ndata: ${JSON.stringify({ task_id: 'task_reading', sequence, ...fields })}\n\n`
 				)
 			);
-			await expect.element(currentReading).toHaveTextContent('Latest retrieved content');
-			await expect
-				.element(currentReading)
-				.toHaveTextContent('The full result distinguishes each treatment condition.');
-			for (const elapsed of [15000, 30000]) {
-				output.enqueue(
-					encoder.encode(
-						`event: progress\ndata: ${JSON.stringify({
-							phase: 'waiting',
-							cycle_index: 2,
-							executed_tool_count: 5,
-							elapsed_ms: elapsed
-						})}\n\n`
-					)
-				);
-				await expect.element(progress).toHaveTextContent('Waiting for the research model');
-				await expect.element(progress).toHaveTextContent(`${elapsed / 1000}s`);
+		const row = browserPage.getByTestId('task-transcript-task_reading');
+		emit('transcript.appended', 1, {
+			entry: {
+				entry_id: 'reading-use',
+				task_id: 'task_reading',
+				sequence: 1,
+				checkpoint_revision: 1,
+				kind: 'tool_use',
+				operation_id: 'read-operation',
+				tool_call_id: 'read-1',
+				tool_name: 'read_source'
 			}
-			const turn: AgentTurn = {
-				status: 'completed',
-				completion_reason: 'model_answer',
-				warnings: [],
-				messages: [
-					message(
-						'msg_wait_answer',
-						'assistant',
-						'The evidence needs separate HT and HIP comparisons.'
-					)
-				],
-				pending_approval: null,
-				error_code: null
-			};
-			output.enqueue(encoder.encode(`event: turn\ndata: ${JSON.stringify(turn)}\n\n`));
-		} finally {
-			output.close();
-		}
-		await expect.element(progress).not.toBeInTheDocument();
+		});
+		await expect.element(row).toBeVisible();
+		await expect.element(row).toHaveTextContent('Read exact Source');
+		emit('transcript.appended', 2, {
+			entry: {
+				entry_id: 'reading-result',
+				task_id: 'task_reading',
+				sequence: 2,
+				checkpoint_revision: 2,
+				kind: 'tool_result',
+				operation_id: 'read-operation',
+				tool_call_id: 'read-1',
+				tool_name: 'read_source',
+				summary: 'Read Ti6Al4V treatment study · 3.4 Tensile properties · p. 7',
+				safe_output: 'The full result distinguishes each treatment condition.',
+				artifacts: [
+					{
+						artifact_id: 'source-result',
+						kind: 'source',
+						title: 'Ti6Al4V treatment study · 3.4 Tensile properties',
+						href: '/workspaces/col_123/documents/paper-1?source_ref=source-results',
+						page: 7
+					}
+				]
+			}
+		});
+		await expect.element(row).toHaveTextContent('Ti6Al4V treatment study');
+		await row.getByText(/Read Ti6Al4V treatment study/).click();
 		await expect
-			.element(browserPage.getByText('The evidence needs separate HT and HIP comparisons.'))
-			.toBeInTheDocument();
+			.element(row)
+			.toHaveTextContent('The full result distinguishes each treatment condition.');
+		await expect
+			.element(row.getByRole('link', { name: /Ti6Al4V treatment study/ }))
+			.toHaveAttribute(
+				'href',
+				'/workspaces/col_123/documents/paper-1?source_ref=source-results&return_to=%2Fworkspaces%2Fcol_123%2Fassistant'
+			);
+		emit('message.delta', 3, {
+			message_id: 'reading-answer',
+			text: 'The evidence needs separate HT and HIP comparisons.'
+		});
+		await expect
+			.element(
+				browserPage.getByText('The evidence needs separate HT and HIP comparisons.', {
+					exact: true
+				})
+			)
+			.toBeVisible();
+		finished = true;
+		emit('message.completed', 4, { message_id: 'reading-answer' });
+		output.close();
+		await expect
+			.element(
+				browserPage.getByText('The evidence needs separate HT and HIP comparisons.', {
+					exact: true
+				})
+			)
+			.toBeVisible();
 	});
-
 	it('shows the canonical research process without technical recovery details', async () => {
 		installApi({
 			messageTurn: {
@@ -4181,32 +4925,51 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				],
 				pending_approval: null,
 				error_code: null
-			}
+			},
+			transcriptEntries: [
+				{
+					entry_id: 'process-use',
+					task_id: 'task_test_1',
+					sequence: 1,
+					checkpoint_revision: 1,
+					kind: 'tool_use',
+					operation_id: 'op_process',
+					tool_call_id: 'call_process_1',
+					tool_name: 'inspect_research_process'
+				},
+				{
+					entry_id: 'process-result',
+					task_id: 'task_test_1',
+					sequence: 2,
+					checkpoint_revision: 1,
+					kind: 'tool_result',
+					operation_id: 'op_process',
+					tool_call_id: 'call_process_1',
+					tool_name: 'inspect_research_process',
+					summary: 'Literature analysis is in progress.',
+					safe_output:
+						'Prepare paper contents\\nAssess paper type and role\\nIdentify materials, variables, and results\\nSynthesize candidate research questions\\nLPBF process review · paper 3 of 10'
+				}
+			]
 		});
 
 		await send('How far has the workspace analysis progressed?');
-
+		const activity = browserPage.getByTestId('task-transcript-task_test_1');
+		await expect.element(activity).toBeVisible();
 		await expect
-			.element(browserPage.getByText('Literature analysis progress', { exact: true }))
+			.element(activity.getByText('Literature analysis progress', { exact: true }))
 			.toBeInTheDocument();
+		await expect.element(activity).toHaveTextContent('Literature analysis is in progress.');
+		await activity.getByRole('button', { name: /step/ }).click();
+		await expect.element(activity).toHaveTextContent('Prepare paper contents');
+		await expect.element(activity).toHaveTextContent('Assess paper type and role');
+		await expect.element(activity).toHaveTextContent('Identify materials, variables, and results');
+		await expect.element(activity).toHaveTextContent('Synthesize candidate research questions');
+		await expect.element(activity).toHaveTextContent('LPBF process review · paper 3 of 10');
 		await expect
-			.element(browserPage.getByText('Literature analysis is in progress.'))
-			.toBeInTheDocument();
-		await expect.element(browserPage.getByText('Prepare paper contents')).toBeInTheDocument();
-		await expect.element(browserPage.getByText('Assess paper type and role')).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('Identify materials, variables, and results'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('Synthesize candidate research questions'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('LPBF process review · paper 3 of 10'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('Screening paper Sources for research themes.'))
-			.not.toBeInTheDocument();
-		await expect.element(browserPage.getByText(/retry|window/i)).not.toBeInTheDocument();
+			.element(activity)
+			.not.toHaveTextContent('Screening paper Sources for research themes.');
+		await expect.element(activity).not.toHaveTextContent(/retry|window/i);
 	});
 
 	it('renders a queued capability as started with a traceable resource', async () => {
@@ -4254,15 +5017,20 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		});
 
 		await send('Start understanding these papers');
-
-		await expect.element(browserPage.getByText('Literature analysis started')).toBeInTheDocument();
-		await expect.element(browserPage.getByText('In progress')).toBeInTheDocument();
+		const activity = browserPage.getByTestId('task-transcript-task_test_1');
+		await expect.element(activity.getByText('Literature analysis', { exact: true })).toBeVisible();
 		await expect
-			.element(browserPage.getByText('Run queued. You can continue while it executes.'))
-			.toBeInTheDocument();
+			.element(
+				activity.getByText('Run queued. You can continue while it executes.', { exact: true })
+			)
+			.toBeVisible();
+		await activity.getByRole('button', { name: /step/ }).click();
+		await activity
+			.getByText('Run queued. You can continue while it executes.', { exact: true })
+			.click();
 		await expect
-			.element(browserPage.getByRole('link', { name: 'Open literature analysis' }))
-			.toHaveAttribute('href', '/workspaces/col_123');
+			.element(activity.getByRole('link', { name: 'document_preparation', exact: true }))
+			.toHaveAttribute('href', '/workspaces/col_123?return_to=%2Fworkspaces%2Fcol_123%2Fassistant');
 	});
 
 	it('shows objective drafts as proposals without creating Core records', async () => {
@@ -4315,13 +5083,15 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 
 		await send('Suggest objectives');
 
+		const activity = browserPage.getByTestId('task-transcript-task_test_1');
+		await expect.element(activity).toBeVisible();
+		await activity.getByRole('button', { name: /step/ }).click();
+		await activity.getByText('Objective drafts ready for review', { exact: true }).click();
 		await expect
-			.element(browserPage.getByText('How does energy input affect grain morphology?'))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('Proposal context: workspace_supported'))
-			.toBeInTheDocument();
-		expect(document.querySelectorAll('[data-testid="research-artifact"]')).toHaveLength(1);
+			.element(activity)
+			.toHaveTextContent('Question: How does energy input affect grain morphology?');
+		await expect.element(activity).toHaveTextContent('Proposal context: workspace_supported');
+		expect(document.querySelectorAll('[data-testid="research-artifact"]')).toHaveLength(0);
 		expect(
 			fetchMock.mock.calls.some(([input]) =>
 				requestPath(input as string | URL | Request).includes('/objectives')
@@ -4432,30 +5202,22 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 
 		await send('Inspect this table and draft the paper experiment');
 
-		await expect.element(browserPage.getByText('Complete Source table')).toBeInTheDocument();
+		const activity = browserPage.getByTestId('task-transcript-task_test_1');
+		await expect.element(activity).toBeVisible();
+		await activity.getByRole('button', { name: /step/ }).click();
+		await activity.getByText('Complete table', { exact: false }).click();
+		await expect.element(activity).toHaveTextContent('P150');
+		await expect.element(activity).toHaveTextContent('82');
+		await expect.element(activity).toHaveTextContent('The P150 condition reached 82% elongation.');
 		await expect
-			.element(browserPage.getByRole('cell', { name: 'P150', exact: true }))
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('cell', { name: '82', exact: true }))
-			.toBeInTheDocument();
-		await expect.element(browserPage.getByText('Complete Source content')).toBeInTheDocument();
-		await expect
-			.element(browserPage.getByText('The P150 condition reached 82% elongation.'))
-			.toBeInTheDocument();
-		await expect
-			.element(
-				browserPage.getByText(
-					'This Source is bounded; ask the Agent to continue from the returned offset before treating it as complete.'
-				)
-			)
-			.toBeInTheDocument();
-		await expect
-			.element(browserPage.getByRole('heading', { name: 'PaperExperiment draft completed' }))
-			.toBeInTheDocument();
+			.element(activity)
+			.toHaveTextContent(
+				'This Source is bounded; ask the Agent to continue from the returned offset before treating it as complete.'
+			);
+		await expect.element(activity).toHaveTextContent('PaperExperiment draft');
 		expect(
 			document.querySelector(
-				'a[href="/workspaces/col_123/documents/doc_1?view=paper-experiment-draft"]'
+				'a[href="/workspaces/col_123/documents/doc_1?view=paper-experiment-draft&return_to=%2Fworkspaces%2Fcol_123%2Fassistant"]'
 			)
 		).not.toBeNull();
 	});
@@ -4497,7 +5259,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await send('Save the research plan');
 
 		await expect
-			.element(browserPage.getByText('Save research plan', { exact: true }))
+			.element(
+				browserPage.getByLabelText('Approval required').getByText('Save research plan', {
+					exact: true
+				})
+			)
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -4587,7 +5353,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await send('Save the reviewed paper experiment');
 
 		await expect
-			.element(browserPage.getByText('PaperExperiment revision', { exact: true }))
+			.element(
+				browserPage.getByLabelText('Approval required').getByText('PaperExperiment revision', {
+					exact: true
+				})
+			)
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -4682,10 +5452,12 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				([input, init]) =>
 					requestPath(input).endsWith('/decision') && requestMethod(input, init) === 'POST'
 			);
-			expect(requestBody(decisionRequest![0], decisionRequest![1])).toEqual({
+			const decisionBody = requestBody(decisionRequest![0], decisionRequest![1]);
+			expect(decisionBody).toMatchObject({
 				decision,
 				arguments_digest: call.arguments_digest
 			});
+			expect(decisionBody?.request_id).toEqual(expect.any(String));
 		}
 	);
 
@@ -4721,7 +5493,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await send('Start understanding these papers');
 
 		await expect
-			.element(browserPage.getByText('Literature analysis', { exact: true }))
+			.element(
+				browserPage.getByLabelText('Approval required').getByText('Literature analysis', {
+					exact: true
+				})
+			)
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -4768,7 +5544,11 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await send('Analyze this question');
 
 		await expect
-			.element(browserPage.getByText('Research question evidence analysis', { exact: true }))
+			.element(
+				browserPage
+					.getByLabelText('Approval required')
+					.getByText('Research question evidence analysis', { exact: true })
+			)
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -4814,7 +5594,13 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 		await send('Confirm this research question');
 
 		await expect
-			.element(browserPage.getByText('Research question confirmation', { exact: true }))
+			.element(
+				browserPage
+					.getByLabelText('Approval required')
+					.getByText('Research question confirmation', {
+						exact: true
+					})
+			)
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -4925,10 +5711,12 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				requestPath(input as string | URL | Request).endsWith('/decision') &&
 				requestMethod(input as string | URL | Request, init as RequestInit) === 'POST'
 		);
-		expect(requestBody(decisionRequest![0], decisionRequest![1])).toEqual({
+		const decisionBody = requestBody(decisionRequest![0], decisionRequest![1]);
+		expect(decisionBody).toMatchObject({
 			decision: 'rejected',
 			arguments_digest: 'digest_exact_1'
 		});
+		expect(decisionBody?.request_id).toEqual(expect.any(String));
 		await expect
 			.element(browserPage.getByRole('link', { name: 'Open research objective' }))
 			.not.toBeInTheDocument();
@@ -4940,6 +5728,7 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 			trajectory: {
 				feedback: [],
 				items: [
+					message('msg_user_1', 'user', 'Create the grain objective'),
 					message('msg_call_write', 'assistant', '', {
 						tool_call_id: null,
 						tool_calls: [
@@ -4992,10 +5781,14 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 
 		await browserPage.getByRole('button', { name: 'Approve and create' }).click();
 
-		const objectiveLink = browserPage.getByRole('link', { name: 'Open research objective' });
-		await expect
-			.element(objectiveLink)
-			.toHaveAttribute('href', '/workspaces/col_123/objectives/obj_new_1');
+		const activity = browserPage.getByTestId('task-transcript-task_test_1');
+		await expect.element(activity).toBeVisible();
+		await activity.getByRole('button', { name: /step/ }).click();
+		expect(
+			document.querySelector(
+				'a[href="/workspaces/col_123/objectives/obj_new_1?return_to=%2Fworkspaces%2Fcol_123%2Fassistant"]'
+			)
+		).not.toBeNull();
 		await expect
 			.element(browserPage.getByText('The objective candidate was created for your review.'))
 			.toBeInTheDocument();
@@ -5004,10 +5797,12 @@ describe('workspaces/[id]/assistant Research Agent', () => {
 				requestPath(input as string | URL | Request).endsWith('/decision') &&
 				requestMethod(input as string | URL | Request, init as RequestInit) === 'POST'
 		);
-		expect(requestBody(decisionRequest![0], decisionRequest![1])).toEqual({
+		const decisionBody = requestBody(decisionRequest![0], decisionRequest![1]);
+		expect(decisionBody).toMatchObject({
 			decision: 'approved',
 			arguments_digest: 'digest_exact_1'
 		});
+		expect(decisionBody?.request_id).toEqual(expect.any(String));
 	});
 
 	it('restores a persisted pending approval after refresh', async () => {

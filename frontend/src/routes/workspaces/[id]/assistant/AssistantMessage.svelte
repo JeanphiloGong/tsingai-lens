@@ -27,6 +27,13 @@
 	export let progress: ChatProgress | null = null;
 	export let progressHistory: ChatProgress[] = [];
 	export let readings: CurrentReading[] = [];
+	$: activeProgress =
+		progress &&
+		!['completed', 'failed', 'approval_required', 'interrupted', 'cancelled', 'terminal'].includes(
+			progress.phase
+		)
+			? progress
+			: null;
 </script>
 
 <article
@@ -45,8 +52,8 @@
 				})}
 			</p>
 		{/if}
-		{#if (streaming || recovering) && progress}
-			<ResearchProgress {progress} {progressHistory} {readings} />
+		{#if (streaming || recovering) && activeProgress}
+			<ResearchProgress progress={activeProgress} {progressHistory} {readings} />
 		{/if}
 		{#if taskId && entries.length}
 			<TaskTranscriptActivity {taskId} {entries} {live} />

@@ -19,6 +19,7 @@ from infra.persistence.postgres.models.workspace import (
 )
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 
 @dataclass(frozen=True)
@@ -431,6 +432,13 @@ async def load_workspace_documents(
 ) -> tuple[StoredDocument, ...]:
     rows = await db.execute(
         select(DocumentORM, DocumentPreparationORM)
+        .options(load_only(
+            DocumentPreparationORM.status,
+            DocumentPreparationORM.parser_version,
+            DocumentPreparationORM.profile_json,
+            DocumentPreparationORM.source_fingerprint,
+            DocumentPreparationORM.preparation_fingerprint,
+        ))
         .outerjoin(
             DocumentPreparationORM,
             DocumentPreparationORM.document_id == DocumentORM.document_id,

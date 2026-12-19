@@ -134,6 +134,7 @@ async def test_workspace_repository_round_trips_preparation_stage_fingerprints(
             DocumentPreparationORM(
                 document_id=document.document.document_id,
                 source_format="pdf",
+                status="ready",
                 parser_name="test-parser",
                 parser_version="source-runtime.v1",
                 source_fingerprint="a" * 64,
@@ -155,19 +156,20 @@ async def test_workspace_repository_round_trips_preparation_stage_fingerprints(
         )
     prepared = replace(
         document,
-        document=replace(
-            document.document,
-            status="ready",
-            parser_version="source-runtime.v1",
-            document_analysis_version="document-profile.v1+paper-map.v1",
-            source_fingerprint="a" * 64,
-            profile_fingerprint="b" * 64,
-            preparation_fingerprint="b" * 64,
-        ),
+        status="ready",
+        parser_version="source-runtime.v1",
+        document_analysis_version="document-profile.v1+paper-map.v1",
+        source_fingerprint="a" * 64,
+        profile_fingerprint="b" * 64,
+        preparation_fingerprint="b" * 64,
         updated_at="2026-08-27T00:02:00+00:00",
     )
 
     assert await workspace_repository.update_document(prepared) is True
+    aggregate = await workspace_repository.read_workspace(workspace.workspace.workspace_id)
+    assert aggregate.documents == (prepared,)
+    from document.repositories.profile_repository import ProfileRepo
+    assert await ProfileRepo.list_workspace(workspace.workspace.workspace_id) == ()
     assert (
         await workspace_repository.read_document(
             workspace.workspace.workspace_id,

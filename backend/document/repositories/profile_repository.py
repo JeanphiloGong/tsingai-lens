@@ -119,6 +119,10 @@ def _profile_from_row(row: DocumentPreparationORM | None) -> DocumentProfile | N
     if row is None or not row.profile_json:
         return None
     payload = row.profile_json
+    # Historical classifiers did not produce a navigation description. The
+    # parsed Source stays readable until an explicit profile refresh.
+    if "description" not in payload and ("confidence" in payload or "profile_status" in payload):
+        return None
     return DocumentProfile(
         document_id=row.document_id,
         doc_type=payload["doc_type"],

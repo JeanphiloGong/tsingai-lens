@@ -161,6 +161,25 @@ parent edge, Fork owner and source, answer content, Source contexts, original
 rating author and response digest. Investigate every unresolved path before
 retirement. Review `unresolved_response_ids`, `unlinked_tool_call_ids`,
 `unlinked_model_call_ids`, `unresolved` and `reconciliation_operation_ids`.
+Run the read-only write review on the independently restored **intermediate**
+archive before retiring Chat storage. It reads the original tool and decision
+columns, including writes without a verified producing Task.
+
+```bash
+python scripts/review_legacy_writes.py intermediate --report "$REPORTS/write-review.json"
+```
+
+Exit status 2 with a report means that `requires_review` lists calls needing
+an operator decision. Stop here and investigate them. A missing report or a
+command error requires investigation too. The report retains each original
+call ID and marks a Fork copy with `copied_from_call_id` only when every
+parent agrees on ownership, the branch point, the assistant message and the
+full call record apart from its local IDs. Counts include copies. The number
+of distinct queued versions uses the Workspace, Objective and analysis version.
+A queued call can point to a failed analysis. A copied approval confers no
+authority to execute a tool. Keep the report private and record the operator's
+decision and supporting evidence for each unresolved call alongside it.
+
 Check unlinked calls against `chat_tool_calls` for pending approvals, unknown
 outcomes and external side effects. Match queued analysis requests to the
 original Workspace, Objective ID and version. Record the resulting status,
@@ -168,8 +187,8 @@ including any failure. For each pending approval record the tool call ID,
 argument digest, decision, execution timestamps and result state. Where no
 decision or execution occurred, keep the proposal unexecuted and have its
 owner decide whether to submit a fresh action after cutover. Keep the full
-intermediate dump and the review decisions with the reports. ModelCall and tool histories without a
-verified final answer stay unassigned. A matching historical rating remains
+intermediate dump and the review decisions with the reports. ModelCall and
+tool histories without a verified final answer stay unassigned. A matching historical rating remains
 readable by its author. A missing Task never grants rating write permission.
 
 The intermediate archive retains the full tool calls, snapshots, old permission

@@ -14,7 +14,9 @@ Follow the [staged cutover runbook](../docs/runbooks/chat-retirement.md).
 protected file inventory, including empty directories and file modes.
 `verify_migration.py` compares isolated PostgreSQL restores using read-only
 transactions. `backfill_conversations.py` and `backfill_agent_tasks.py` run
-at `b71000000006`. `migrate_legacy_research.py` inspects one confirmed
+at `b71000000006`. `review_legacy_writes.py` reads the restored archive at
+that revision and lists approval and execution records for manual review.
+`migrate_legacy_research.py` inspects one confirmed
 historical Objective after the cutover and writes only with `--apply`.
 For a rejected v1 screening attempt with existing experiments, follow
 [reconstruction recovery](../docs/runbooks/reconstruction-recovery.md).

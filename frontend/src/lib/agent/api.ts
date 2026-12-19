@@ -274,6 +274,7 @@ type TaskDetail = TaskPolicySnapshot & {
 	updated_at: string;
 	error_code: string | null;
 	active_operation: Operation | null;
+	execution_plan?: ChatExecutionPlan | null;
 };
 
 type TaskListResponse = {
@@ -502,7 +503,7 @@ function taskSnapshot(task: TaskDetail): TaskSnapshot {
 		message_id: task.final_message_id,
 		message_created_at: null,
 		content: '',
-		progress: { phase: task.status },
+		progress: { phase: task.status, execution_plan: task.execution_plan ?? null },
 		checkpoint_message_id: null,
 		completion_reason: task.status === 'completed' ? 'model_answer' : null,
 		error_code: task.error_code,

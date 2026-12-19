@@ -8,6 +8,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from infra.persistence.database import AsyncSessionLocal
+from agent_core.context.derived import (
+    execution_plan_candidates,
+    normalize_execution_plan,
+)
+from agent_core.domain.models import Operation
 from infra.persistence.postgres.models.chat import (
     AgentOperationORM,
     AgentTaskORM,
@@ -83,6 +88,38 @@ class ResearchTaskRecord:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _execution_plan(checkpoint: dict[str, Any]) -> dict[str, object] | None:
+    operations: list[Operation] = []
+    raw_operations = checkpoint.get("operations")
+    if isinstance(raw_operations, list):
+        for item in raw_operations:
+            if not isinstance(item, dict):
+                continue
+            try:
+                operations.append(Operation(**item))
+            except (TypeError, ValueError):
+                continue
+
+    context_state = checkpoint.get("context_state")
+    context_plan = context_state.get("execution_plan") if isinstance(context_state, dict) else None
+    candidates: list[tuple[int, int, str, dict[str, Any]]] = []
+    for version, operation_id, plan in execution_plan_candidates(operations):
+        normalized = normalize_execution_plan(plan, fallback_version=version)
+        if normalized is not None:
+            candidates.append((version, 1, operation_id, normalized))
+    normalized_context = normalize_execution_plan(context_plan)
+    if normalized_context is not None:
+        candidates.append((normalized_context["plan_version"], 0, "", normalized_context))
+
+    for _version, _source_priority, _operation_id, value in sorted(
+        candidates,
+        key=lambda item: (item[0], item[1], item[2]),
+        reverse=True,
+    ):
+        return value
+    return None
 
 
 class AgentTaskRepository:
@@ -476,6 +513,7 @@ class AgentTaskRepository:
                 "permission_mode": task.permission_mode,
                 "permission_revision": task.permission_revision,
                 "error_code": task.checkpoint.get("error_code"),
+                "execution_plan": _execution_plan(task.checkpoint),
                 "checkpoint_revision": task.checkpoint_revision,
                 "operations": task.checkpoint.get("operations", []),
                 "final_message_id": None,
@@ -662,6 +700,7 @@ class AgentTaskRepository:
                 "permission_mode": task.permission_mode,
                 "permission_revision": task.permission_revision,
                 "error_code": task.checkpoint.get("error_code"),
+                "execution_plan": _execution_plan(task.checkpoint),
                 "checkpoint_revision": task.checkpoint_revision,
                 **({"operations": task.checkpoint.get("operations", [])} if include_operations else {}),
                 "active_operation_id": (
@@ -966,6 +1005,7 @@ class AgentTaskRepository:
             "permission_mode": task.permission_mode,
             "permission_revision": task.permission_revision,
             "error_code": task.checkpoint.get("error_code"),
+            "execution_plan": _execution_plan(task.checkpoint),
             "checkpoint_revision": task.checkpoint_revision,
             "active_operation_id": active_operation_id,
             "active_operation": None,

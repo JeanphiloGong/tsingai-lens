@@ -26,6 +26,14 @@ consumers.
   "permission_mode":"confirm",
   "permission_revision":3,
   "checkpoint_revision":4,
+  "execution_plan": {
+    "plan_id":"plan_01",
+    "plan_version":2,
+    "status":"resource_limited",
+    "steps":[
+      {"step_id":"compare","action":"Compare the saved Sources","status":"in_progress"}
+    ]
+  },
   "active_operation_id":"op_03",
   "active_operation":{
     "operation_id":"op_03",
@@ -42,6 +50,10 @@ consumers.
   "updated_at":"2026-11-19T02:16:08Z"
 }
 ```
+
+The optional `execution_plan` is `null` when no valid plan has been committed. When present, it contains only `plan_id`, `plan_version`, `status`, `steps`, and optional researcher-facing `request`, `model_status`, `explanation`, and `blocking_reason` strings. `plan_id` and each `step_id` are limited to 128 characters, `action` to 240 characters, optional strings to 512 characters, and `steps` to 32 unique entries with at most one `in_progress` entry. `plan_version` is a positive integer no larger than `2^53-1`. Invalid or inconsistent historical checkpoint candidates are omitted and an older valid candidate may be used. The same projection is used by Task detail, Task list, and the initial SSE snapshot. Extra checkpoint and provider fields are never returned.
+
+The Conversation and research Agents expose `update_execution_plan` as a runtime-owned, approval-free capability. Its validated result is committed as an Operation through the normal Task checkpoint path. The Task repository then derives the latest successful plan and returns only its bounded public projection. This keeps execution state separate from scientific Evidence and excludes provider payloads and hidden reasoning.
 
 ### `GET /api/v1/conversations/{conversation_id}/tasks`
 
@@ -115,7 +127,7 @@ Example events:
 
 ```text
 event: task.snapshot
-data: {"task_id":"task_07","checkpoint_revision":4,"status":"running","permission_mode":"confirm","permission_revision":3,"operations":[{"operation_id":"op_03","name":"write_result","status":"approval_required","decision_basis":"scope_grant","effective_permission_mode":"confirm","authorization_revision":3}]}
+data: {"task_id":"task_07","checkpoint_revision":4,"status":"running","permission_mode":"confirm","permission_revision":3,"execution_plan":{"plan_id":"plan_01","plan_version":2,"status":"in_progress","steps":[{"step_id":"compare","action":"Compare the saved Sources","status":"in_progress"}]},"operations":[{"operation_id":"op_03","name":"write_result","status":"approval_required","decision_basis":"scope_grant","effective_permission_mode":"confirm","authorization_revision":3}]}
 
 event: message.delta
 data: {"task_id":"task_07","message_id":"msg_09","content":"Reading the file"}

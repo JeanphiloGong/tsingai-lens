@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 TaskStatus = Literal[
@@ -17,11 +17,53 @@ TaskStatus = Literal[
     "cancelled",
 ]
 
+TaskExecutionPlanStatus = Literal[
+    "in_progress",
+    "completed",
+    "awaiting_approval",
+    "waiting_for_clarification",
+    "scientific_refusal",
+    "permission_denied",
+    "stalled",
+    "technical_failure",
+    "resource_limited",
+]
+
 
 class TaskAcceptedResponse(BaseModel):
     task_id: str
     trigger_message_id: str
     status: Literal["accepted"]
+
+
+class TaskExecutionPlanStep(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    step_id: str = Field(min_length=1, max_length=128)
+    action: str = Field(min_length=1, max_length=240)
+    status: Literal["pending", "in_progress", "completed", "blocked"]
+
+
+class TaskExecutionPlan(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    plan_id: str = Field(min_length=1, max_length=128)
+    plan_version: int = Field(ge=1, le=2**53 - 1, strict=True)
+    request: str | None = Field(default=None, min_length=1, max_length=512)
+    status: TaskExecutionPlanStatus
+    model_status: str | None = Field(default=None, min_length=1, max_length=512)
+    explanation: str | None = Field(default=None, min_length=1, max_length=512)
+    blocking_reason: str | None = Field(default=None, min_length=1, max_length=512)
+    steps: list[TaskExecutionPlanStep] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def validate_step_invariants(self) -> "TaskExecutionPlan":
+        step_ids = [step.step_id for step in self.steps]
+        if len(step_ids) != len(set(step_ids)):
+            raise ValueError("execution plan step IDs must be unique")
+        if sum(step.status == "in_progress" for step in self.steps) > 1:
+            raise ValueError("execution plan may have at most one in_progress step")
+        return self
 
 
 class TaskResponse(BaseModel):
@@ -38,6 +80,7 @@ class TaskResponse(BaseModel):
     error_code: str | None = None
     active_operation_id: str | None
     active_operation: dict[str, object] | None = None
+    execution_plan: TaskExecutionPlan | None = None
     started_at: datetime
     updated_at: datetime
 
@@ -140,6 +183,9 @@ __all__ = [
     "StopRequest",
     "TaskAcceptedResponse",
     "TaskActionResponse",
+    "TaskExecutionPlan",
+    "TaskExecutionPlanStep",
+    "TaskExecutionPlanStatus",
     "TaskListResponse",
     "TaskResponse",
     "TaskTranscriptArtifact",

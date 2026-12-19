@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -74,6 +75,21 @@ async def test_task_api_approval_resume_and_sse(
                 status="approval_required",
                 checkpoint_revision=0,
                 checkpoint={
+                    "context_state": {
+                        "execution_plan": {
+                            "plan_id": "plan-agent-v4",
+                            "plan_version": 2,
+                            "status": "resource_limited",
+                            "steps": [
+                                {
+                                    "step_id": "compare",
+                                    "action": "Compare the saved Sources",
+                                    "status": "in_progress",
+                                }
+                            ],
+                            "provider_payload": "must-not-leak",
+                        }
+                    },
                     "operations": [
                         {
                             "operation_id": "agent-v4-operation",
@@ -144,6 +160,22 @@ async def test_task_api_approval_resume_and_sse(
         assert detail.json()["data"]["active_operation"]["arguments_digest"] == "a" * 64
         assert detail.json()["data"]["active_operation"]["effective_permission_mode"] == "auto"
         assert detail.json()["data"]["active_operation"]["authorization_revision"] == 1
+        assert detail.json()["data"]["execution_plan"] == {
+            "plan_id": "plan-agent-v4",
+            "plan_version": 2,
+            "request": None,
+            "status": "resource_limited",
+            "model_status": None,
+            "explanation": None,
+            "blocking_reason": None,
+            "steps": [
+                {
+                    "step_id": "compare",
+                    "action": "Compare the saved Sources",
+                    "status": "in_progress",
+                }
+            ],
+        }
 
         listed = await client.get(
             f"{BASE}/agent-v4-conversation/tasks",
@@ -206,6 +238,17 @@ async def test_task_api_approval_resume_and_sse(
         assert '"checkpoint_revision": 1' in events.text
         assert '"permission_mode": "auto"' in events.text
         assert '"permission_revision": 1' in events.text
+        snapshot_frame = next(
+            frame for frame in events.text.split("\n\n") if frame.startswith("event: task.snapshot")
+        )
+        snapshot = json.loads(
+            next(line.removeprefix("data: ") for line in snapshot_frame.splitlines() if line.startswith("data:"))
+        )
+        assert snapshot["execution_plan"]["plan_id"] == "plan-agent-v4"
+        assert snapshot["execution_plan"]["plan_version"] == 2
+        assert snapshot["execution_plan"]["status"] == "resource_limited"
+        assert "provider_payload" not in snapshot["execution_plan"]
+        assert "provider_payload" not in events.text
         assert '"decision_basis": "explicit"' in events.text
         assert '"effective_permission_mode": "auto"' in events.text
         assert '"authorization_revision": 1' in events.text

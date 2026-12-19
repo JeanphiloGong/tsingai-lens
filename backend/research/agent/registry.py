@@ -23,6 +23,7 @@ from research.agent.capabilities.finding_synthesis import (
 )
 from agent_core.skills.runtime import load_skill_spec
 from agent_core.skills.registry import skill_catalog, skill_loader
+from agent_core.capabilities.execution_plan import UpdateExecutionPlanCapability
 from agent_core.tools.registry import CapabilityRegistry
 
 
@@ -40,6 +41,7 @@ _business_specs = tuple(
         ProposePaperExperimentDraftCapability(),
         ProposeObjectiveSelectionCapability(),
         ProposeFindingSynthesisCapability(),
+        UpdateExecutionPlanCapability(),
     )
 )
 

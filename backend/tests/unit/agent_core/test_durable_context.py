@@ -72,6 +72,28 @@ def test_context_state_derives_current_step_and_exposes_it_to_model():
     assert '"current_step": "results"' in messages[-1]["content"]
 
 
+def test_derived_state_ignores_malformed_plan_versions():
+    operations = (
+        _operation(
+            "op-plan-valid",
+            "update_execution_plan",
+            data={"plan": {"plan_id": "plan-1", "status": "in_progress"}},
+            version="1",
+        ),
+        _operation(
+            "op-plan-invalid",
+            "update_execution_plan",
+            data={"plan": {"plan_id": "plan-2", "status": "completed"}},
+            version="unknown",
+        ),
+    )
+
+    assert derive_execution_plan(operations) == {
+        "plan_id": "plan-1",
+        "status": "in_progress",
+    }
+
+
 def test_derived_state_reads_chat_tool_result_data():
     operations = (
         _operation(

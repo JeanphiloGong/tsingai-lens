@@ -131,7 +131,13 @@ describe('direct Task API lifecycle', () => {
 						task_id: 'task_1',
 						status: 'completed',
 						checkpoint_revision: 2,
-						final_message_id: 'msg_2'
+						final_message_id: 'msg_2',
+						execution_plan: {
+							plan_id: 'plan-1',
+							plan_version: 2,
+							status: 'resource_limited',
+							steps: [{ step_id: 'compare', action: 'Compare Sources', status: 'completed' }]
+						}
 					}
 				: {
 						conversation: { current_task_id: 'task_1' },
@@ -146,7 +152,13 @@ describe('direct Task API lifecycle', () => {
 			expect(state.response).toMatchObject({
 				task_id: 'task_1',
 				status: 'completed',
-				checkpoint_revision: 2
+				checkpoint_revision: 2,
+				progress: {
+					execution_plan: {
+						plan_id: 'plan-1',
+						status: 'resource_limited'
+					}
+				}
 			});
 			expect(state.items.at(-1)).toMatchObject({
 				message_id: 'msg_2',

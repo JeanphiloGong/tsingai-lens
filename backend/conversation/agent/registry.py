@@ -1,6 +1,7 @@
 """Capabilities available to the user-facing Conversation Agent."""
 
 from agent_core.tools.registry import CapabilityRegistry
+from agent_core.capabilities.execution_plan import UpdateExecutionPlanCapability
 from conversation.agent.tools.objective import CreateObjectiveCandidateCapability
 from conversation.agent.capabilities.objective_proposal import ProposeObjectiveDraftsCapability
 from conversation.agent.capabilities.research_scope import PreviewResearchScopeCapability
@@ -35,6 +36,7 @@ conversation_registry = CapabilityRegistry(
             CreateObjectiveCandidateCapability(),
             InspectResearchProcessCapability(),
             StartResearchProcessCapability(),
+            UpdateExecutionPlanCapability(),
         )
     )
 )

@@ -30,7 +30,7 @@ from agent_core.context.builder import (
     operation_messages_for_model,
 )
 from agent_core.context.compaction import ContextCompactor
-from agent_core.context.derived import derive_execution_plan, derive_prior_reading_summary
+from agent_core.context.derived import derive_prior_reading_summary, select_execution_plan
 from agent_core.context.state import ContextState
 from agent_core.skills.snapshots import snapshots_from_checkpoint, snapshots_to_checkpoint
 from agent_core.skills.loader import SkillLoadError
@@ -191,6 +191,7 @@ class AgentTaskExecution:
                 "final_message_id": snapshot["final_message_id"],
                 "permission_mode": snapshot["permission_mode"],
                 "permission_revision": snapshot["permission_revision"],
+                "execution_plan": snapshot["execution_plan"],
                 "operations": activities,
             }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
@@ -260,6 +261,7 @@ class AgentTaskExecution:
                 "status": snapshot["status"],
                 "permission_mode": snapshot["permission_mode"],
                 "permission_revision": snapshot["permission_revision"],
+                "execution_plan": snapshot["execution_plan"],
                 "operations": activities,
             }
         if snapshot["status"] in {"completed", "failed", "cancelled"}:
@@ -333,7 +335,7 @@ class AgentTaskExecution:
                 checkpoint.get("context_state")
             )
             context_state = context_state.with_plan(
-                context_state.execution_plan or derive_execution_plan(operations)
+                select_execution_plan(operations, context_state.execution_plan)
             ).with_reading_summary(
                 context_state.prior_reading_summary
                 or derive_prior_reading_summary(operations)
@@ -703,9 +705,9 @@ class AgentTaskExecution:
         force_operation_projection: bool = False,
     ) -> tuple[ModelTurn, str, ContextState]:
         context_state = context_state or ContextState()
-        derived_plan = derive_execution_plan(operations)
-        if derived_plan is not None:
-            context_state = context_state.with_plan(derived_plan)
+        selected_plan = select_execution_plan(operations, context_state.execution_plan)
+        if selected_plan is not None:
+            context_state = context_state.with_plan(selected_plan)
         derived_reading = derive_prior_reading_summary(operations)
         if derived_reading != "[]":
             context_state = context_state.with_reading_summary(derived_reading)

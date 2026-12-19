@@ -45,6 +45,7 @@ def test_catalog_text_exposes_metadata_without_skill_body():
 def test_research_registry_registers_load_skill_alongside_business_tools():
     assert research_registry.get("load_skill") is not None
     assert research_registry.get("read_source") is not None
+    assert research_registry.get("update_execution_plan") is not None
 
 
 def test_loaded_skill_names_uses_successful_operations_once():

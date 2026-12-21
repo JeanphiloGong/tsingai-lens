@@ -296,6 +296,15 @@ async def test_workspace_list_reads_only_summaries_in_two_queries(
                 updated_at=documents[0].created_at,
             )
     await workspace_repository.add_workspace(_workspace("col_private", "user_b"))
+    prepared_at = datetime(2026, 8, 27, 0, 3, tzinfo=timezone.utc)
+    async with postgres_session_factory.begin() as session:
+        for suffix, status in (("1_z", "processing"), ("2_z", "failed"), ("3_z", "ready")):
+            session.add(DocumentPreparationORM(
+                document_id=f"doc_{suffix}",
+                status=status,
+                created_at=prepared_at,
+                updated_at=prepared_at,
+            ))
     statements = []
     engine = postgres_session_factory.kw["bind"].sync_engine
 
@@ -309,8 +318,18 @@ async def test_workspace_list_reads_only_summaries_in_two_queries(
         event.remove(engine, "before_cursor_execute", capture)
 
     assert len(statements) == 2
-    assert all("document_preparations" not in sql for sql in statements)
+    assert "document_preparations.status" in statements[1]
+    assert all(
+        column not in statements[1]
+        for column in (
+            "storage_key", "sha256", "artifact_json", "profile_json", "paper_map_payload",
+            "source_fingerprint", "preparation_fingerprint", "progress_detail", "errors", "warnings",
+        )
+    )
     assert [item.workspace_id for item in summaries] == [f"col_summary_{i}" for i in range(4)]
+    assert [item.documents[0].status for item in summaries[1:]] == ["processing", "failed", "ready"]
+    assert all(item.documents[0].updated_at == prepared_at.isoformat() for item in summaries[1:])
+    assert all(item.documents[1].status == "stored" for item in summaries[1:])
     assert summaries[0].documents == ()
     assert [doc.document_id for doc in summaries[1].documents] == ["doc_1_z", "doc_1_a"]
     assert not hasattr(summaries[1].documents[0], "storage_key")

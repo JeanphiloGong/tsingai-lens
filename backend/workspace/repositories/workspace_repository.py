@@ -137,10 +137,14 @@ class WorkspaceRepository:
                     DocumentORM.document_id,
                     DocumentORM.filename,
                     DocumentORM.media_type,
-                    DocumentORM.status,
+                    func.coalesce(DocumentPreparationORM.status, DocumentORM.status).label("status"),
                     DocumentORM.size_bytes,
                     DocumentORM.created_at,
-                    DocumentORM.updated_at,
+                    func.coalesce(DocumentPreparationORM.updated_at, DocumentORM.updated_at).label("updated_at"),
+                )
+                .outerjoin(
+                    DocumentPreparationORM,
+                    DocumentPreparationORM.document_id == DocumentORM.document_id,
                 )
                 .where(DocumentORM.workspace_id.in_(documents_by_workspace))
                 .order_by(DocumentORM.document_order)

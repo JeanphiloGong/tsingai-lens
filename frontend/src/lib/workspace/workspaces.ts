@@ -56,7 +56,11 @@ export function getWorkspaceStatusGroup(
 	const documents = workspace.documents ?? [];
 
 	if (ATTENTION_COLLECTION_STATUSES.has(normalizedStatus)) return 'attention';
-	if (documents.some((document) => document.status.toLowerCase() === 'failed')) {
+	if (
+		documents.some((document) =>
+			['failed', 'partial_success'].includes(document.status.toLowerCase())
+		)
+	) {
 		return 'attention';
 	}
 

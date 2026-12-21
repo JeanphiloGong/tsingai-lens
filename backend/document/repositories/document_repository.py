@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from document.domain import Document, SourceDocument
 from document.repositories.source_repository import SourceRepository
@@ -68,6 +69,10 @@ class DocumentRepository:
             preparation = await session.get(
                 DocumentPreparationORM,
                 document_id,
+                options=(
+                    defer(DocumentPreparationORM.artifact_json),
+                    defer(DocumentPreparationORM.paper_map_payload),
+                ),
                 with_for_update=for_update,
                 populate_existing=for_update,
             )

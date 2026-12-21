@@ -79,6 +79,7 @@ async def start_objective_discovery(
         workspace_id,
         document_ids,
     )
+    await input_service.require_document_profiles(workspace_id, document_ids)
     scope = await work_items.accept(
         workspace_id=workspace_id,
         user_id=user_id,

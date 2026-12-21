@@ -150,6 +150,8 @@ async function study(page: Page, initial: Partial<ObjectiveWorkItem> = {}) {
 				],
 				count: 1
 			});
+		if (path === '/api/v1/workspaces/lab/documents/profiles' && request.method() === 'GET')
+			return reply({ code: 'document_profiles_not_ready', workspace_id: 'lab' }, null, 200204);
 		if (path === '/api/v1/workspaces/lab/documents/paper-b/preparation')
 			return reply({
 				workspace_id: 'lab',
@@ -303,6 +305,10 @@ test('overview opens the question, each click runs one stage, and only published
 }) => {
 	const { requests } = await study(page);
 	await page.goto('/workspaces/lab');
+	await expect(
+		page.getByText('1 paper(s) need a profile for new research questions')
+	).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Analyze evidence' }).click();
 	await expect(page.getByRole('button', { name: 'Start analysis' })).toBeVisible();
 	await page.getByRole('button', { name: 'Refresh' }).click();

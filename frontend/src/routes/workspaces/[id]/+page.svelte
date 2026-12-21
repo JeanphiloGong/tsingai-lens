@@ -2,7 +2,8 @@
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
-	import { downloadBlob, errorMessage } from '../../_shared/api';
+	import { downloadBlob, errorMessage, getApiErrorReason } from '../../_shared/api';
+	import { fetchDocumentProfiles } from '../../_shared/documents';
 	import {
 		listWorkspaceDocuments,
 		uploadWorkspaceDocuments,
@@ -21,6 +22,11 @@
 	} from '../../_shared/researchWorkItems';
 
 	let documents: WorkspaceDocument[] = [];
+	let profiledIds: Set<string> | null = null;
+	let profileCheckFailed = false;
+	let profilePanelOpen = false;
+	let documentRequest = 0;
+	let workspaceGeneration = 0;
 	let preparations: DocumentPreparationState[] = [];
 	let discoveryWorkItem: ResearchWorkItemDetail | null = null;
 	let objectiveList: ObjectiveList | null = null;
@@ -50,19 +56,26 @@
 		message: string;
 	};
 
-	$: readyDocuments = documents.filter((document) => document.status === 'ready');
 	$: activePreparations = preparations.filter((state) => state.status === 'processing');
-	$: activeDiscoveryRun = discoveryWorkItem;
-	$: discoveryLoading = discoverySubmitting || isResearchWorkItemActive(discoveryWorkItem);
-	$: discoveryProgressPercent =
-		activeDiscoveryRun?.current_stage === 'objectives_created' ? 100 : 50;
+	$: activeDiscoveryRun = isResearchWorkItemActive(discoveryWorkItem) ? discoveryWorkItem : null;
+	$: discoveryLoading = discoverySubmitting || Boolean(activeDiscoveryRun);
 	$: activeDocumentIds = new Set(activePreparations.map((state) => state.document_id));
+	$: readyDocuments = documents.filter(
+		(document) => document.status === 'ready' && !activeDocumentIds.has(document.document_id)
+	);
+	$: discoveryDocuments = readyDocuments.filter(
+		(document) => document.preparation_fingerprint && profiledIds?.has(document.document_id)
+	);
+	$: missingProfiles = readyDocuments.filter(
+		(document) =>
+			profiledIds && (!document.preparation_fingerprint || !profiledIds.has(document.document_id))
+	);
 	$: processingDocuments = documents.filter(
 		(document) => document.status === 'processing' || activeDocumentIds.has(document.document_id)
 	);
 	$: attentionDocuments = documents.filter(
 		(document) =>
-			['stored', 'uploaded', 'failed'].includes(document.status) &&
+			['stored', 'uploaded', 'failed', 'partial_success'].includes(document.status) &&
 			!activeDocumentIds.has(document.document_id)
 	);
 	$: objectiveCount = objectiveList?.objectives.length ?? 0;
@@ -76,10 +89,12 @@
 				? 'processing'
 				: attentionDocuments.length
 					? 'attention'
-					: readyDocuments.length
+					: discoveryDocuments.length
 						? 'ready'
-						: 'empty';
-	$: preparationProgress = buildPreparationProgress(documents, preparations);
+						: readyDocuments.length
+							? 'profiles'
+							: 'empty';
+	$: preparationProgress = buildPreparationProgress(documents, activePreparations);
 	$: archiveSelectionCount = selectedArchiveDocumentIds.length;
 	$: archiveSelectionTooMany = archiveSelectionCount > 100;
 
@@ -88,8 +103,22 @@
 		if (!nextWorkspaceId || nextWorkspaceId === loadedWorkspaceId) return;
 		workspaceId = nextWorkspaceId;
 		loadedWorkspaceId = nextWorkspaceId;
+		workspaceGeneration += 1;
+		documentRequest += 1;
 		clearPoll();
 		documents = [];
+		profiledIds = null;
+		profileCheckFailed = false;
+		profilePanelOpen = false;
+		preparationLoading = false;
+		discoverySubmitting = false;
+		notice = '';
+		selectedFiles = [];
+		uploadLoading = false;
+		archiveNotice = '';
+		archiveError = '';
+		archiveDownloading = false;
+		archivePanelOpen = false;
 		preparations = [];
 		discoveryWorkItem = null;
 		objectiveList = null;
@@ -99,6 +128,8 @@
 
 	onDestroy(() => {
 		unsubscribePage();
+		workspaceGeneration += 1;
+		documentRequest += 1;
 		clearPoll();
 	});
 
@@ -109,22 +140,25 @@
 
 	function schedulePoll() {
 		clearPoll();
-		if (!activePreparations.length && !discoveryLoading) return;
+		if (!processingDocuments.length && !isResearchWorkItemActive(discoveryWorkItem)) return;
 		pollTimer = setTimeout(() => void pollStatus(), 2500);
 	}
 
 	async function pollStatus() {
-		const requestedWorkspaceId = workspaceId;
+		const generation = workspaceGeneration;
 		try {
 			await loadDocuments();
+			if (generation !== workspaceGeneration) return;
 			await loadPreparations();
-			if (discoveryWorkItem) {
-				discoveryWorkItem = await getResearchWorkItem(discoveryWorkItem.work_item_id);
+			if (generation !== workspaceGeneration) return;
+			if (isResearchWorkItemActive(discoveryWorkItem) && discoveryWorkItem) {
+				const detail = await getResearchWorkItem(discoveryWorkItem.work_item_id);
+				if (generation !== workspaceGeneration) return;
+				discoveryWorkItem = detail;
 			}
-			if (requestedWorkspaceId !== workspaceId) return;
 			const finishedDiscovery = discoveryWorkItem;
 			await loadObjectives();
-			if (requestedWorkspaceId !== workspaceId) return;
+			if (generation !== workspaceGeneration) return;
 			if (finishedDiscovery?.current_stage === 'objectives_created') {
 				notice = $t('overview.currentModel.discoveryComplete', {
 					count: objectiveList?.objectives.length ?? 0
@@ -133,57 +167,115 @@
 				error = $t('overview.currentModel.discoveryFailed');
 			}
 		} catch (err) {
-			if (requestedWorkspaceId === workspaceId) error = errorMessage(err);
+			if (generation === workspaceGeneration) error = errorMessage(err);
 		}
-		schedulePoll();
+		if (generation === workspaceGeneration) schedulePoll();
 	}
 
 	async function refreshAll() {
-		const requestedWorkspaceId = workspaceId;
+		const generation = workspaceGeneration;
+		clearPoll();
 		loading = true;
 		error = '';
 		try {
-			await Promise.all([loadDocuments(), loadObjectives()]);
+			await Promise.all([loadDocuments(true), loadObjectives()]);
+			if (generation !== workspaceGeneration) return;
 			await loadPreparations();
-			if (requestedWorkspaceId !== workspaceId) return;
+			if (generation !== workspaceGeneration) return;
 			if (discoveryWorkItem?.status === 'failed') {
 				error = $t('overview.currentModel.discoveryFailed');
 			}
 		} catch (err) {
-			if (requestedWorkspaceId === workspaceId) error = errorMessage(err);
+			if (generation === workspaceGeneration) error = errorMessage(err);
 		} finally {
-			if (requestedWorkspaceId === workspaceId) {
+			if (generation === workspaceGeneration) {
 				loading = false;
 				schedulePoll();
 			}
 		}
 	}
 
-	async function loadDocuments() {
+	async function loadDocuments(refreshProfiles = false) {
+		const request = ++documentRequest;
 		const requestedWorkspaceId = workspaceId;
 		const items = (await listWorkspaceDocuments(requestedWorkspaceId)).items;
-		if (requestedWorkspaceId !== workspaceId) return;
+		if (request !== documentRequest) return;
+		const previous = new Map(documents.map((d) => [d.document_id, d]));
+		const ready = items.filter((d) => d.status === 'ready');
+		const needsCheck =
+			refreshProfiles ||
+			!profiledIds ||
+			ready.some((d) => {
+				const old = previous.get(d.document_id);
+				return old?.status !== 'ready' || old.preparation_fingerprint !== d.preparation_fingerprint;
+			});
 		documents = items;
 		const availableIds = new Set(items.map((document) => document.document_id));
 		selectedArchiveDocumentIds = selectedArchiveDocumentIds.filter((documentId) =>
 			availableIds.has(documentId)
 		);
+		if (!needsCheck) return;
+		profiledIds = null;
+		profileCheckFailed = false;
+		const ids: string[] = [];
+		try {
+			// A preparation fingerprint can refer to an older classifier. Check
+			// actual profile membership in pages, never one request per paper.
+			let total = ready.length;
+			while (ids.length < total) {
+				const result = await fetchDocumentProfiles(requestedWorkspaceId, {
+					offset: ids.length,
+					limit: 500
+				});
+				if (request !== documentRequest) return;
+				total = result.total;
+				if (
+					!Number.isSafeInteger(total) ||
+					total < 0 ||
+					(!result.items.length && ids.length < total)
+				)
+					throw new Error('error.requestFailed');
+				ids.push(...result.items.map((profile) => profile.document_id));
+			}
+		} catch (err) {
+			if (request !== documentRequest) return;
+			if (getApiErrorReason(err) !== 'document_profiles_not_ready' || ids.length) {
+				profileCheckFailed = true;
+				return;
+			}
+		}
+		profiledIds = new Set(ids);
 	}
 
 	async function loadPreparations() {
+		const request = documentRequest;
 		const requestedWorkspaceId = workspaceId;
-		const states = await Promise.all(
-			documents.map((document) =>
-				getDocumentPreparation(requestedWorkspaceId, document.document_id)
+		// The document list already carries preparation status. Only active progress
+		// and failure details require an additional per-document request.
+		const targets = documents.filter((document) =>
+			['processing', 'failed', 'partial_success'].includes(document.status)
+		);
+		const states: DocumentPreparationState[] = [];
+		let next = 0;
+		async function readProgress() {
+			while (request === documentRequest && next < targets.length) {
+				const document = targets[next++];
+				states.push(await getDocumentPreparation(requestedWorkspaceId, document.document_id));
+			}
+		}
+		await Promise.all(
+			Array.from(
+				{ length: Math.min(targets.length, PREPARATION_REQUEST_CONCURRENCY) },
+				readProgress
 			)
 		);
-		if (requestedWorkspaceId === workspaceId) preparations = states;
+		if (request === documentRequest) preparations = states;
 	}
 
 	async function loadObjectives() {
-		const requestedWorkspaceId = workspaceId;
-		const result = await fetchWorkspaceObjectives(requestedWorkspaceId);
-		if (requestedWorkspaceId === workspaceId) objectiveList = result;
+		const generation = workspaceGeneration;
+		const result = await fetchWorkspaceObjectives(workspaceId);
+		if (generation === workspaceGeneration) objectiveList = result;
 	}
 
 	function preparationFor(documentId: string) {
@@ -192,6 +284,8 @@
 
 	async function prepareDocuments(targets: WorkspaceDocument[]) {
 		if (!targets.length || preparationLoading) return;
+		const generation = workspaceGeneration;
+		const requestedWorkspaceId = workspaceId;
 		preparationLoading = true;
 		error = '';
 		notice = '';
@@ -200,10 +294,10 @@
 			const failures: unknown[] = [];
 			let nextTarget = 0;
 			const worker = async () => {
-				while (nextTarget < targets.length) {
+				while (generation === workspaceGeneration && nextTarget < targets.length) {
 					const target = targets[nextTarget++];
 					try {
-						queued.push(await prepareWorkspaceDocument(workspaceId, target.document_id));
+						queued.push(await prepareWorkspaceDocument(requestedWorkspaceId, target.document_id));
 					} catch (err) {
 						failures.push(err);
 					}
@@ -214,6 +308,7 @@
 					worker()
 				)
 			);
+			if (generation !== workspaceGeneration) return;
 			if (!queued.length && failures.length) throw failures[0];
 			const queuedIds = new Set(queued.map((state) => state.document_id));
 			preparations = [
@@ -221,27 +316,31 @@
 				...preparations.filter((state) => !queuedIds.has(state.document_id))
 			];
 			await loadDocuments();
+			if (generation !== workspaceGeneration) return;
 			if (failures.length) {
 				error = errorMessage(failures[0]);
 			}
 			notice = $t('overview.currentModel.preparationQueued', { count: queued.length });
-			schedulePoll();
 		} catch (err) {
-			error = errorMessage(err);
+			if (generation === workspaceGeneration) error = errorMessage(err);
 		} finally {
-			preparationLoading = false;
-			schedulePoll();
+			if (generation === workspaceGeneration) {
+				preparationLoading = false;
+				schedulePoll();
+			}
 		}
 	}
 
 	async function discoverObjectives() {
-		if (!readyDocuments.length || discoveryLoading) return;
+		if (!discoveryDocuments.length || discoveryLoading) return;
+		const generation = workspaceGeneration;
 		discoverySubmitting = true;
 		error = '';
 		notice = '';
 		try {
-			const documentIds = readyDocuments.map((document) => document.document_id);
+			const documentIds = discoveryDocuments.map((document) => document.document_id);
 			const scope = await formWorkspaceResearchQuestions(workspaceId, documentIds);
+			if (generation !== workspaceGeneration) return;
 			discoveryWorkItem = {
 				...scope,
 				timeline_id: null,
@@ -256,22 +355,29 @@
 			notice = $t('overview.currentModel.discoveryQueued');
 			schedulePoll();
 		} catch (err) {
-			error = errorMessage(err);
+			if (generation !== workspaceGeneration) return;
+			if (getApiErrorReason(err) === 'research_objectives_not_ready') {
+				profiledIds = null;
+				profileCheckFailed = true;
+			} else error = errorMessage(err);
 		} finally {
-			discoverySubmitting = false;
+			if (generation === workspaceGeneration) discoverySubmitting = false;
 		}
 	}
 
 	async function upload() {
 		if (!selectedFiles.length || uploadLoading) return;
+		const generation = workspaceGeneration;
 		uploadLoading = true;
 		error = '';
 		notice = '';
 		try {
 			const result = await uploadWorkspaceDocuments(workspaceId, selectedFiles);
+			if (generation !== workspaceGeneration) return;
 			selectedFiles = result.failures.map((failure) => failure.file);
 			if (fileInput) fileInput.value = '';
 			await loadDocuments();
+			if (generation !== workspaceGeneration) return;
 			if (result.failures.length) {
 				error = result.failures
 					.map((failure) => `${failure.file.name}: ${failure.message}`)
@@ -286,9 +392,9 @@
 				notice = $t('overview.currentModel.uploadComplete', { count: result.count });
 			}
 		} catch (err) {
-			error = errorMessage(err);
+			if (generation === workspaceGeneration) error = errorMessage(err);
 		} finally {
-			uploadLoading = false;
+			if (generation === workspaceGeneration) uploadLoading = false;
 		}
 	}
 
@@ -302,6 +408,7 @@
 
 	async function downloadSourceArchive() {
 		if (!selectedArchiveDocumentIds.length || archiveSelectionTooMany || archiveDownloading) return;
+		const generation = workspaceGeneration;
 		archivePanelOpen = true;
 		archiveDownloading = true;
 		archiveError = '';
@@ -315,11 +422,12 @@
 					body: JSON.stringify({ document_ids: selectedArchiveDocumentIds })
 				}
 			);
-			archiveNotice = $t('overview.currentModel.export.archiveDownloaded');
+			if (generation === workspaceGeneration)
+				archiveNotice = $t('overview.currentModel.export.archiveDownloaded');
 		} catch (err) {
-			archiveError = errorMessage(err);
+			if (generation === workspaceGeneration) archiveError = errorMessage(err);
 		} finally {
-			archiveDownloading = false;
+			if (generation === workspaceGeneration) archiveDownloading = false;
 		}
 	}
 
@@ -401,16 +509,19 @@
 	{/if}
 
 	{#if error}<p class="state state--error" role="alert">{error}</p>{/if}
+	{#if profileCheckFailed}<p class="state state--error" role="alert">
+			{$t('overview.currentModel.profileCheckFailed')}
+		</p>{/if}
 	{#if notice}<p class="state state--notice" role="status" aria-live="polite">{notice}</p>{/if}
 
 	<section class={`research-state research-state--${workspaceStage}`} aria-live="polite">
 		<div class="research-state__copy">
-			{#if objectiveList !== null}
+			{#if objectiveList !== null && (workspaceStage !== 'profiles' || profiledIds)}
 				<h3>{$t(`overview.currentModel.state.${workspaceStage}.title`)}</h3>
 				<p>
 					{$t(`overview.currentModel.state.${workspaceStage}.body`, {
 						papers: documents.length,
-						ready: readyDocuments.length,
+						ready: discoveryDocuments.length,
 						processing: processingDocuments.length,
 						objectives: objectiveCount
 					})}
@@ -461,20 +572,9 @@
 				>
 					<div class="active-progress__header">
 						<span>{$t('overview.currentModel.discoveryProgressTitle')}</span>
-						<strong>{discoveryProgressPercent}%</strong>
 					</div>
-					<div
-						class="active-progress__track"
-						role="progressbar"
-						aria-label={$t('overview.currentModel.discoveryProgressTitle')}
-						aria-valuemin="0"
-						aria-valuemax="100"
-						aria-valuenow={discoveryProgressPercent}
-						aria-valuetext={`${discoveryProgressPercent}%`}
-					>
-						<span style={`width: ${discoveryProgressPercent}%`}></span>
-					</div>
-					<small>{activeDiscoveryRun.current_stage}</small>
+					<progress aria-label={$t('overview.currentModel.discoveryProgressTitle')}></progress>
+					<small>{$t('overview.currentModel.discovering')}</small>
 				</div>
 			{/if}
 		</div>
@@ -496,7 +596,7 @@
 				>
 					{$t('overview.currentModel.preparePending', { count: attentionDocuments.length })}
 				</button>
-			{:else if readyDocuments.length && objectiveList !== null}
+			{:else if discoveryDocuments.length && objectiveList !== null}
 				<button
 					class="btn btn--primary"
 					type="button"
@@ -505,15 +605,21 @@
 				>
 					{discoveryLoading
 						? $t('overview.currentModel.discovering')
-						: $t('overview.currentModel.discover', { count: readyDocuments.length })}
+						: $t('overview.currentModel.discover', { count: discoveryDocuments.length })}
 				</button>
+			{:else if readyDocuments.length}
+				<a
+					class="btn btn--primary"
+					href={resolve('/workspaces/[id]/documents', { id: workspaceId })}
+					>{$t('workspace.tabs.papers')}</a
+				>
 			{:else if !documents.length}
 				<button class="btn btn--primary" type="button" on:click={() => fileInput?.click()}>
 					{$t('overview.actions.uploadDocuments')}
 				</button>
 			{/if}
 
-			{#if objectiveList !== null && !objectiveCount && readyDocuments.length && attentionDocuments.length}
+			{#if objectiveList !== null && !objectiveCount && discoveryDocuments.length && attentionDocuments.length}
 				<button
 					class="btn btn--ghost"
 					type="button"
@@ -522,7 +628,7 @@
 				>
 					{discoveryLoading
 						? $t('overview.currentModel.discovering')
-						: $t('overview.currentModel.discover', { count: readyDocuments.length })}
+						: $t('overview.currentModel.discover', { count: discoveryDocuments.length })}
 				</button>
 			{/if}
 		</div>
@@ -631,6 +737,47 @@
 		</details>
 	{/if}
 
+	{#if missingProfiles.length}
+		<details class="attention-panel" bind:open={profilePanelOpen}>
+			<summary>
+				<span>
+					<strong
+						>{$t('overview.currentModel.profileRefreshTitle', {
+							count: missingProfiles.length
+						})}</strong
+					>
+					<small>{$t('overview.currentModel.profileRefreshLead')}</small>
+				</span>
+			</summary>
+			{#if profilePanelOpen}
+				<div class="attention-list">
+					{#each missingProfiles as document (document.document_id)}
+						<div class="attention-row">
+							<div>
+								<strong
+									><a
+										href={resolve('/workspaces/[id]/documents/[document_id]', {
+											id: workspaceId,
+											document_id: document.document_id
+										})}>{document.filename}</a
+									></strong
+								>
+							</div>
+							<button
+								type="button"
+								class="btn btn--ghost btn--small"
+								disabled={preparationLoading}
+								aria-label={`${$t('overview.currentModel.refreshProfile')} ${document.filename}`}
+								on:click={() => prepareDocuments([document])}
+								>{$t('overview.currentModel.refreshProfile')}</button
+							>
+						</div>
+					{/each}
+				</div>
+			{/if}
+		</details>
+	{/if}
+
 	{#if attentionDocuments.length}
 		<details class="attention-panel">
 			<summary>
@@ -660,7 +807,7 @@
 							on:click={() => prepareDocuments([document])}
 						>
 							{$t(
-								document.status === 'failed'
+								document.status === 'failed' || document.status === 'partial_success'
 									? 'overview.currentModel.retry'
 									: 'overview.currentModel.prepare'
 							)}
@@ -902,6 +1049,11 @@
 	.active-progress__header strong {
 		color: var(--text-primary);
 		font-size: 15px;
+	}
+
+	.active-progress progress {
+		width: 100%;
+		accent-color: var(--accent-primary, #2563eb);
 	}
 
 	.active-progress__track {

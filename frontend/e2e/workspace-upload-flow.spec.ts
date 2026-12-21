@@ -29,7 +29,7 @@ function document(documentId: string, status: string, filename: string) {
 		created_at: '2026-08-27T00:00:00Z',
 		updated_at: '2026-08-27T00:01:00Z',
 		parser_version: ready ? 'source-runtime.v1' : null,
-		document_analysis_version: ready ? 'paper-map.v1' : null,
+		document_analysis_version: ready ? 'document_profile.v2' : null,
 		source_fingerprint: ready ? `source-${documentId}` : null,
 		profile_fingerprint: ready ? `profile-${documentId}` : null,
 		preparation_fingerprint: ready ? `fingerprint-${documentId}` : null
@@ -119,6 +119,22 @@ async function mockCurrentDocumentApis(page: Page) {
 		}
 		if (path === `/api/v1/workspaces/${workspaceId}/documents` && method === 'GET') {
 			return route.fulfill(json({ count: documents.length, items: documents }));
+		}
+		if (path === `/api/v1/workspaces/${workspaceId}/documents/profiles` && method === 'GET') {
+			const items = documents
+				.filter((item) => item.status === 'ready')
+				.map((item) => ({
+					document_id: item.document_id,
+					doc_type: 'experimental',
+					description: 'Characterization of prepared metal samples',
+					source_fingerprint: item.source_fingerprint,
+					profile_fingerprint: item.profile_fingerprint,
+					profile_version: item.document_analysis_version,
+					generated_at: item.updated_at
+				}));
+			return route.fulfill(
+				json({ workspace_id: workspaceId, count: items.length, total: items.length, items })
+			);
 		}
 		if (path.endsWith('/preparation') && method === 'GET') {
 			const documentId = path.split('/').at(-2)!;

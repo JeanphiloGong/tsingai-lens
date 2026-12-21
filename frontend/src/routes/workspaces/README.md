@@ -7,7 +7,12 @@ result reads.
 ## Active routes
 
 - /workspaces/{workspace_id} shows workspace documents, preparation progress, and
-  the link to Objective summaries.
+  the link to Objective summaries. The document list supplies readiness. Only
+  active preparations and papers with failed or partial preparation need
+  individual detail reads. The overview checks the profile list before offering
+  new question formation. Papers without a current profile remain readable and
+  can be prepared individually by an explicit action. Existing Objectives and
+  published results remain accessible independently of this check.
 - /workspaces/{workspace_id}/documents supports profile search and browsing
   readable papers by filename. When the server reports `document_profiles_not_ready`,
   the page opens the filename list automatically. A failed or running refresh

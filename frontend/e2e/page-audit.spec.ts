@@ -2889,8 +2889,8 @@ test.describe('page interaction audit', () => {
 		await expect(
 			page.getByRole('progressbar', { name: 'Paper preparation progress' })
 		).toHaveAttribute('aria-valuenow', '70');
-		await expect(page.locator('.active-progress__meta')).toContainText('0 / 2 papers ready');
-		await expect(page.locator('.active-progress__meta')).toContainText('2 processing');
+		await expect(page.locator('.active-progress__meta')).toContainText('1 / 2 papers ready');
+		await expect(page.locator('.active-progress__meta')).toContainText('1 processing');
 		if (screenshotDir) {
 			await page.screenshot({
 				path: join(screenshotDir, 'workspace-preparation-progress-desktop.png'),

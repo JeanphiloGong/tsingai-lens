@@ -84,6 +84,18 @@ class ResearchObjectivesNotReadyError(ResourceConflictException):
 
 from research.discovery.repositories.paper_map_repository import PaperMapRepo
 
+
+async def require_document_profiles(
+    workspace_id: str, document_ids: tuple[str, ...]
+) -> dict[str, DocumentProfile]:
+    """A readable Source may still lack the profile needed for discovery."""
+    profiles = await ProfileRepo.list_workspace(workspace_id, document_ids)
+    by_id = {profile.document_id: profile for profile in profiles}
+    if by_id.keys() != set(document_ids):
+        raise ResearchObjectivesNotReadyError(workspace_id)
+    return by_id
+
+
 async def resolve_prepared_document_inputs(
     workspace_id: str,
     document_ids: tuple[str, ...],
@@ -130,13 +142,9 @@ async def load_source_inputs(
             "Prepared document input is stale; select the current document state.",
             data={"code": "prepared_document_input_stale"},
         )
-    profiles: tuple[DocumentProfile, ...] = await ProfileRepo.list_workspace(
-        workspace_id,
-        tuple(item.document_id for item in document_inputs),
+    profiles_by_id = await require_document_profiles(
+        workspace_id, tuple(item.document_id for item in document_inputs)
     )
-    expected_ids = {item.document_id for item in document_inputs}
-    if {profile.document_id for profile in profiles} != expected_ids:
-        raise ResearchObjectivesNotReadyError(workspace_id)
 
     try:
         documents = await _load_source_documents(
@@ -167,9 +175,7 @@ async def load_source_inputs(
     }
     return {
         "documents": documents,
-        "profiles_by_document_id": {
-            profile.document_id: profile for profile in profiles
-        },
+        "profiles_by_document_id": profiles_by_id,
         "blocks_by_document_id": {
             document.document_id: list(document.blocks) for document in documents
         },
@@ -326,6 +332,7 @@ __all__ = [
     "PAPER_RESEARCH_MAP_POLICY_VERSION",
     "ResearchObjectivesNotReadyError",
     "paper_map_input_fingerprint",
+    "require_document_profiles",
     "resolve_prepared_document_inputs",
     "load_source_inputs",
     "load_or_build_paper_maps",

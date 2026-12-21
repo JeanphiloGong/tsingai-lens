@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from document.domain import DocumentProfile
 from infra.persistence.database import AsyncSessionLocal
@@ -72,6 +73,7 @@ class ProfileRepository:
         async with context as session:
             row = await session.scalar(
                 select(DocumentPreparationORM)
+                .options(load_only(DocumentPreparationORM.profile_json))
                 .join(
                     DocumentORM,
                     DocumentORM.document_id == DocumentPreparationORM.document_id,
@@ -96,6 +98,7 @@ class ProfileRepository:
         async with context as session:
             statement = (
                 select(DocumentPreparationORM)
+                .options(load_only(DocumentPreparationORM.profile_json))
                 .join(
                     DocumentORM,
                     DocumentORM.document_id == DocumentPreparationORM.document_id,

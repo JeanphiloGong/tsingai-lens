@@ -27,6 +27,7 @@ from agent_core.context.builder import (
     ChatModelContext,
     OperationContextRecord,
     full_operation_context,
+    local_context_encoding,
     operation_messages_for_model,
 )
 from agent_core.context.compaction import ContextCompactor
@@ -780,6 +781,12 @@ class AgentTaskExecution:
             ),
         )
         preflight_context = replace(required_context, messages=tuple(messages))
+        try:
+            await asyncio.to_thread(local_context_encoding)
+        except (OSError, ValueError) as exc:
+            raise ModelResponseError(
+                "Local tokenizer unavailable.", reason="tokenizer_unavailable", retryable=False
+            ) from exc
         preflight_tokens = builder.estimate_tokens(
             {
                 "messages": preflight_context.provider_messages(system_prompt),

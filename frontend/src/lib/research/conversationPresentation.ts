@@ -47,6 +47,8 @@ export function getModelServiceErrorKey(errorCode: string | null | undefined): s
 		case 'context_window_exceeded':
 		case 'context_compaction_unavailable':
 			return 'researchAgent.contextRecoveryFailed';
+		case 'tokenizer_unavailable':
+			return 'researchAgent.tokenizerUnavailable';
 		case 'provider_timeout':
 			return 'researchAgent.modelServiceTimeout';
 		case 'model_response_invalid':

@@ -4,6 +4,28 @@ from agent_core.context.builder import ChatContextBuilder
 from research.agent.prompts.research import RESEARCH_AGENT_SYSTEM_PROMPT
 
 
+def test_cold_context_uses_bundled_vocabulary_without_http(monkeypatch, tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    # A fresh interpreter cannot reuse a tokenizer initialized by another test.
+    env = dict(os.environ, TMPDIR=str(tmp_path))
+    for name in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"):
+        env.pop(name, None)
+    subprocess.run(
+        [sys.executable, "-c", """
+import requests
+from unittest.mock import patch
+with patch.object(requests, 'get', side_effect=AssertionError('network access')):
+    from agent_core.context.builder import ChatContextBuilder, local_context_encoding
+    assert local_context_encoding().name == 'cl100k_base'
+    assert ChatContextBuilder.estimate_tokens('hello world') == 3
+"""],
+        env=env, check=True, timeout=15,
+    )
+
+
 def test_agent_context_projects_current_request_and_agent_prompt() -> None:
     message = ChatMessage.user(
         message_id="message-1",

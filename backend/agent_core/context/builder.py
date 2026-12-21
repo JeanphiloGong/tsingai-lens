@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 import json
+from hashlib import sha256
+from pathlib import Path
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
@@ -15,6 +17,24 @@ import tiktoken
 
 from agent_core.domain.chat import ChatMessage, ChatMessageRole, ChatToolRequest, ChatToolResult
 from agent_core.domain.models import Operation
+from config import TIKTOKEN_CACHE_DIR
+
+
+# The cache key and content digest for the cl100k_base vocabulary used by
+# the pinned tiktoken release. A cache miss in get_encoding downloads it
+# synchronously, blocking every other request on the API event loop.
+_CL100K_CACHE_KEY = "9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
+_CL100K_SHA256 = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7"
+
+
+@lru_cache(maxsize=1)
+def local_context_encoding() -> tiktoken.Encoding:
+    if not TIKTOKEN_CACHE_DIR:
+        raise FileNotFoundError("No local tokenizer directory configured")
+    ranks = Path(TIKTOKEN_CACHE_DIR) / _CL100K_CACHE_KEY
+    if sha256(ranks.read_bytes()).hexdigest() != _CL100K_SHA256:
+        raise ValueError("Invalid cl100k_base vocabulary")
+    return tiktoken.get_encoding("cl100k_base")
 
 
 @dataclass(frozen=True)
@@ -369,7 +389,7 @@ class ChatContextBuilder:
     def _text_tokens(text: str) -> int:
         # Compatible providers may use another tokenizer. Reserve 20% above
         # cl100k and count protocol framing separately at the request boundary.
-        return ceil(len(tiktoken.get_encoding("cl100k_base").encode(text, disallowed_special=())) * 1.2)
+        return ceil(len(local_context_encoding().encode(text, disallowed_special=())) * 1.2)
 
     @staticmethod
     def _rollover_summary(messages: tuple[ChatMessage, ...], budget: int) -> str:

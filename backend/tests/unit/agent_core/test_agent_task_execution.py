@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -56,6 +58,35 @@ class FakeTaskRepository:
     async def write_checkpoint_bundle(self, **kwargs) -> int:
         self.checkpoints.append(kwargs)
         return kwargs["expected_revision"] + 1
+
+
+@pytest.mark.parametrize('corrupt', [False, True])
+async def test_missing_or_corrupt_local_tokenizer_fails_before_provider_io(monkeypatch, tmp_path, corrupt):
+    from agent_core.context import builder
+    from agent_core.runtime import task_execution
+
+    repository = FakeTaskRepository()
+    repository.record_model_failure = AsyncMock()
+    execution = AgentTaskExecution(repository, CapabilityRegistry(()))
+    connection = SimpleNamespace(
+        connection_id="model-1", kind="chat", api_key_ciphertext=None,
+        max_output_tokens=512, context_window_tokens=16_384,
+    )
+    monkeypatch.setattr(task_execution.ModelConnectionRepo, "read", AsyncMock(return_value=connection))
+    monkeypatch.setattr(builder, "TIKTOKEN_CACHE_DIR", str(tmp_path))
+    if corrupt:
+        (tmp_path / builder._CL100K_CACHE_KEY).write_bytes(b"invalid")
+    monkeypatch.setattr(builder.tiktoken, "get_encoding", lambda *_: pytest.fail("network fallback"))
+    builder.local_context_encoding.cache_clear()
+    try:
+        assert await execution.run_task(task_id="task-1", user_id="user-1") == "failed"
+    finally:
+        builder.local_context_encoding.cache_clear()
+    repository.record_model_failure.assert_awaited_once()
+    failure = repository.record_model_failure.await_args.kwargs
+    assert (failure["task_id"], failure["expected_revision"]) == ("task-1", 0)
+    assert failure["error_code"] == "tokenizer_unavailable"
+    assert failure["checkpoint"]["operations"] == []
 
 
 async def test_model_transport_retry_reuses_one_turn_without_partial_text(monkeypatch):

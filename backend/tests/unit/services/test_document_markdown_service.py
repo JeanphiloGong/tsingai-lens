@@ -667,6 +667,37 @@ async def test_document_markdown_service_uses_filename_for_display(
     assert uploaded.storage_key not in payload["markdown"]
 
 
+async def test_markdown_only_reads_the_requested_paper(
+    postgres_session_factory, workspace_files, object_store, monkeypatch,
+):
+    workspace = await workspace_service.create_workspace("Scoped reader")
+    workspace_id = workspace.workspace.workspace_id
+    repository = SourceRepository()
+    await _store_source_documents(
+        repository,
+        workspace_id,
+        build_source_documents(documents=[
+            {"id": "paper-1", "title": "Heat treatment", "text": "Annealed sample."},
+            {"id": "paper-2", "title": "Other study", "text": "Other sample."},
+        ]),
+    )
+    monkeypatch.setattr(document_markdown_service, "SourceRepo", repository)
+    read_documents = repository._read_documents
+    reads = []
+
+    async def scoped_read(workspace_id, document_ids=None, **kwargs):
+        reads.append((workspace_id, document_ids))
+        return await read_documents(workspace_id, document_ids, **kwargs)
+
+    monkeypatch.setattr(repository, "_read_documents", scoped_read)
+    payload = await document_markdown_service.get_document_markdown(
+        workspace_id, "paper-1", user_id="local-user"
+    )
+    assert payload["document_id"] == "paper-1"
+    assert payload["title"] == "Heat treatment"
+    assert reads and set(reads) == {(workspace_id, ("paper-1",))}
+
+
 async def test_document_markdown_service_reports_not_ready(
     tmp_path,
     *,

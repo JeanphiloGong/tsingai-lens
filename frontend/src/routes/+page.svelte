@@ -13,6 +13,7 @@
 		deleteWorkspace,
 		fetchWorkspaces,
 		getWorkspaceStatusGroup,
+		isWorkspaceProcessing,
 		type Workspace
 	} from '$lib/workspace/workspaces';
 	import { language, t } from './_shared/i18n';
@@ -114,10 +115,6 @@
 		}
 	}
 
-	function hasProcessingWorkspaces(items: Workspace[]) {
-		return items.some((workspace) => getWorkspaceStatusGroup(workspace) === 'processing');
-	}
-
 	function scheduleWorkspacePoll() {
 		clearWorkspacePoll();
 		workspacePollTimer = setTimeout(() => {
@@ -130,7 +127,7 @@
 		if (showLoading) loading = true;
 		try {
 			const items = await fetchWorkspaces();
-			if (hasProcessingWorkspaces(items)) {
+			if (items.some(isWorkspaceProcessing)) {
 				scheduleWorkspacePoll();
 			} else {
 				clearWorkspacePoll();
@@ -241,23 +238,24 @@
 	}
 
 	function buildActionLabel(workspace: Workspace) {
+		if (isWorkspaceProcessing(workspace)) return $t('home.actionProcessing');
 		const group = getWorkspaceStatusGroup(workspace);
-		if (group === 'processing') return $t('home.actionProcessing');
 		if (group === 'ready') return $t('home.actionReady');
 		if (group === 'complete' || group === 'attention') return $t('home.actionRetryProcessing');
 		return $t('home.actionStartProcessing');
 	}
 
 	function isBuildActionDisabled(workspace: Workspace) {
-		const group = getWorkspaceStatusGroup(workspace);
-		return group === 'processing' || group === 'ready' || !workspace.paper_count;
+		return (
+			!workspace.paper_count ||
+			isWorkspaceProcessing(workspace) ||
+			getWorkspaceStatusGroup(workspace) === 'ready'
+		);
 	}
 
 	function buildActionTitle(workspace: Workspace) {
 		if (!workspace.paper_count) return $t('home.indexNoFiles');
-		const group = getWorkspaceStatusGroup(workspace);
-		if (group === 'processing') return $t('home.actionProcessing');
-		if (group === 'ready') return $t('home.actionReadyTitle');
+		if (getWorkspaceStatusGroup(workspace) === 'ready') return $t('home.actionReadyTitle');
 		return buildActionLabel(workspace);
 	}
 

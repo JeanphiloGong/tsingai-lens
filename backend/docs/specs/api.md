@@ -95,7 +95,9 @@ by their owning Document, Objective, analysis, Finding, or Evidence identities.
 `GET /api/v1/workspaces` is the workspace-picker projection. Each item
 contains workspace identity, name, description, status, paper count, and
 compact current-document rows (`document_id`, filename, media type, status,
-size, and timestamps). It intentionally omits storage keys, SHA-256 values,
+size, and timestamps). Each document shows the current preparation status and
+update time, using the upload record until the first preparation starts. The
+picker intentionally omits storage keys, SHA-256 values,
 parser versions, and preparation fingerprints. Use the workspace detail or
 document-list endpoints when those operational fields are required.
 

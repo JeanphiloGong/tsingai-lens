@@ -49,6 +49,12 @@ describe('getWorkspaceStatusGroup', () => {
 		expect(getWorkspaceStatusGroup(workspace('uploaded', ['ready', 'failed']))).toBe('attention');
 	});
 
+	it('marks papers with a readable source and incomplete profile for attention', () => {
+		expect(getWorkspaceStatusGroup(workspace('uploaded', ['ready', 'partial_success']))).toBe(
+			'attention'
+		);
+	});
+
 	it('preserves an explicit completed workspace status', () => {
 		expect(getWorkspaceStatusGroup(workspace('completed', ['ready']))).toBe('complete');
 	});

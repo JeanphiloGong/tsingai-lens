@@ -8,6 +8,12 @@ result reads.
 
 - /workspaces/{workspace_id} shows workspace documents, preparation progress, and
   the link to Objective summaries.
+- /workspaces/{workspace_id}/documents supports profile search and browsing
+  readable papers by filename. When the server reports `document_profiles_not_ready`,
+  the page opens the filename list automatically. A failed or running refresh
+  retains the reader link when a saved Source fingerprint exists. Stored uploads
+  and first-time parsing failures stay out of this list. Opening a paper never
+  creates a profile or changes preparation status. Other failures retain their retry action.
 - /workspaces/{workspace_id}/objectives reads Objective summaries from the
   workspace Objective endpoint.
 - /workspaces/{workspace_id}/objectives/{objective_id} reads Objective detail,

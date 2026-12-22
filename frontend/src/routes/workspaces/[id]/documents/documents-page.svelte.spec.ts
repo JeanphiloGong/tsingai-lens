@@ -122,6 +122,173 @@ describe('workspaces/[id]/documents/+page.svelte', () => {
 		);
 	});
 
+	it('opens ready Sources by filename when historical profiles are unavailable', async () => {
+		const files = Array.from({ length: 26 }, (_, i) => ({
+			document_id: `old-${i}`,
+			filename: `Alloy ${i}.pdf`,
+			status: 'ready'
+		}));
+		fetchMock
+			.mockResolvedValueOnce(
+				jsonResponse(
+					{ code: 'document_profiles_not_ready' },
+					200204,
+					'The workspace does not have document profiles yet. Finish preparation first.'
+				)
+			)
+			.mockResolvedValueOnce(
+				jsonResponse({
+					items: [...files, { document_id: 'stored', filename: 'Unparsed.pdf', status: 'stored' }]
+				})
+			);
+		render(Page);
+		await expect
+			.element(browserPage.getByRole('link').first())
+			.toHaveAttribute('href', '/workspaces/col_123/documents/old-0');
+		await expect.element(browserPage.getByText('26 paper(s)')).toBeInTheDocument();
+		await expect.element(browserPage.getByRole('alert')).not.toBeInTheDocument();
+		await expect.element(browserPage.getByText('Document profile ready')).not.toBeInTheDocument();
+		await expect.element(browserPage.getByLabelText('Paper type')).not.toBeInTheDocument();
+		await browserPage.getByRole('button', { name: 'Next' }).click();
+		await expect.element(browserPage.getByText('Alloy 25.pdf')).toBeInTheDocument();
+		await expect.element(browserPage.getByText('Unparsed.pdf')).not.toBeInTheDocument();
+		await browserPage.getByLabelText('Search papers').fill('ALLOY 12');
+		await expect.element(browserPage.getByText('Alloy 12.pdf')).toBeInTheDocument();
+		await expect.element(browserPage.getByText('1 matching paper(s)')).toBeInTheDocument();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(requestPath(fetchMock.mock.calls[1][0])).toBe('/api/v1/workspaces/col_123/documents');
+	});
+
+	it('retains saved text during a refresh or after failure and excludes unparsed files', async () => {
+		const saved = {
+			document_id: 'previous',
+			filename: 'Previous.pdf',
+			source_fingerprint: 'source-1'
+		};
+		fetchMock
+			.mockResolvedValueOnce(jsonResponse({ code: 'document_profiles_not_ready' }, 200204))
+			.mockResolvedValueOnce(
+				jsonResponse({
+					items: [
+						{ ...saved, status: 'failed' },
+						{ ...saved, document_id: 'active', filename: 'Active.pdf', status: 'processing' },
+						{
+							...saved,
+							document_id: 'partial',
+							filename: 'Partial.pdf',
+							status: 'partial_success'
+						},
+						{ ...saved, document_id: 'stored', filename: 'Stored.pdf', status: 'stored' },
+						{
+							document_id: 'new',
+							filename: 'First.pdf',
+							status: 'failed',
+							source_fingerprint: null
+						},
+						{
+							document_id: 'first-run',
+							filename: 'Pending.pdf',
+							status: 'processing',
+							source_fingerprint: null
+						}
+					]
+				})
+			);
+		render(Page);
+		await expect
+			.element(browserPage.getByRole('link', { name: /Previous.pdf/ }))
+			.toHaveTextContent('Update failed. Previous text available.');
+		await expect
+			.element(browserPage.getByRole('link', { name: /Active.pdf/ }))
+			.toHaveTextContent('Updating. Saved text available.');
+		await expect
+			.element(browserPage.getByRole('link', { name: /Partial.pdf/ }))
+			.toHaveTextContent('Source ready');
+		expect(document.querySelectorAll('[data-paper-row]')).toHaveLength(3);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('allows file browsing alongside current profiles without inventing profile fields', async () => {
+		fetchMock.mockImplementation(async (input: string | URL | Request) =>
+			requestPath(input).endsWith('/profiles')
+				? jsonResponse({
+						workspace_id: 'col_123',
+						total: 1,
+						count: 1,
+						summary: { total_documents: 1 },
+						items: [profile(1)]
+					})
+				: jsonResponse({
+						items: [
+							{ document_id: 'doc-1', filename: 'current.pdf', status: 'ready' },
+							{ document_id: 'doc-2', filename: 'older.pdf', status: 'ready' }
+						]
+					})
+		);
+		render(Page);
+		await expect.element(browserPage.getByText('Paper 1')).toBeInTheDocument();
+		await browserPage.getByRole('button', { name: 'Browse by filename' }).click();
+		await expect.element(browserPage.getByText('older.pdf')).toBeInTheDocument();
+		await expect.element(browserPage.getByText('current.pdf')).toBeInTheDocument();
+		await browserPage.getByRole('button', { name: 'Browse profiles' }).click();
+		await expect.element(browserPage.getByText('Paper 1')).toBeInTheDocument();
+		await expect.element(browserPage.getByText('older.pdf')).not.toBeInTheDocument();
+	});
+
+	it('does not hide unrelated profile errors or request the document list', async () => {
+		fetchMock.mockResolvedValueOnce(
+			jsonResponse({ code: 'identity_unavailable' }, 200205, 'Identity unavailable')
+		);
+		render(Page);
+		await expect.element(browserPage.getByRole('alert')).toBeInTheDocument();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a genuine empty state for unprepared uploads', async () => {
+		fetchMock
+			.mockResolvedValueOnce(jsonResponse({ code: 'document_profiles_not_ready' }, 200204))
+			.mockResolvedValueOnce(
+				jsonResponse({ items: [{ document_id: 'new', filename: 'New.pdf', status: 'stored' }] })
+			);
+		render(Page);
+		await expect.element(browserPage.getByText('No parsed papers yet')).toBeInTheDocument();
+		await expect.element(browserPage.getByRole('link')).not.toBeInTheDocument();
+	});
+
+	it('discards a late filename list after switching workspaces', async () => {
+		let complete!: (response: Response) => void;
+		const previous = new Promise<Response>((resolve) => {
+			complete = resolve;
+		});
+		fetchMock
+			.mockResolvedValueOnce(jsonResponse({ code: 'document_profiles_not_ready' }, 200204))
+			.mockReturnValueOnce(previous)
+			.mockResolvedValueOnce(
+				jsonResponse({
+					workspace_id: 'other',
+					total: 1,
+					count: 1,
+					summary: { total_documents: 1 },
+					items: [profile(2)]
+				})
+			);
+		render(Page);
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+		setPage({
+			params: { id: 'other' },
+			url: new URL('http://localhost/workspaces/other/documents')
+		});
+		await expect.element(browserPage.getByText('Paper 2')).toBeInTheDocument();
+		complete(
+			jsonResponse({ items: [{ document_id: 'stale', filename: 'Private.pdf', status: 'ready' }] })
+		);
+		await previous;
+		await expect.element(browserPage.getByText('Private.pdf')).not.toBeInTheDocument();
+		await expect
+			.element(browserPage.getByRole('link'))
+			.toHaveAttribute('href', '/workspaces/other/documents/doc-2');
+	});
+
 	it('uses a neutral fallback without exposing internal identifiers', async () => {
 		fetchMock.mockResolvedValue(
 			jsonResponse({

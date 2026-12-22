@@ -88,13 +88,27 @@ export LLM_MAX_RETRIES=2
 
 `CORE_EXTRACTION_MAX_CONCURRENCY` is optional. When unset, Core extraction uses
 `4`.
-Preparation, discovery and Objective analysis execute in independent workers.
-Start `scripts/run_document_preparation.py`, `scripts/run_objective_discovery.py`
-and `scripts/run_objective_analysis.py` using the same environment, PostgreSQL
-and shared object directory as Web. See [worker commands](../../scripts/README.md#research-workers).
-Each process claims one job at a time; process count controls concurrency.
-Stop the old in-Web execution processes before applying `20261031_0090` and
-starting the new entry points. Do not run both execution models together.
+The backend schedules document preparation and Objective discovery in process.
+Objective analysis runs through Research Work Item Tasks. The training data
+worker is a separate process.
+
+PDF preparation uses Docling's layout and table models. An installation without
+access to Hugging Face needs a pre-populated cache for the deployed Docling
+version. On a connected staging system, prepare a synthetic PDF with the same
+backend dependencies. Verify the downloaded model revisions and weights, then
+mount the two repository caches `models--docling-project--docling-layout-heron`
+and `models--docling-project--docling-models` under `$HF_HOME/hub` read-only.
+Preserve `refs`, `snapshots`, `blobs` and their relative links. Keep credentials
+and the rest of the staging user's cache out of this mount. Set `HF_HOME` to
+its absolute path in the backend and `HF_HUB_OFFLINE=1` before startup.
+
+Check with a new test workspace and a text-bearing PDF. Verify preparation
+advances past `source_parsing`, the profile is ready, and a known passage is
+readable. A failure at 5% with a Hugging Face connection error calls for a
+cache check. Retry only the chosen document after restoring the missing models.
+Refreshing a historical profile may reparse the file and change Source references.
+Keep a recovery copy and review affected research inputs before refreshing.
+
 `CORE_LLM_EXTRACTION_MODE` is optional. Supported values are `json_text` and
 `provider_parse`. When unset, Core extraction uses `json_text`.
 `LLM_REASONING_EFFORT` is optional and applies to both Core extraction and Chat,

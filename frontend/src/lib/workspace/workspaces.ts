@@ -44,6 +44,15 @@ const COMPLETE_COLLECTION_STATUSES = new Set([
 ]);
 const PROCESSING_DOCUMENT_STATUSES = new Set(['processing', 'running', 'queued', 'started']);
 
+export function isWorkspaceProcessing(workspace: Pick<Workspace, 'status' | 'documents'>) {
+	return (
+		PROCESSING_COLLECTION_STATUSES.has(workspace.status?.toLowerCase() ?? '') ||
+		(workspace.documents ?? []).some((document) =>
+			PROCESSING_DOCUMENT_STATUSES.has(document.status.toLowerCase())
+		)
+	);
+}
+
 /**
  * Derive the list-level state from current documents before trusting the
  * legacy workspace status. Workspace status is only updated on upload in
@@ -64,12 +73,7 @@ export function getWorkspaceStatusGroup(
 		return 'attention';
 	}
 
-	if (PROCESSING_COLLECTION_STATUSES.has(normalizedStatus)) return 'processing';
-	if (
-		documents.some((document) => PROCESSING_DOCUMENT_STATUSES.has(document.status.toLowerCase()))
-	) {
-		return 'processing';
-	}
+	if (isWorkspaceProcessing(workspace)) return 'processing';
 
 	if (
 		documents.length > 0 &&

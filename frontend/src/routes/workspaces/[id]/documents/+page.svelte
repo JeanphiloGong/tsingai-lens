@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
-	import { errorMessage } from '../../../_shared/api';
+	import { errorMessage, getApiErrorReason } from '../../../_shared/api';
+	import {
+		listWorkspaceDocuments,
+		type WorkspaceDocument
+	} from '../../../_shared/workspaceDocuments';
 	import {
 		fetchDocumentProfiles,
 		type DocumentProfile,
@@ -12,9 +16,12 @@
 	import { onDestroy } from 'svelte';
 	import { Search } from '@lucide/svelte';
 	let profiles: DocumentProfilesResponse | null = null;
+	let files: Pick<WorkspaceDocument, 'document_id' | 'filename' | 'status'>[] | null = null;
+	let browseFiles = false;
+	let profilesUnavailable = false;
 	let loading = false;
 	let error = '';
-	let loadedWorkspaceId = '';
+	let workspaceId = '';
 	let searchInput = '';
 	let appliedQuery = '';
 	let documentTypeInput: DocumentType | '' = '';
@@ -24,16 +31,35 @@
 	let requestSequence = 0;
 	const PAGE_SIZE = 25;
 
-	$: workspaceId = $page.params.id ?? '';
-	$: if (workspaceId && workspaceId !== loadedWorkspaceId) {
-		loadedWorkspaceId = workspaceId;
-		clearTimeout(searchTimer);
+	const unsubscribe = page.subscribe(({ params }) => {
+		if (!params.id || params.id === workspaceId) return;
+		workspaceId = params.id;
+		profiles = null;
+		files = null;
+		browseFiles = false;
+		profilesUnavailable = false;
 		searchInput = '';
 		documentTypeInput = '';
 		void loadProfiles(0, '', '');
-	}
+	});
 
 	$: filtersActive = Boolean(searchInput.trim() || documentTypeInput);
+	$: matchingFiles = (files ?? []).filter((file) =>
+		file.filename.toLowerCase().includes(appliedQuery.trim().toLowerCase())
+	);
+	$: items = browseFiles
+		? matchingFiles.slice(offset, offset + PAGE_SIZE)
+		: (profiles?.items ?? []);
+	$: total = browseFiles ? matchingFiles.length : (profiles?.total ?? 0);
+	$: paperCount = browseFiles ? files?.length : profiles?.summary.total_documents;
+
+	function toggleFileView() {
+		browseFiles = !browseFiles;
+		searchInput = '';
+		documentTypeInput = '';
+		files = null;
+		void loadProfiles(0, '', '');
+	}
 
 	async function loadProfiles(
 		nextOffset = offset,
@@ -45,17 +71,39 @@
 		offset = nextOffset;
 		loading = true;
 		error = '';
+		const requestedWorkspace = workspaceId;
 		try {
-			const result = await fetchDocumentProfiles(workspaceId, {
-				offset: nextOffset,
-				limit: PAGE_SIZE,
-				query: nextQuery,
-				docType: nextDocumentType || undefined
-			});
-			if (requestId !== requestSequence) return;
-			profiles = result;
+			if (!browseFiles) {
+				try {
+					const result = await fetchDocumentProfiles(requestedWorkspace, {
+						offset: nextOffset,
+						limit: PAGE_SIZE,
+						query: nextQuery,
+						docType: nextDocumentType || undefined
+					});
+					if (requestId !== requestSequence) return;
+					profiles = result;
+				} catch (err) {
+					if (requestId !== requestSequence) return;
+					if (getApiErrorReason(err) !== 'document_profiles_not_ready') throw err;
+					profilesUnavailable = true;
+					browseFiles = true;
+					documentTypeInput = '';
+					offset = 0;
+				}
+			}
+			if (browseFiles && files === null) {
+				const result = await listWorkspaceDocuments(requestedWorkspace);
+				if (requestId !== requestSequence) return;
+				files = result.items.filter(
+					(file) =>
+						file.status === 'ready' ||
+						file.status === 'partial_success' ||
+						(['processing', 'failed'].includes(file.status) && Boolean(file.source_fingerprint))
+				);
+			}
 			appliedQuery = nextQuery;
-			appliedDocumentType = nextDocumentType;
+			appliedDocumentType = browseFiles ? '' : nextDocumentType;
 		} catch (err) {
 			if (requestId !== requestSequence) return;
 			profiles = null;
@@ -66,6 +114,7 @@
 	}
 
 	onDestroy(() => {
+		unsubscribe();
 		clearTimeout(searchTimer);
 		requestSequence += 1;
 	});
@@ -81,7 +130,7 @@
 	}
 
 	function nextPage() {
-		if (!profiles || offset + profiles.count >= profiles.total) return;
+		if (offset + items.length >= total) return;
 		void loadProfiles(offset + PAGE_SIZE, appliedQuery, appliedDocumentType);
 	}
 
@@ -99,11 +148,11 @@
 	}
 
 	function pageRange() {
-		if (!profiles?.count) return '';
+		if (!items.length) return '';
 		return $t('research.documents.pageRange', {
 			start: offset + 1,
-			end: offset + profiles.count,
-			total: profiles.total
+			end: offset + items.length,
+			total
 		});
 	}
 </script>
@@ -115,12 +164,16 @@
 		<div>
 			<h2>{$t('workspace.tabs.papers')}</h2>
 		</div>
-		{#if profiles}
-			<span
-				>{$t('research.documents.documentCount', { count: profiles.summary.total_documents })}</span
-			>
+		{#if paperCount !== undefined}
+			<span>{$t('research.documents.documentCount', { count: paperCount })}</span>
 		{/if}
 	</header>
+
+	{#if browseFiles && files?.length}
+		<div class="paper-results-status" role="status">
+			{$t('research.documents.browsingFiles')}
+		</div>
+	{/if}
 
 	<form class="paper-filters" role="search" on:submit|preventDefault={() => loadProfiles(0)}>
 		<label class="filter-field" for="paper-search">
@@ -131,26 +184,35 @@
 				aria-label={$t('research.documents.searchLabel')}
 				on:input={searchChanged}
 				bind:value={searchInput}
-				placeholder={$t('research.documents.searchPlaceholder')}
+				placeholder={$t(
+					browseFiles ? 'research.documents.fileSearch' : 'research.documents.searchPlaceholder'
+				)}
 			/>
 		</label>
-		<label class="filter-field" for="paper-type-filter">
-			<select
-				id="paper-type-filter"
-				aria-label={$t('research.documents.paperType')}
-				bind:value={documentTypeInput}
-				on:change={(event) => {
-					documentTypeInput = event.currentTarget.value as DocumentType | '';
-					void loadProfiles(0);
-				}}
-			>
-				<option value="">{$t('research.documents.allPaperTypes')}</option>
-				<option value="experimental">{$t('overview.docTypeExperimental')}</option>
-				<option value="review">{$t('overview.docTypeReview')}</option>
-				<option value="mixed">{$t('overview.docTypeMixed')}</option>
-				<option value="uncertain">{$t('overview.docTypeUncertain')}</option>
-			</select>
-		</label>
+		{#if !browseFiles}
+			<label class="filter-field" for="paper-type-filter">
+				<select
+					id="paper-type-filter"
+					aria-label={$t('research.documents.paperType')}
+					bind:value={documentTypeInput}
+					on:change={(event) => {
+						documentTypeInput = event.currentTarget.value as DocumentType | '';
+						void loadProfiles(0);
+					}}
+				>
+					<option value="">{$t('research.documents.allPaperTypes')}</option>
+					<option value="experimental">{$t('overview.docTypeExperimental')}</option>
+					<option value="review">{$t('overview.docTypeReview')}</option>
+					<option value="mixed">{$t('overview.docTypeMixed')}</option>
+					<option value="uncertain">{$t('overview.docTypeUncertain')}</option>
+				</select>
+			</label>
+		{/if}
+		{#if !profilesUnavailable}
+			<button class="btn btn--ghost btn--small" type="button" on:click={toggleFileView}>
+				{$t(browseFiles ? 'research.documents.browseProfiles' : 'research.documents.browseFiles')}
+			</button>
+		{/if}
 	</form>
 
 	{#if loading}
@@ -163,7 +225,7 @@
 				{$t('research.comparison.retry')}
 			</button>
 		</section>
-	{:else if !profiles?.items.length}
+	{:else if !items.length}
 		<section class="page-state">
 			{#if filtersActive}
 				<h3>{$t('research.documents.searchEmptyTitle')}</h3>
@@ -176,9 +238,7 @@
 	{:else}
 		<div class="paper-results-status" aria-live="polite">
 			<span>
-				{filtersActive
-					? $t('research.documents.searchCount', { count: profiles.total })
-					: pageRange()}
+				{filtersActive ? $t('research.documents.searchCount', { count: total }) : pageRange()}
 			</span>
 		</div>
 		<div class="paper-list">
@@ -187,7 +247,7 @@
 				<span>{$t('research.documents.columnStatus')}</span>
 				<span>{$t('research.documents.columnPages')}</span>
 			</div>
-			{#each profiles.items as profile, index (profile.document_id)}
+			{#each items as profile, index (profile.document_id)}
 				<a
 					class="paper-row"
 					data-paper-row
@@ -197,12 +257,28 @@
 					})}
 				>
 					<div class="paper-row__identity">
-						<h3>{displayTitle(profile, offset + index)}</h3>
-						<span class="paper-type">{documentTypeLabel(profile)}</span>
+						{#if 'filename' in profile}
+							<h3>{profile.filename}</h3>
+						{:else}
+							<h3>{displayTitle(profile, offset + index)}</h3>
+							<span class="paper-type">{documentTypeLabel(profile)}</span>
+						{/if}
 					</div>
 
 					<div class="paper-row__status">
-						<span>{$t('research.documents.parsingComplete')}</span>
+						{#if 'status' in profile}
+							<span
+								>{$t(
+									profile.status === 'failed'
+										? 'research.documents.refreshFailed'
+										: profile.status === 'processing'
+											? 'research.documents.refreshing'
+											: 'research.documents.sourceReady'
+								)}</span
+							>
+						{:else}
+							<span>{$t('research.documents.parsingComplete')}</span>
+						{/if}
 					</div>
 					<div class="paper-row__pages">
 						<span>-</span>
@@ -210,7 +286,7 @@
 				</a>
 			{/each}
 		</div>
-		{#if profiles.total > PAGE_SIZE}
+		{#if total > PAGE_SIZE}
 			<nav class="paper-pagination" aria-label={$t('research.documents.paginationLabel')}>
 				<button
 					class="btn btn--ghost btn--small"
@@ -224,7 +300,7 @@
 				<button
 					class="btn btn--ghost btn--small"
 					type="button"
-					disabled={offset + profiles.count >= profiles.total || loading}
+					disabled={offset + items.length >= total || loading}
 					on:click={nextPage}
 				>
 					{$t('research.documents.nextPage')}
@@ -259,6 +335,7 @@
 	}
 	.paper-filters {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 12px;
 	}
@@ -393,9 +470,6 @@
 		font-size: 13px;
 	}
 	@container (max-width: 720px) {
-		.paper-filters {
-			flex-wrap: wrap;
-		}
 		.filter-field:first-child {
 			width: 100%;
 		}

@@ -1005,10 +1005,17 @@ test('starts a branch on its first visible frame and lets a drag interrupt it', 
 });
 
 test.describe('touch canvas', () => {
-	test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+	test.use({
+		hasTouch: true,
+		viewport: { width: 390, height: 844 },
+		contextOptions: { reducedMotion: 'reduce' }
+	});
 	test('opens a branch on the canvas without losing the selected paper', async ({ page }) => {
 		await mockGraph(page);
 		await page.goto('/workspaces/lab/graph');
+		expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(
+			true
+		);
 		const canvas = page.getByRole('region', { name: 'Interactive workspace evidence graph' });
 		await branch(page, 'root').tap();
 		const paper = canvas.getByRole('button', { name: 'Power and porosity.pdf', exact: true });

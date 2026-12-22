@@ -1284,6 +1284,8 @@ const translations: Record<Language, Translations> = {
 			turnFailed: 'The Agent could not complete this turn. Try again later.',
 			contextRecoveryFailed:
 				'Research context could not be prepared. Continue with a narrower question.',
+			tokenizerUnavailable:
+				'Lens could not load its local tokenizer. Ask an administrator to check the installation before retrying.',
 			modelServiceUnavailable:
 				'The model service is temporarily unavailable. Contact an administrator or try again later.',
 			modelServiceTimeout: 'The model service timed out. Try again later.',
@@ -4756,6 +4758,7 @@ const translations: Record<Language, Translations> = {
 			researchPlanRejected: '已取消保存拟议的研究方案。',
 			agentObjectiveAnalysisRejected: '已取消发布 Agent 拟议的分析。',
 			turnFailed: 'Agent 未能完成本轮研究，请稍后重试。',
+			tokenizerUnavailable: 'Lens 无法加载本地分词表，请联系管理员检查安装后再试。',
 			modelServiceUnavailable: '模型服务暂时不可用，请联系管理员或稍后重试。',
 			modelServiceTimeout: '模型服务响应超时，请稍后重试。',
 			contextRecoveryFailed: '暂时无法整理本轮研究上下文，可以缩小问题范围后继续。',

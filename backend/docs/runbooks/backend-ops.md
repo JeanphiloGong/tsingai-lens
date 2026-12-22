@@ -190,6 +190,14 @@ Notes retain conditions, unresolved checks and exact basis message references,
 but scientific review requires actual records and Sources, not the summary.
 Compaction failure cannot erase the original research history.
 
+Agent context estimation uses the `cl100k_base` vocabulary bundled with the
+installed LiteLLM distribution. An explicit `TIKTOKEN_CACHE_DIR` or
+`DATA_GYM_CACHE_DIR` takes precedence and must contain the verified vocabulary.
+A missing or damaged local file fails the Task with `tokenizer_unavailable`
+before model submission. Check the installed environment from `backend/` with
+`python -c 'from agent_core.context.builder import local_context_encoding; print(local_context_encoding().name)'`.
+The expected output is `cl100k_base` with no download.
+
 Chat uses cancellable async model I/O and closes response streams on success,
 error, and cancellation. There is no detached synchronous provider thread.
 Closing local I/O does not guarantee immediate remote cancellation or zero

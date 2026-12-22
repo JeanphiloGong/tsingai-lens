@@ -80,6 +80,7 @@ describe('getTurnNotice', () => {
 		pending_approval: null
 	};
 	it.each([
+		['tokenizer_unavailable', 'researchAgent.tokenizerUnavailable'],
 		['provider_timeout', 'researchAgent.modelServiceTimeout'],
 		['model_unavailable', 'researchAgent.modelServiceUnavailable'],
 		['http_status', 'researchAgent.modelServiceUnavailable'],

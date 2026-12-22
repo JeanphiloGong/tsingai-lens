@@ -544,16 +544,9 @@
 	async function scrollActiveElementIntoView(selector: string) {
 		if (!browser) return;
 		await tick();
-		for (let attempt = 0; attempt < 3; attempt += 1) {
-			await nextAnimationFrame();
-			const target = readerRoot?.querySelector<HTMLElement>(selector);
-			if (!target) continue;
-			target.scrollIntoView({ block: 'center', behavior: 'auto' });
-		}
-	}
-
-	function nextAnimationFrame() {
-		return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+		// A later animation frame could undo a reader's scroll after the jump.
+		const target = readerRoot?.querySelector<HTMLElement>(selector);
+		target?.scrollIntoView({ block: 'center', behavior: 'auto' });
 	}
 </script>
 

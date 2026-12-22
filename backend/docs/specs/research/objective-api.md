@@ -17,7 +17,12 @@ Fixed experiment results have a separate versioned endpoint.
 
 - `POST /api/v1/workspaces/{workspace_id}/objective-discovery` accepts selected prepared
 Documents and starts a workspace-analysis Work Item whose Discovery Agent Task
-records progress in the Work Item timeline.
+records progress in the Work Item timeline. Discovery checks that every selected
+Document is ready and has a preparation fingerprint and a readable DocumentProfile
+before accepting the Work Item. Missing profiles return `research_objectives_not_ready`.
+The Task checks these prerequisites again when loading Sources. A paper with only
+an earlier classifier remains readable and requires explicit preparation before
+inclusion in a new discovery scope.
 - Agent `create_objective_candidate` persists a user-approved `chat_assisted` candidate.
 - Work Item discovery materializes Objectives and links them to their child Work Items.
 

@@ -168,8 +168,37 @@ async def test_workspace_repository_round_trips_preparation_stage_fingerprints(
     assert await workspace_repository.update_document(prepared) is True
     aggregate = await workspace_repository.read_workspace(workspace.workspace.workspace_id)
     assert aggregate.documents == (prepared,)
+    from document.repositories.document_repository import DocumentRepo
     from document.repositories.profile_repository import ProfileRepo
-    assert await ProfileRepo.list_workspace(workspace.workspace.workspace_id) == ()
+    from research.discovery.application.discovery_service import start_objective_discovery
+    from research.discovery.application.input_service import ResearchObjectivesNotReadyError
+
+    statements = []
+    engine = postgres_session_factory.kw["bind"].sync_engine
+
+    def capture(_connection, _cursor, statement, _parameters, _context, _many):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert await ProfileRepo.list_workspace(workspace.workspace.workspace_id) == ()
+        assert await ProfileRepo.read(workspace.workspace.workspace_id, document.document.document_id) is None
+        state = await DocumentRepo.read_preparation(
+            workspace.workspace.workspace_id, document.document.document_id
+        )
+        assert state.status == "ready"
+        assert state.preparation_fingerprint == "b" * 64
+        with pytest.raises(ResearchObjectivesNotReadyError):
+            await start_objective_discovery(
+                workspace.workspace.workspace_id,
+                (document.document.document_id,),
+                user_id=workspace.workspace.owner_user_id,
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert any("profile_json" in sql for sql in statements)
+    assert all("artifact_json" not in sql and "paper_map_payload" not in sql for sql in statements)
+    assert not any(sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) for sql in statements)
     assert (
         await workspace_repository.read_document(
             workspace.workspace.workspace_id,

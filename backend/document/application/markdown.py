@@ -113,8 +113,13 @@ async def get_document_markdown(
     workspace = await workspace_service.get_workspace_for_user(
         workspace_id, user_id
     )
-    documents = await _load_source_documents(workspace_id)
-    document = _find_document(documents, workspace_id, document_id)
+    document = await SourceRepo.read_document(workspace_id, document_id)
+    if document is None:
+        if not await SourceRepo.has_documents(workspace_id):
+            raise DocumentMarkdownNotReadyError(workspace_id)
+        raise SourceDocumentNotFoundError(workspace_id, document_id)
+    if document.document_id != document_id:
+        raise SourceDocumentNotFoundError(workspace_id, document_id)
     document_tree = await SourceRepo.read_document_tree(
         workspace_id,
         document_id,
@@ -224,24 +229,6 @@ def _figure_image_payload(
         "filename": f"{figure_key}{image_suffix}",
         "media_type": media_type,
     }
-
-
-async def _load_source_documents(workspace_id: str) -> tuple[SourceDocument, ...]:
-    documents = await SourceRepo.read_workspace_documents(workspace_id)
-    if not documents:
-        raise DocumentMarkdownNotReadyError(workspace_id)
-    return documents
-
-
-def _find_document(
-    documents: tuple[SourceDocument, ...],
-    workspace_id: str,
-    document_id: str,
-) -> SourceDocument:
-    for document in documents:
-        if str(document.document_id) == str(document_id):
-            return document
-    raise SourceDocumentNotFoundError(workspace_id, document_id)
 
 
 async def _project_markdown_from_tree(
@@ -592,33 +579,21 @@ def _document_display_names(
     workspace: StoredWorkspace,
     document: SourceDocument,
 ) -> dict[str, str | None]:
-    stored_to_original = _stored_to_filenames(workspace)
+    record = next(
+        (item for item in workspace.documents if item.document.document_id == document.document_id),
+        None,
+    )
     source_filename = _source_filename(document)
-    display_source_filename = (
-        stored_to_original.get(source_filename, source_filename)
-        if source_filename
-        else None
-    )
     title = normalize_display_text(document.title)
-    display_title = (
-        stored_to_original.get(title, title) if title else display_source_filename
-    )
-    if display_source_filename and display_title == display_source_filename:
-        display_title = display_source_filename
-    return {
-        "title": display_title,
-        "source_filename": display_source_filename,
-    }
-
-
-def _stored_to_filenames(workspace: StoredWorkspace) -> dict[str, str]:
-    filenames: dict[str, str] = {}
-    for record in workspace.documents:
-        original = normalize_display_text(record.document.filename)
+    if record is not None:
         stored = normalize_display_text(record.storage_key)
-        if original and stored:
-            filenames[Path(stored).name] = Path(original).name
-    return filenames
+        original = normalize_display_text(record.document.filename)
+        if stored and original:
+            if source_filename == Path(stored).name:
+                source_filename = Path(original).name
+            if title in (stored, Path(stored).name):
+                title = Path(original).name
+    return {"title": title or source_filename, "source_filename": source_filename}
 
 
 def _heading_path_text(heading_path: tuple[str, ...]) -> str | None:

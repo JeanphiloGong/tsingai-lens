@@ -1733,6 +1733,10 @@ const translations: Record<Language, Translations> = {
 						title: 'Lens is forming research questions',
 						body: 'The selected prepared papers are being mapped together. Evidence analysis has not started.'
 					},
+					profiles: {
+						title: 'Papers are available to read',
+						body: 'Update a paper’s profile below to include it in new research questions.'
+					},
 					ready: {
 						title: 'Ready to form research questions',
 						body: '{ready} prepared paper(s) can now be reviewed together to identify focused research Objectives.'
@@ -1753,6 +1757,12 @@ const translations: Record<Language, Translations> = {
 				preparationProgressActive: '{count} processing',
 				openObjectives: 'Enter research objectives',
 				uploadReady: '{count} paper(s) selected for upload',
+				profileRefreshTitle: '{count} paper(s) need a profile for new research questions',
+				profileRefreshLead:
+					'You can still read these papers and review published results. Updating a profile may reparse the file and call the configured model.',
+				refreshProfile: 'Update profile',
+				profileCheckFailed:
+					'Lens could not check paper profiles. Refresh the status before forming new research questions.',
 				attentionTitle: '{count} paper(s) need attention',
 				attentionLead: 'Open only when you need to prepare or retry individual papers.',
 				actionsTitle: 'Research scope',
@@ -5187,6 +5197,10 @@ const translations: Record<Language, Translations> = {
 						title: 'Lens 正在形成研究问题',
 						body: '系统正在共同梳理所选论文；此时尚未开始目标级证据分析。'
 					},
+					profiles: {
+						title: '可以阅读论文原文',
+						body: '如需形成新的研究问题，请在下方更新相应论文的文献画像。'
+					},
 					ready: {
 						title: '可以开始形成研究问题',
 						body: '可共同审阅 {ready} 篇已准备论文，并从中形成聚焦的研究目标。'
@@ -5207,6 +5221,11 @@ const translations: Record<Language, Translations> = {
 				preparationProgressActive: '{count} 篇处理中',
 				openObjectives: '查看研究目标',
 				uploadReady: '已选择 {count} 篇待上传论文',
+				profileRefreshTitle: '{count} 篇论文需要更新文献画像才能用于形成新研究问题',
+				profileRefreshLead:
+					'仍可阅读原文和查看已发布的结果。更新画像可能需要重新解析文件并调用已配置的模型。',
+				refreshProfile: '更新文献画像',
+				profileCheckFailed: '暂时无法核对文献画像，请刷新状态后再形成新的研究问题。',
 				attentionTitle: '{count} 篇论文需要处理',
 				attentionLead: '仅在需要准备或重试单篇论文时展开。',
 				actionsTitle: '研究范围',

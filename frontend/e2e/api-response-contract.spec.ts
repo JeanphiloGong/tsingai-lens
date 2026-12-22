@@ -83,6 +83,24 @@ async function installApi(page: Page, authenticated = true) {
 		if (path === `/workspaces/${workspaceId}`) return reply(workspace);
 		if (path === `/workspaces/${workspaceId}/documents`)
 			return reply({ items: [document], count: 1 });
+		if (path === `/workspaces/${workspaceId}/documents/profiles` && request.method() === 'GET')
+			return reply({
+				workspace_id: workspaceId,
+				total: 1,
+				count: 1,
+				summary: { total_documents: 1 },
+				items: [
+					{
+						document_id: document.document_id,
+						doc_type: 'experimental',
+						description: 'Laser powder bed fusion of steel',
+						source_fingerprint: document.source_fingerprint,
+						profile_fingerprint: document.profile_fingerprint,
+						profile_version: document.document_analysis_version,
+						generated_at: createdAt
+					}
+				]
+			});
 		if (path === `/workspaces/${workspaceId}/objectives`)
 			return reply({ workspace_id: workspaceId, objectives: [], total: 0 });
 		if (path === `/workspaces/${workspaceId}/source-archives`) {

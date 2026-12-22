@@ -673,6 +673,11 @@ describe('workspaces/[id]/documents/[document_id]/+page.svelte', () => {
 			.element(browserPage.getByTestId('markdown-active-source'))
 			.toHaveAttribute('aria-current', 'location');
 		await expect.poll(() => scrollIntoViewMock.mock.calls.length).toBeGreaterThan(0);
+		// Once the passage is visible, later frames must leave manual scrolling alone.
+		await new Promise<void>((resolve) =>
+			requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+		);
+		expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
 		await expect.element(browserPage.getByTestId('pdf-current-page')).not.toBeInTheDocument();
 	});
 
